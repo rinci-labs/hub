@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "kita-hub",
+  "name": "hub",
   "main": "src/index.ts",
   "compatibility_date": "2025-07-18",
   "compatibility_flags": ["nodejs_compat"],
@@ -10,13 +10,13 @@
   "queues": {
     "producers": [
       {
-        "queue": "kita-hub-emails",
+        "queue": "hub-emails",
         "binding": "EMAIL_QUEUE"
       }
     ],
     "consumers": [
       {
-        "queue": "kita-hub-emails",
+        "queue": "hub-emails",
         "max_batch_size": 10,
         "max_batch_timeout": 5,
         "max_retries": 3
