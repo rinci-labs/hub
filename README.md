@@ -1,4 +1,4 @@
-﻿# @kita/hub
+﻿# @rinci/hub
 
 A fast, edge-ready email relay API built with [Elysia](https://elysiajs.com/) and Cloudflare Workers. Features background queue processing natively via Cloudflare Queues or BullMQ.
 

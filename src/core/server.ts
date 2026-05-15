@@ -18,7 +18,7 @@ export function createServer(opts: ServerOptions = {}) {
       openapi({
         mapJsonSchema: { zod: z.toJSONSchema },
         documentation: {
-          info: { title: "@kita/hub", version: "1.0.0" },
+          info: { title: "@rinci/hub", version: "1.0.0" },
           components: {
             securitySchemes: {
               BearerAuth: { type: "http", scheme: "bearer" },
@@ -31,7 +31,7 @@ export function createServer(opts: ServerOptions = {}) {
       "/",
       () => {
         return {
-          name: "@kita/hub",
+          name: "@rinci/hub",
           status: "healthy",
         };
       },
