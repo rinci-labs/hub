@@ -19,6 +19,16 @@
     }
   ],
 
+  "d1_databases": [
+    {
+      // Binding name referenced in code as: env.DB  (see src/db/client.ts)
+      "binding": "DB",
+      "database_name": "rinci",
+      "database_id": "bcfb4000-2bc8-4a76-abff-77fb1a8a07a9",
+      "migrations_dir": "drizzle/d1"
+    }
+  ],
+
   "queues": {
     "producers": [
       {
