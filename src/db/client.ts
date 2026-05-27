@@ -22,7 +22,7 @@ export function getDatabase(): Database | null {
   sqlClient = postgres(env.DATABASE_URL, {
     max: Number(env.DATABASE_POOL_SIZE),
     idle_timeout: 20,
-    connect_timeout: 10,
+    connect_timeout: 2,
   });
   database = drizzle(sqlClient, { schema: dbSchema });
   return database;

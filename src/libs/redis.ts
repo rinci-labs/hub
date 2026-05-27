@@ -3,6 +3,7 @@ import { logger } from "./logger";
 import { URL } from "node:url";
 
 export interface RedisLike {
+  ping(): Promise<string>;
   get(key: string): Promise<string | null>;
   incr(key: string): Promise<number>;
   pttl(key: string): Promise<number>;
@@ -12,13 +13,22 @@ export interface RedisLike {
 
 let redisClientPromise: Promise<RedisLike | null> | null = null;
 
-export function getRedisConnectionOptions() {
+export function getRedisConnectionOptions(options?: {
+  commandTimeout?: number;
+  connectTimeout?: number;
+}) {
   const redisUrl = env.REDIS_URL;
   const isTls = redisUrl.startsWith("rediss://");
   const host = isTls ? new URL(redisUrl).hostname : undefined;
 
   return {
     url: redisUrl,
+    connectTimeout: options?.connectTimeout ?? 10_000,
+    ...(options?.commandTimeout
+      ? {
+          commandTimeout: options.commandTimeout,
+        }
+      : {}),
     maxRetriesPerRequest: 1,
     enableReadyCheck: false,
     lazyConnect: true,
@@ -49,7 +59,10 @@ export async function getRedisClient(): Promise<RedisLike | null> {
       const { default: Redis } = await import("ioredis");
       return new Redis(
         getRedisConnectionOptions().url,
-        getRedisConnectionOptions(),
+        getRedisConnectionOptions({
+          commandTimeout: 2_000,
+          connectTimeout: 2_000,
+        }),
       ) as RedisLike;
     } catch (error) {
       logger.warn({ error }, "Redis init failed");

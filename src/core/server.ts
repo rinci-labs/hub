@@ -5,6 +5,9 @@ import { routes } from "../routes";
 import { createErrorResponse, AppError, ErrorResponses } from "../libs/errors";
 import { AuthRepository } from "../modules/auth/repository";
 import { AuthManager } from "../modules/auth/service";
+import { getDatabase } from "../db/client";
+import { getRedisClient } from "../libs/redis";
+import { sql } from "drizzle-orm";
 import z from "zod";
 
 /**
@@ -13,6 +16,69 @@ import z from "zod";
  */
 interface ServerOptions {
   adapter?: ElysiaAdapter;
+}
+
+type HealthCheck = {
+  status: "healthy" | "unhealthy";
+  latencyMs: number;
+  error?: string;
+};
+
+async function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          reject(new Error(`Timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Unknown error";
+}
+
+async function checkDatabase(): Promise<HealthCheck> {
+  const startedAt = Date.now();
+
+  try {
+    const db = getDatabase();
+    if (!db) throw new Error("DATABASE_URL is not configured");
+
+    await withTimeout(db.execute(sql`select 1`), 2_000);
+    return { status: "healthy", latencyMs: Date.now() - startedAt };
+  } catch (error) {
+    return {
+      status: "unhealthy",
+      latencyMs: Date.now() - startedAt,
+      error: errorMessage(error),
+    };
+  }
+}
+
+async function checkRedis(): Promise<HealthCheck> {
+  const startedAt = Date.now();
+
+  try {
+    const redis = await getRedisClient();
+    if (!redis) throw new Error("Redis client is not available in this runtime");
+
+    await withTimeout(redis.ping(), 2_000);
+    return { status: "healthy", latencyMs: Date.now() - startedAt };
+  } catch (error) {
+    return {
+      status: "unhealthy",
+      latencyMs: Date.now() - startedAt,
+      error: errorMessage(error),
+    };
+  }
 }
 
 export function createServer(opts: ServerOptions = {}) {
@@ -79,10 +145,25 @@ export function createServer(opts: ServerOptions = {}) {
     })
     .get(
       "/",
-      () => {
+      async ({ set }) => {
+        const [database, redis] = await Promise.all([
+          checkDatabase(),
+          checkRedis(),
+        ]);
+        const status =
+          database.status === "healthy" && redis.status === "healthy"
+            ? "healthy"
+            : "unhealthy";
+
+        if (status === "unhealthy") set.status = 503;
+
         return {
           name: "@rinci/hub",
-          status: "healthy",
+          status,
+          checks: {
+            database,
+            redis,
+          },
         };
       },
       { detail: { summary: "Public health check" } },

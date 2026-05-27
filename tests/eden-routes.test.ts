@@ -217,6 +217,7 @@ AuthRepository.getDashboard = async (
 };
 
 beforeAll(async () => {
+  process.env.SERVICE_KEY = SERVICE_TOKEN;
   validApiKeyHash = await sha256(API_TOKEN);
   EmailProviderConfigStore.useRedisClientForTests({
     get: async (key: string) => redisStore.get(key) ?? null,

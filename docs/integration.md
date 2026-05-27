@@ -100,7 +100,7 @@ bun run dev:cf
 
 The API ships with OpenAPI through `@elysiajs/openapi`. Start the server and open the generated docs route exposed by that plugin.
 
-The root health check is:
+The root health check verifies the app, Postgres, and Redis connections:
 
 ```bash
 curl http://localhost:3000/
