@@ -5,9 +5,8 @@ import { routes } from "../routes";
 import { createErrorResponse, AppError, ErrorResponses } from "../libs/errors";
 import { AuthRepository } from "../modules/auth/repository";
 import { AuthManager } from "../modules/auth/service";
-import { getDatabase, resetDatabase } from "../db/client";
+import { getDatabase, pingDatabase, resetDatabase } from "../db/client";
 import { getRedisClient } from "../libs/redis";
-import { sql } from "drizzle-orm";
 import z from "zod";
 
 /**
@@ -49,10 +48,9 @@ async function checkDatabase(): Promise<HealthCheck> {
   const startedAt = Date.now();
 
   try {
-    const db = getDatabase();
-    if (!db) throw new Error("DATABASE_URL is not configured");
+    if (!getDatabase()) throw new Error("No database configured");
 
-    await withTimeout(db.execute(sql`select 1`), 2_000);
+    await withTimeout(pingDatabase(), 2_000);
     return { status: "healthy", latencyMs: Date.now() - startedAt };
   } catch (error) {
     // Reset cached client — likely stale TCP connection. Next request reconnects fresh.

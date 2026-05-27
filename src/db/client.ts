@@ -1,4 +1,5 @@
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import { env } from "../config/env";
 import { logger } from "../libs/logger";
@@ -54,6 +55,25 @@ if (!isBun) {
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
+
+/**
+ * Ping the database — compatible with both postgres (.execute) and D1 (.run).
+ * Use this in health checks instead of calling db.execute() directly.
+ */
+export async function pingDatabase(): Promise<void> {
+  const db = getDatabase();
+  if (!db) throw new Error("No database configured");
+  const anyDb = db as unknown as Record<string, unknown>;
+  if (typeof anyDb["run"] === "function") {
+    // D1 / SQLite: DrizzleD1Database uses .run()
+    await (anyDb["run"] as (query: unknown) => Promise<unknown>)(sql`select 1`);
+  } else if (typeof anyDb["execute"] === "function") {
+    // Postgres: PostgresJsDatabase uses .execute()
+    await (anyDb["execute"] as (query: unknown) => Promise<unknown>)(sql`select 1`);
+  } else {
+    throw new Error("Database ping not supported for this driver");
+  }
+}
 
 /**
  * Return the cached database instance.
