@@ -25,13 +25,22 @@ export const logLevel = pgEnum("log_level", ["debug", "info", "warn", "error"]);
 export const users = pgTable(
   "users",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
     email: text("email").notNull(),
     name: text("name"),
     role: userRole("role").notNull().default("user"),
     status: userStatus("status").notNull().default("active"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   },
   (table) => ({
@@ -43,7 +52,10 @@ export const users = pgTable(
 export const apiKeys = pgTable(
   "api_keys",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -51,7 +63,10 @@ export const apiKeys = pgTable(
     keyPrefix: text("key_prefix").notNull(),
     keyHash: text("key_hash").notNull(),
     scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -65,7 +80,10 @@ export const apiKeys = pgTable(
 export const apiUsageEvents = pgTable(
   "api_usage_events",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
     authMethod: authMethod("auth_method"),
@@ -77,7 +95,10 @@ export const apiUsageEvents = pgTable(
     userAgent: text("user_agent"),
     ip: text("ip"),
     errorCode: text("error_code"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
   },
   (table) => ({
     userCreatedIdx: index("api_usage_events_user_created_idx").on(table.userId, table.createdAt),
@@ -88,7 +109,10 @@ export const apiUsageEvents = pgTable(
 export const authEvents = pgTable(
   "auth_events",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     type: authEventType("type").notNull(),
     method: authMethod("method"),
@@ -96,7 +120,10 @@ export const authEvents = pgTable(
     ip: text("ip"),
     userAgent: text("user_agent"),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
   },
   (table) => ({
     userCreatedIdx: index("auth_events_user_created_idx").on(table.userId, table.createdAt),
@@ -107,14 +134,20 @@ export const authEvents = pgTable(
 export const appLogs = pgTable(
   "app_logs",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
     level: logLevel("level").notNull(),
     message: text("message").notNull(),
     requestId: text("request_id"),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     path: text("path"),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
   },
   (table) => ({
     createdIdx: index("app_logs_created_idx").on(table.createdAt),

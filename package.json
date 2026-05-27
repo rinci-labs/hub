@@ -33,6 +33,7 @@
     "devDependencies": {
         "@cloudflare/workers-types": "^4.20260515.1",
         "@elysia/eden": "^1.4.10",
+        "@types/node": "^25.9.1",
         "concurrently": "^9.1.2",
         "drizzle-kit": "^0.31.10",
         "oxlint": "^1.64.0",
