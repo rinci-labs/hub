@@ -82,7 +82,13 @@ async function checkRedis(): Promise<HealthCheck> {
 }
 
 export function createServer(opts: ServerOptions = {}) {
-  const app = new Elysia({ adapter: opts.adapter })
+  const app = new Elysia({
+    adapter: opts.adapter,
+    // CF Workers V8 sandbox blocks `new Function()` / `eval()`.
+    // `aot: false` disables Elysia's JIT handler compilation that uses it.
+    // Bun (no adapter) can use AOT for better performance.
+    aot: !opts.adapter,
+  })
     .use(
       openapi({
         mapJsonSchema: { zod: z.toJSONSchema },
