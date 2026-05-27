@@ -90,6 +90,7 @@ const apiKeyRecord = (input?: Partial<ApiKeyRecord>): ApiKeyRecord => ({
 let validApiKeyHash = "";
 let allowUserUpsert = true;
 let allowApiKeyCreation = true;
+let currentApiKeyScopes = ["user", "emails:send"];
 let createdApiKeyInput: CreateApiKeyInput | undefined;
 const redisStore = new Map<string, string>();
 
@@ -130,6 +131,7 @@ AuthRepository.findApiKeyByHash = async (
 
   return {
     ...apiKeyRecord({ keyHash }),
+    scopes: currentApiKeyScopes,
     user,
   };
 };
@@ -232,6 +234,7 @@ beforeAll(async () => {
 beforeEach(() => {
   allowUserUpsert = true;
   allowApiKeyCreation = true;
+  currentApiKeyScopes = ["user", "emails:send"];
   createdApiKeyInput = undefined;
   redisStore.clear();
   EmailService.send = originalEmailSend;
@@ -388,6 +391,18 @@ describe("protected routes", () => {
     expect(logs.status).toBe(200);
     expect(logs.data?.logs[0]?.message).toBe("ok");
   });
+
+  it("requires the user scope for account dashboard APIs", async () => {
+    currentApiKeyScopes = ["emails:send"];
+
+    const res = await client.api.dashboard.get({
+      $query: { scope: "mine", limit: 10 },
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.error?.value).toMatchObject({ code: "FORBIDDEN" });
+  });
 });
 
 describe("email routes", () => {
@@ -481,6 +496,20 @@ describe("email routes", () => {
 
     expect(res.status).toBe(200);
     expect(sentBody?.from).toBe(from);
+  });
+
+  it("requires the emails:send scope to send with an account API key", async () => {
+    currentApiKeyScopes = ["user"];
+
+    const res = await client.api.emails.send.post({
+      to: "team@example.com",
+      subject: "Scoped",
+      body: "Welcome",
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.error?.value).toMatchObject({ code: "FORBIDDEN" });
   });
 });
 

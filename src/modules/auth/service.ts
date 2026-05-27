@@ -205,6 +205,11 @@ export class AuthManager {
       throw ErrorResponses.forbidden("Manager access required");
   }
 
+  static requireScope(auth: AuthContext, scope: string): void {
+    if (auth.scopes.includes("*") || auth.scopes.includes(scope)) return;
+    throw ErrorResponses.forbidden(`Missing required scope: ${scope}`);
+  }
+
   static async login(
     input: AuthModel["loginBody"],
   ): Promise<AuthModel["meResponse"]> {

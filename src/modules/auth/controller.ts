@@ -47,6 +47,7 @@ export const authController = new Elysia({ prefix: "/auth" })
   .get(
     "/me",
     ({ auth }): AuthModelType["meResponse"] => {
+      AuthManager.requireScope(auth, "user");
       return AuthManager.toMeResponse(auth);
     },
     {
@@ -63,7 +64,10 @@ export const authController = new Elysia({ prefix: "/auth" })
   )
   .post(
     "/api-keys",
-    ({ auth, body }) => AuthManager.createApiKey(auth, body),
+    ({ auth, body }) => {
+      AuthManager.requireScope(auth, "user");
+      return AuthManager.createApiKey(auth, body);
+    },
     {
       auth: true,
       body: AuthModel.createApiKeyBody,

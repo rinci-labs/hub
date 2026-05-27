@@ -7,6 +7,7 @@ import type { AuthContext } from "../auth/types";
 import { DashboardModel } from "./schema";
 
 function resolveScopeUserId(auth: AuthContext, scope: "mine" | "all") {
+  AuthManager.requireScope(auth, "user");
   if (scope === "mine") return auth.user.id;
   AuthManager.requireManager(auth);
   return undefined;

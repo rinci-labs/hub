@@ -27,16 +27,14 @@ async function loadCfEnv(): Promise<Record<string, string | undefined>> {
   return _cfEnvPromise;
 }
 
-void loadCfEnv();
+await loadCfEnv();
 if ("Bun" in globalThis) {
-  void (async () => {
-    try {
-      const { loadEnvFiles } = await import("./env-loader");
-      loadEnvFiles();
-    } catch {
-      // no-op: runtime env may come from process/env bindings
-    }
-  })();
+  try {
+    const { loadEnvFiles } = await import("./env-loader");
+    loadEnvFiles();
+  } catch {
+    // no-op: runtime env may come from process/env bindings
+  }
 }
 
 export function getEnv(key: keyof typeof EnvSchema.shape): string | undefined {

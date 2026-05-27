@@ -68,6 +68,7 @@ export const emailController = new Elysia({ prefix: "/emails" })
   .post(
     "/send",
     async ({ auth, body, request }): Promise<EmailModelType["sendResponse"]> => {
+      AuthManager.requireScope(auth, "emails:send");
       const requestId = AuthManager.getRequestId(request);
       const idempotencyKey = request.headers.get("x-idempotency-key");
 
