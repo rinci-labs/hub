@@ -21,6 +21,13 @@ export const authEventType = pgEnum("auth_event_type", [
   "auth_failed",
 ]);
 export const logLevel = pgEnum("log_level", ["debug", "info", "warn", "error"]);
+export const emailEventStatus = pgEnum("email_event_status", [
+  "queued",
+  "processing",
+  "sent",
+  "failed",
+]);
+export const emailProvider = pgEnum("email_provider", ["smtp", "resend"]);
 
 export const users = pgTable(
   "users",
@@ -155,16 +162,48 @@ export const appLogs = pgTable(
   }),
 );
 
+export const emailEvents = pgTable(
+  "email_events",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    requestId: text("request_id"),
+    jobId: text("job_id"),
+    to: text("to").notNull(),
+    subject: text("subject").notNull(),
+    status: emailEventStatus("status").notNull(),
+    provider: emailProvider("provider"),
+    messageId: text("message_id"),
+    error: text("error"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    userCreatedIdx: index("email_events_user_created_idx").on(table.userId, table.createdAt),
+    apiKeyCreatedIdx: index("email_events_api_key_created_idx").on(table.apiKeyId, table.createdAt),
+    statusCreatedIdx: index("email_events_status_created_idx").on(table.status, table.createdAt),
+  }),
+);
+
 export const usersRelations = relations(users, ({ many }) => ({
   apiKeys: many(apiKeys),
   usageEvents: many(apiUsageEvents),
   authEvents: many(authEvents),
   logs: many(appLogs),
+  emailEvents: many(emailEvents),
 }));
 
 export const apiKeysRelations = relations(apiKeys, ({ one, many }) => ({
   user: one(users, { fields: [apiKeys.userId], references: [users.id] }),
   usageEvents: many(apiUsageEvents),
+  emailEvents: many(emailEvents),
 }));
 
 export const schema = {
@@ -173,9 +212,12 @@ export const schema = {
   apiUsageEvents,
   authEvents,
   appLogs,
+  emailEvents,
   userRole,
   userStatus,
   authMethod,
   authEventType,
   logLevel,
+  emailEventStatus,
+  emailProvider,
 };

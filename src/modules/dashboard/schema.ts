@@ -27,6 +27,22 @@ const AppLog = z.object({
   createdAt: z.string().datetime(),
 });
 
+const EmailEvent = z.object({
+  id: z.string(),
+  userId: z.string().nullable(),
+  apiKeyId: z.string().nullable(),
+  requestId: z.string().nullable(),
+  jobId: z.string().nullable(),
+  to: z.string(),
+  subject: z.string(),
+  status: z.enum(["queued", "processing", "sent", "failed"]),
+  provider: z.enum(["smtp", "resend"]).nullable(),
+  messageId: z.string().nullable(),
+  error: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
+  createdAt: z.string().datetime(),
+});
+
 export const DashboardModel = {
   query: z.object({
     scope: z.enum(["mine", "all"]).default("mine"),
@@ -42,6 +58,7 @@ export const DashboardModel = {
   }),
   usageResponse: z.object({ usage: z.array(UsageEvent) }),
   logsResponse: z.object({ logs: z.array(AppLog) }),
+  emailEventsResponse: z.object({ emailEvents: z.array(EmailEvent) }),
 };
 
 export type DashboardModel = {
@@ -49,4 +66,5 @@ export type DashboardModel = {
   summaryResponse: z.infer<typeof DashboardModel.summaryResponse>;
   usageResponse: z.infer<typeof DashboardModel.usageResponse>;
   logsResponse: z.infer<typeof DashboardModel.logsResponse>;
+  emailEventsResponse: z.infer<typeof DashboardModel.emailEventsResponse>;
 };

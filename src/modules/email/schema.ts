@@ -77,4 +77,7 @@ export type EmailModel = {
 
 export type EmailSendJob = EmailModel["sendBody"] & {
   html?: string;
+  requestId?: string | null;
+  userId?: string | null;
+  apiKeyId?: string | null;
 };

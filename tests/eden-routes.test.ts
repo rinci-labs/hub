@@ -41,6 +41,21 @@ type ListUsageItem = Awaited<
   ReturnType<typeof AuthRepository.listUsage>
 >[number];
 type ListLogItem = Awaited<ReturnType<typeof AuthRepository.listLogs>>[number];
+type EmailEventRecord = {
+  id: string;
+  userId: string | null;
+  apiKeyId: string | null;
+  requestId: string | null;
+  jobId: string | null;
+  to: string;
+  subject: string;
+  status: "queued" | "processing" | "sent" | "failed";
+  provider: "smtp" | "resend" | null;
+  messageId: string | null;
+  error: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: Date;
+};
 
 const client = edenTreaty<App>(BASE_URL);
 
@@ -92,6 +107,7 @@ let allowUserUpsert = true;
 let allowApiKeyCreation = true;
 let currentApiKeyScopes = ["user", "emails:send"];
 let createdApiKeyInput: CreateApiKeyInput | undefined;
+let recordedEmailEvents: EmailEventRecord[] = [];
 const redisStore = new Map<string, string>();
 
 const originalWarn = logger.warn.bind(logger);
@@ -157,6 +173,22 @@ AuthRepository.createApiKey = async (
 AuthRepository.recordAuthEvent = async (): Promise<void> => {};
 AuthRepository.recordUsage = async (): Promise<void> => {};
 AuthRepository.recordLog = async (): Promise<void> => {};
+(AuthRepository as typeof AuthRepository & {
+  recordEmailEvent: (
+    input: Omit<EmailEventRecord, "id" | "createdAt"> & {
+      auth?: { user: { id: string }; apiKeyId?: string };
+    },
+  ) => Promise<void>;
+}).recordEmailEvent = async (input): Promise<void> => {
+  const { auth, ...event } = input;
+  recordedEmailEvents.push({
+    ...event,
+    userId: event.userId ?? auth?.user.id ?? null,
+    apiKeyId: event.apiKeyId ?? auth?.apiKeyId ?? null,
+    id: `email-event-${recordedEmailEvents.length + 1}`,
+    createdAt: now,
+  });
+};
 
 AuthRepository.listUsage = async (): Promise<ListUsageItem[]> => [
   {
@@ -184,6 +216,26 @@ AuthRepository.listLogs = async (): Promise<ListLogItem[]> => [
     requestId: "req-1",
     userId: user.id,
     path: "/api/auth/me",
+    metadata: {},
+    createdAt: now,
+  },
+];
+
+(AuthRepository as typeof AuthRepository & {
+  listEmailEvents: (userId: string | undefined, limit: number) => Promise<EmailEventRecord[]>;
+}).listEmailEvents = async (): Promise<EmailEventRecord[]> => [
+  {
+    id: "email-event-1",
+    userId: user.id,
+    apiKeyId: "key-1",
+    requestId: "req-1",
+    jobId: "job-1",
+    to: "team@example.com",
+    subject: "Welcome",
+    status: "sent",
+    provider: "smtp",
+    messageId: "smtp-message-1",
+    error: null,
     metadata: {},
     createdAt: now,
   },
@@ -237,6 +289,7 @@ beforeEach(() => {
   allowApiKeyCreation = true;
   currentApiKeyScopes = ["user", "emails:send"];
   createdApiKeyInput = undefined;
+  recordedEmailEvents = [];
   redisStore.clear();
   EmailService.send = originalEmailSend;
 });
@@ -393,6 +446,23 @@ describe("protected routes", () => {
     expect(logs.data?.logs[0]?.message).toBe("ok");
   });
 
+  it("returns email send events through the dashboard", async () => {
+    const res = await client.api.dashboard["email-events"].get({
+      $query: { scope: "mine", limit: 10 },
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.data?.emailEvents[0]).toMatchObject({
+      to: "team@example.com",
+      subject: "Welcome",
+      status: "sent",
+      provider: "smtp",
+      messageId: "smtp-message-1",
+    });
+    expect(res.data?.emailEvents[0]?.createdAt).toBe(now.toISOString());
+  });
+
   it("requires the user scope for account dashboard APIs", async () => {
     currentApiKeyScopes = ["emails:send"];
 
@@ -475,6 +545,36 @@ describe("email routes", () => {
     expect(res.data).toEqual({ queued: true });
     expect(sentBody).toMatchObject({
       body: "<h1>Welcome</h1>",
+    });
+  });
+
+  it("records queued email events with the authenticated user context", async () => {
+    EmailService.send = (async () => {
+      return { queued: true };
+    }) as typeof EmailService.send;
+
+    const res = await client.api.emails.send.post({
+      to: "team@example.com",
+      subject: "Track me",
+      body: "Welcome",
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(200);
+    expect(recordedEmailEvents[0]).toMatchObject({
+      userId: user.id,
+      apiKeyId: "key-1",
+      to: "team@example.com",
+      subject: "Track me",
+      status: "queued",
+      provider: null,
+      messageId: null,
+      error: null,
+      metadata: {
+        body: "Welcome",
+        account: "default",
+        hasAdhocSmtp: false,
+      },
     });
   });
 

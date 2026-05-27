@@ -5,6 +5,7 @@ import { logger } from "../libs/logger";
 import type { EmailModel, EmailSendJob } from "../modules/email/schema";
 import type { EmailProviderName } from "../config/env.shared";
 import { getEmailProviderOrder } from "../config/email-providers";
+import { AuthRepository } from "../modules/auth/repository";
 
 const FROM_DISPLAY_NAME = "Forum GenRe Kabupaten Bogor";
 
@@ -180,6 +181,47 @@ export class EmailProcessor {
     return this.sendWithResend();
   }
 
+  private eventMetadata(): Record<string, unknown> {
+    return {
+      body: this.data.body,
+      html: this.data.html ?? null,
+      from: this.data.from ?? null,
+      account: this.data.account ?? "default",
+      hasAdhocSmtp: Boolean(this.data.smtp),
+      smtp: this.data.smtp
+        ? {
+            host: this.data.smtp.host,
+            port: this.data.smtp.port,
+            user: this.data.smtp.user,
+          }
+        : null,
+    };
+  }
+
+  private async recordEvent(input: {
+    status: "processing" | "sent" | "failed";
+    provider?: EmailProviderName | null;
+    messageId?: string | null;
+    error?: string | null;
+  }): Promise<void> {
+    await AuthRepository.safe(
+      AuthRepository.recordEmailEvent({
+        userId: this.data.userId,
+        apiKeyId: this.data.apiKeyId,
+        requestId: this.data.requestId,
+        jobId: this.jobId,
+        to: this.data.to,
+        subject: this.data.subject,
+        status: input.status,
+        provider: input.provider ?? null,
+        messageId: input.messageId ?? null,
+        error: input.error ?? null,
+        metadata: this.eventMetadata(),
+      }),
+      undefined,
+    );
+  }
+
   async process(): Promise<string> {
     const providerOrder = await getEmailProviderOrder();
 
@@ -192,16 +234,27 @@ export class EmailProcessor {
 
     for (const [index, provider] of providerOrder.entries()) {
       try {
-        return await this.sendWithProvider(provider);
+        await this.recordEvent({ status: "processing", provider });
+        const messageId = await this.sendWithProvider(provider);
+        await this.recordEvent({ status: "sent", provider, messageId });
+        return messageId;
       } catch (error) {
         lastError = error;
         const hasNextProvider = index < providerOrder.length - 1;
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+
+        await this.recordEvent({
+          status: "failed",
+          provider,
+          error: errorMessage,
+        });
 
         logger.warn(
           {
             jobId: this.jobId,
             provider,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorMessage,
           },
           hasNextProvider
             ? "Email provider failed, trying next provider"
@@ -211,6 +264,11 @@ export class EmailProcessor {
     }
 
     if (providerOrder.length === 0) {
+      await this.recordEvent({
+        status: "failed",
+        provider: null,
+        error: "No email providers are enabled",
+      });
       throw new Error("No email providers are enabled");
     }
 

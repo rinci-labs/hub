@@ -2,6 +2,7 @@
 import { logger } from "../../libs/logger";
 import { ErrorResponses } from "../../libs/errors";
 import { getEmailProviderConfig } from "../../config/email-providers";
+import type { AuthContext } from "../auth/types";
 
 interface CloudflareQueueEnv {
   EMAIL_QUEUE?: Queue<EmailSendJob>;
@@ -71,9 +72,18 @@ export abstract class EmailService {
 
   static async send(
     data: EmailModel["sendBody"],
-    opts?: { requestId?: string; idempotencyKey?: string | null },
+    opts?: {
+      requestId?: string;
+      idempotencyKey?: string | null;
+      auth?: AuthContext;
+    },
   ): Promise<EmailModel["sendResponse"]> {
-    const payload = normalizeEmailPayload(data);
+    const payload: EmailSendJob = {
+      ...normalizeEmailPayload(data),
+      requestId: opts?.requestId,
+      userId: opts?.auth?.user.id,
+      apiKeyId: opts?.auth?.apiKeyId,
+    };
     let cfQueue: Queue<EmailSendJob> | undefined;
 
     try {

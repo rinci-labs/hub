@@ -140,16 +140,51 @@ export const appLogs = sqliteTable(
   }),
 );
 
+export const emailEvents = sqliteTable(
+  "email_events",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    apiKeyId: text("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    requestId: text("request_id"),
+    jobId: text("job_id"),
+    to: text("to").notNull(),
+    subject: text("subject").notNull(),
+    status: text("status", {
+      enum: ["queued", "processing", "sent", "failed"] as const,
+    }).notNull(),
+    provider: text("provider", { enum: ["smtp", "resend"] as const }),
+    messageId: text("message_id"),
+    error: text("error"),
+    metadata: text("metadata", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .$defaultFn(() => ({})),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => ({
+    userCreatedIdx: index("email_events_user_created_idx").on(table.userId, table.createdAt),
+    apiKeyCreatedIdx: index("email_events_api_key_created_idx").on(table.apiKeyId, table.createdAt),
+    statusCreatedIdx: index("email_events_status_created_idx").on(table.status, table.createdAt),
+  }),
+);
+
 export const usersRelations = relations(users, ({ many }) => ({
   apiKeys: many(apiKeys),
   usageEvents: many(apiUsageEvents),
   authEvents: many(authEvents),
   logs: many(appLogs),
+  emailEvents: many(emailEvents),
 }));
 
 export const apiKeysRelations = relations(apiKeys, ({ one, many }) => ({
   user: one(users, { fields: [apiKeys.userId], references: [users.id] }),
   usageEvents: many(apiUsageEvents),
+  emailEvents: many(emailEvents),
 }));
 
 export const schema = {
@@ -158,4 +193,5 @@ export const schema = {
   apiUsageEvents,
   authEvents,
   appLogs,
+  emailEvents,
 };

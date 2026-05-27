@@ -27,6 +27,21 @@ export interface UsageEventInput {
   errorCode?: string | null;
 }
 
+export interface EmailEventInput {
+  auth?: AuthContext;
+  userId?: string | null;
+  apiKeyId?: string | null;
+  requestId?: string | null;
+  jobId?: string | null;
+  to: string;
+  subject: string;
+  status: "queued" | "processing" | "sent" | "failed";
+  provider?: "smtp" | "resend" | null;
+  messageId?: string | null;
+  error?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
 export class AuthRepository {
   static async upsertUser(input: {
     email: string;
@@ -178,6 +193,26 @@ export class AuthRepository {
     });
   }
 
+  static async recordEmailEvent(input: EmailEventInput): Promise<void> {
+    const db = getDatabase();
+    if (!db) return;
+    const { emailEvents } = getTables();
+
+    await db.insert(emailEvents).values({
+      userId: input.auth?.user.id ?? input.userId,
+      apiKeyId: input.auth?.apiKeyId ?? input.apiKeyId,
+      requestId: input.requestId,
+      jobId: input.jobId,
+      to: input.to,
+      subject: input.subject,
+      status: input.status,
+      provider: input.provider,
+      messageId: input.messageId,
+      error: input.error,
+      metadata: input.metadata ?? {},
+    });
+  }
+
   static async getDashboard(userId?: string) {
     const db = getDatabase();
     if (!db) return null;
@@ -242,6 +277,19 @@ export class AuthRepository {
       .from(appLogs)
       .where(userId ? eq(appLogs.userId, userId) : undefined)
       .orderBy(desc(appLogs.createdAt))
+      .limit(limit);
+  }
+
+  static async listEmailEvents(userId: string | undefined, limit: number) {
+    const db = getDatabase();
+    if (!db) return [];
+    const { emailEvents } = getTables();
+
+    return await db
+      .select()
+      .from(emailEvents)
+      .where(userId ? eq(emailEvents.userId, userId) : undefined)
+      .orderBy(desc(emailEvents.createdAt))
       .limit(limit);
   }
 

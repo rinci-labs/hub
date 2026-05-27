@@ -111,4 +111,34 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
       },
       detail: { tags: ["Dashboard"], summary: "Application logs" },
     },
+  )
+  .get(
+    "/email-events",
+    async ({ auth, query }) => {
+      const userId = resolveScopeUserId(auth, query.scope);
+      const emailEvents = await AuthRepository.safe(
+        AuthRepository.listEmailEvents(userId, query.limit),
+        [],
+      );
+      return {
+        emailEvents: emailEvents.map((event) => ({
+          ...event,
+          createdAt: toIsoString(event.createdAt),
+        })),
+      };
+    },
+    {
+      auth: true,
+      query: DashboardModel.query,
+      response: {
+        200: DashboardModel.emailEventsResponse,
+        400: ErrorModel.badRequest,
+        401: ErrorModel.unauthorized,
+        403: ErrorModel.forbidden,
+        429: ErrorModel.badRequest,
+        404: ErrorModel.notFound,
+        500: ErrorModel.internal,
+      },
+      detail: { tags: ["Dashboard"], summary: "Email send events" },
+    },
   );

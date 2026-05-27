@@ -6,6 +6,7 @@ import { EmailProviderConfigStore } from "../../config/email-providers";
 import { EmailService } from "./service";
 import { EmailModel, type EmailModel as EmailModelType } from "./schema";
 import { AuthManager } from "../auth/service";
+import { AuthRepository } from "../auth/repository";
 
 export const emailController = new Elysia({ prefix: "/emails" })
   .use(authHub)
@@ -25,7 +26,8 @@ export const emailController = new Elysia({ prefix: "/emails" })
       detail: {
         tags: ["Emails"],
         summary: "List configured email providers",
-        description: "Returns non-secret provider setup details. SMTP is primary; Resend is fallback when configured.",
+        description:
+          "Returns non-secret provider setup details. SMTP is primary; Resend is fallback when configured.",
       },
     },
   )
@@ -61,13 +63,18 @@ export const emailController = new Elysia({ prefix: "/emails" })
       detail: {
         tags: ["Emails"],
         summary: "Update email provider routing",
-        description: "Stores provider ordering and enabled flags in Redis. Manager access is required.",
+        description:
+          "Stores provider ordering and enabled flags in Redis. Manager access is required.",
       },
     },
   )
   .post(
     "/send",
-    async ({ auth, body, request }): Promise<EmailModelType["sendResponse"]> => {
+    async ({
+      auth,
+      body,
+      request,
+    }): Promise<EmailModelType["sendResponse"]> => {
       AuthManager.requireScope(auth, "emails:send");
       const requestId = AuthManager.getRequestId(request);
       const idempotencyKey = request.headers.get("x-idempotency-key");
@@ -90,7 +97,29 @@ export const emailController = new Elysia({ prefix: "/emails" })
       const result = await EmailService.send(body, {
         requestId,
         idempotencyKey,
+        auth,
       });
+
+      await AuthRepository.safe(
+        AuthRepository.recordEmailEvent({
+          auth,
+          requestId,
+          to: body.to,
+          subject: body.subject,
+          status: "queued",
+          provider: null,
+          messageId: null,
+          error: null,
+          metadata: {
+            body: body.body,
+            from: body.from ?? null,
+            account: body.account ?? "default",
+            hasHtml: /<[^>]+>/.test(body.body),
+            hasAdhocSmtp: Boolean(body.smtp),
+          },
+        }),
+        undefined,
+      );
 
       logger.info(
         {
