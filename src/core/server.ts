@@ -1,7 +1,10 @@
 import { Elysia } from "elysia";
+import type { ElysiaAdapter } from "elysia";
 import { openapi } from "@elysiajs/openapi";
 import { routes } from "../routes";
-import { setupMiddleware } from "../middleware";
+import { createErrorResponse, AppError, ErrorResponses } from "../libs/errors";
+import { AuthRepository } from "../modules/auth/repository";
+import { AuthManager } from "../modules/auth/service";
 import z from "zod";
 
 /**
@@ -9,7 +12,7 @@ import z from "zod";
  * for environments like Cloudflare Workers.
  */
 interface ServerOptions {
-  adapter?: any;
+  adapter?: ElysiaAdapter;
 }
 
 export function createServer(opts: ServerOptions = {}) {
@@ -27,6 +30,53 @@ export function createServer(opts: ServerOptions = {}) {
         },
       }),
     )
+    .onAfterHandle(({ set }) => {
+      set.headers["x-content-type-options"] = "nosniff";
+      set.headers["x-frame-options"] = "DENY";
+      set.headers["referrer-policy"] = "no-referrer";
+      set.headers["permissions-policy"] =
+        "geolocation=(), microphone=(), camera=()";
+      set.headers["cache-control"] = "no-store";
+    })
+    .onError(({ code, error, set, request }) => {
+      if (code === "VALIDATION") {
+        set.status = 400;
+        return createErrorResponse(
+          ErrorResponses.validationError(error.message || "Validation failed"),
+          request.url,
+        );
+      }
+
+      if (code === "NOT_FOUND") {
+        set.status = 404;
+        return createErrorResponse(
+          ErrorResponses.notFound("Route"),
+          request.url,
+        );
+      }
+
+      set.status = error instanceof AppError ? error.statusCode : 500;
+
+      const requestId = AuthManager.getRequestId(request);
+      const logLevel = (error instanceof AppError && error.statusCode < 500) ? "warn" : "error";
+      void AuthRepository.safe(
+        AuthRepository.recordLog({
+          level: logLevel,
+          message: error instanceof Error ? error.message : "Unhandled error",
+          requestId,
+          path: new URL(request.url).pathname,
+          metadata: {
+            code,
+            statusCode: set.status,
+            stack: error instanceof Error ? error.stack : undefined,
+          },
+        }),
+        undefined,
+      );
+
+      const errorResponse = createErrorResponse(error, request.url);
+      return errorResponse;
+    })
     .get(
       "/",
       () => {
@@ -37,8 +87,10 @@ export function createServer(opts: ServerOptions = {}) {
       },
       { detail: { summary: "Public health check" } },
     )
+    .get("/favicon.ico", () => new Response(null, { status: 204 }), {
+      detail: { hide: true },
+    })
     .group("/api", (api) => {
-      setupMiddleware(api as unknown as Elysia);
       return api.use(routes);
     });
 
