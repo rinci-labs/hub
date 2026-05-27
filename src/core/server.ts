@@ -19,7 +19,7 @@ interface ServerOptions {
 }
 
 type HealthCheck = {
-  status: "healthy" | "unhealthy";
+  status: "healthy" | "unhealthy" | "skipped";
   latencyMs: number;
   error?: string;
 };
@@ -68,7 +68,7 @@ async function checkRedis(): Promise<HealthCheck> {
 
   try {
     const redis = await getRedisClient();
-    if (!redis) throw new Error("Redis client is not available in this runtime");
+    if (!redis) return { status: "skipped", latencyMs: 0 };
 
     await withTimeout(redis.ping(), 2_000);
     return { status: "healthy", latencyMs: Date.now() - startedAt };
@@ -151,7 +151,7 @@ export function createServer(opts: ServerOptions = {}) {
           checkRedis(),
         ]);
         const status =
-          database.status === "healthy" && redis.status === "healthy"
+          database.status === "healthy" && redis.status !== "unhealthy"
             ? "healthy"
             : "unhealthy";
 

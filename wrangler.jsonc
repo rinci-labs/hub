@@ -1,27 +1,21 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "hub",
+  "name": "rinci-hub",
   "main": "src/index.ts",
-  "compatibility_date": "2025-07-18",
+  "compatibility_date": "2025-02-04",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
   },
-  "queues": {
-    "producers": [
-      {
-        "queue": "hub-emails",
-        "binding": "EMAIL_QUEUE"
-      }
-    ],
-    "consumers": [
-      {
-        "queue": "hub-emails",
-        "max_batch_size": 10,
-        "max_batch_timeout": 5,
-        "max_retries": 3
-      }
-    ]
-  }
-  // Secrets like SMTP_PASS, SERVICE_KEY should be set via `wrangler secret put`
+
+  "kv_namespaces": [
+    {
+      // Binding name referenced in code as: env.KV
+      "binding": "KV",
+      "id": "1d4e792c298844eeb4452d2d2bc93a90",
+
+      // Optional: preview namespace for `wrangler dev`
+      // "preview_id": "<ID_OF_PREVIEW_KV_NAMESPACE>"
+    }
+  ]
 }
