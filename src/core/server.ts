@@ -5,7 +5,7 @@ import { routes } from "../routes";
 import { createErrorResponse, AppError, ErrorResponses } from "../libs/errors";
 import { AuthRepository } from "../modules/auth/repository";
 import { AuthManager } from "../modules/auth/service";
-import { getDatabase } from "../db/client";
+import { getDatabase, resetDatabase } from "../db/client";
 import { getRedisClient } from "../libs/redis";
 import { sql } from "drizzle-orm";
 import z from "zod";
@@ -55,6 +55,8 @@ async function checkDatabase(): Promise<HealthCheck> {
     await withTimeout(db.execute(sql`select 1`), 2_000);
     return { status: "healthy", latencyMs: Date.now() - startedAt };
   } catch (error) {
+    // Reset cached client — likely stale TCP connection. Next request reconnects fresh.
+    resetDatabase();
     return {
       status: "unhealthy",
       latencyMs: Date.now() - startedAt,
