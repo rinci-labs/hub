@@ -12,6 +12,7 @@ export type Database = PostgresJsDatabase<typeof dbSchema>;
 // identical for the tables we have (same $inferSelect / $inferInsert shapes).
 let database: unknown | null | undefined;
 let sqlClient: postgres.Sql | null | undefined;
+let databaseDriver: "d1" | "postgres" | "none" | undefined;
 
 const isBun = "Bun" in globalThis;
 
@@ -40,6 +41,7 @@ async function initD1(): Promise<void> {
     ]);
 
     database = drizzleD1(d1, { schema: d1SchemaModule.schema });
+    databaseDriver = "d1";
     logger.info("Database initialised via Cloudflare D1");
   } catch {
     // "cloudflare:workers" not available (Bun / Node) — ignore.
@@ -92,6 +94,7 @@ export function getDatabase(): Database | null {
   if (!env.DATABASE_URL) {
     database = null;
     sqlClient = null;
+    databaseDriver = "none";
     logger.warn("DATABASE_URL is not configured; auth and usage persistence is disabled");
     return null;
   }
@@ -104,7 +107,12 @@ export function getDatabase(): Database | null {
     max_lifetime: isBun ? undefined : 30,
   });
   database = drizzle(sqlClient, { schema: dbSchema });
+  databaseDriver = "postgres";
   return database as Database;
+}
+
+export function getDatabaseDriver(): "d1" | "postgres" | "none" | undefined {
+  return databaseDriver;
 }
 
 /**
@@ -120,6 +128,7 @@ export function resetDatabase(): void {
   // D1 is stateless — keep its cached reference. Only reset postgres slot.
   if (isBun) {
     database = undefined;
+    databaseDriver = undefined;
   }
 }
 
@@ -127,4 +136,5 @@ export async function closeDatabase(): Promise<void> {
   if (sqlClient) await sqlClient.end({ timeout: 5 });
   sqlClient = undefined;
   database = undefined;
+  databaseDriver = undefined;
 }

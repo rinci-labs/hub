@@ -1,9 +1,17 @@
 import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { getDatabase } from "../../db/client";
-import { apiKeys, apiUsageEvents, appLogs, authEvents, users } from "../../db/schema";
+import { getDatabase, getDatabaseDriver } from "../../db/client";
+import * as d1Schema from "../../db/schema.d1";
+import * as pgSchema from "../../db/schema";
 import { logger } from "../../libs/logger";
 import type { AuthContext, AuthMethod, UserRole } from "./types";
 
+const d1Tables = d1Schema as unknown as typeof pgSchema;
+
+function getTables(): typeof pgSchema {
+  return getDatabaseDriver() === "d1" ? d1Tables : pgSchema;
+}
+
+const { apiKeys, users } = pgSchema;
 type DbUser = typeof users.$inferSelect;
 type DbApiKey = typeof apiKeys.$inferSelect;
 
@@ -27,6 +35,7 @@ export class AuthRepository {
   }): Promise<DbUser | null> {
     const db = getDatabase();
     if (!db) return null;
+    const { users } = getTables();
 
     const [user] = await db
       .insert(users)
@@ -52,6 +61,7 @@ export class AuthRepository {
   static async findApiKeyByHash(keyHash: string): Promise<(DbApiKey & { user: DbUser }) | null> {
     const db = getDatabase();
     if (!db) return null;
+    const { apiKeys, users } = getTables();
 
     const [row] = await db
       .select({ apiKey: apiKeys, user: users })
@@ -85,6 +95,7 @@ export class AuthRepository {
   }): Promise<DbApiKey | null> {
     const db = getDatabase();
     if (!db) return null;
+    const { apiKeys } = getTables();
 
     const [apiKey] = await db
       .insert(apiKeys)
@@ -112,6 +123,7 @@ export class AuthRepository {
   }): Promise<void> {
     const db = getDatabase();
     if (!db) return;
+    const { authEvents } = getTables();
 
     await db.insert(authEvents).values({
       userId: input.userId,
@@ -127,6 +139,7 @@ export class AuthRepository {
   static async recordUsage(input: UsageEventInput): Promise<void> {
     const db = getDatabase();
     if (!db) return;
+    const { apiUsageEvents } = getTables();
 
     await db.insert(apiUsageEvents).values({
       userId: input.auth?.user.id,
@@ -153,6 +166,7 @@ export class AuthRepository {
   }): Promise<void> {
     const db = getDatabase();
     if (!db) return;
+    const { appLogs } = getTables();
 
     await db.insert(appLogs).values({
       level: input.level,
@@ -167,6 +181,7 @@ export class AuthRepository {
   static async getDashboard(userId?: string) {
     const db = getDatabase();
     if (!db) return null;
+    const { apiUsageEvents } = getTables();
 
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const usageFilter = userId ? eq(apiUsageEvents.userId, userId) : undefined;
@@ -207,6 +222,7 @@ export class AuthRepository {
   static async listUsage(userId: string | undefined, limit: number) {
     const db = getDatabase();
     if (!db) return [];
+    const { apiUsageEvents } = getTables();
 
     return await db
       .select()
@@ -219,6 +235,7 @@ export class AuthRepository {
   static async listLogs(userId: string | undefined, limit: number) {
     const db = getDatabase();
     if (!db) return [];
+    const { appLogs } = getTables();
 
     return await db
       .select()

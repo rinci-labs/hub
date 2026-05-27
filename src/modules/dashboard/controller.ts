@@ -27,7 +27,7 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
         AuthRepository.getDashboard(userId),
         null,
       );
-      if (!dashboard) throw ErrorResponses.serviceUnavailable("Postgres");
+      if (!dashboard) throw ErrorResponses.serviceUnavailable("Database");
       return {
         ...dashboard,
         recentUsage: dashboard.recentUsage.map((event) => ({

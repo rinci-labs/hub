@@ -246,7 +246,7 @@ export class AuthManager {
       null,
     );
 
-    if (!user) throw ErrorResponses.serviceUnavailable("Postgres");
+    if (!user) throw ErrorResponses.serviceUnavailable("Database");
 
     const auth: AuthContext = {
       user: {
@@ -310,7 +310,7 @@ export class AuthManager {
       null,
     );
 
-    if (!apiKey) throw ErrorResponses.serviceUnavailable("Postgres");
+    if (!apiKey) throw ErrorResponses.serviceUnavailable("Database");
 
     await AuthRepository.safe(
       AuthRepository.recordAuthEvent({
