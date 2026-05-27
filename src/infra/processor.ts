@@ -1,7 +1,33 @@
 import { SmtpTransport, type SmtpServerConfig } from "../config/smtp";
 import { env, type SmtpCredentials } from "../config/env";
+import { ResendTransport } from "../config/resend";
 import { logger } from "../libs/logger";
 import type { EmailModel } from "../modules/email/schema";
+import type { EmailProviderName } from "../config/env.shared";
+import { getEmailProviderOrder } from "../config/email-providers";
+
+const FROM_DISPLAY_NAME = "Forum GenRe Kabupaten Bogor";
+
+export function formatEmailFromWithDisplayName(value: string): string {
+  const trimmed = value.trim();
+  const bracketMatch = trimmed.match(/<([^>]+)>/);
+  const email = bracketMatch?.[1]?.trim() ?? trimmed;
+  return `"${FROM_DISPLAY_NAME}" <${email}>`;
+}
+
+function formatRequestFrom(dataFrom: EmailModel["sendBody"]["from"]): string | undefined {
+  if (!dataFrom) return undefined;
+  if (typeof dataFrom === "string") return formatEmailFromWithDisplayName(dataFrom);
+  return formatEmailFromWithDisplayName(dataFrom.email);
+}
+
+export function resolveResendSender(
+  dataFrom: EmailModel["sendBody"]["from"],
+  resendDefaultFrom: string | undefined,
+): string | undefined {
+  if (resendDefaultFrom) return formatEmailFromWithDisplayName(resendDefaultFrom);
+  return formatRequestFrom(dataFrom);
+}
 
 export class EmailProcessor {
   constructor(private readonly data: EmailModel["sendBody"], private readonly jobId?: string) {}
@@ -38,36 +64,44 @@ export class EmailProcessor {
   private formatFrom(credentials: SmtpCredentials | { user: string; pass: string }, server: SmtpServerConfig): string {
     const dataFrom = this.data.from;
     if (dataFrom) {
-      if (typeof dataFrom === "string") return dataFrom;
-      return `"${dataFrom.name}" <${dataFrom.email}>`;
+      return formatRequestFrom(dataFrom)!;
     }
 
     if ("defaultFrom" in credentials && credentials.defaultFrom) {
-      return credentials.defaultFrom;
+      return formatEmailFromWithDisplayName(credentials.defaultFrom);
     }
 
     const user = "user" in credentials ? credentials.user : `${credentials.id}@${server.host}`;
-    return user;
+    return formatEmailFromWithDisplayName(user);
   }
 
-  async process(): Promise<string> {
+  private resolveResendFrom(): string {
+    const providerFrom = resolveResendSender(this.data.from, env.RESEND_DEFAULT_FROM);
+    if (providerFrom) return providerFrom;
+
+    const server = this.resolveServer();
+    const credentials = this.resolveCredentials();
+    return this.formatFrom(credentials, server);
+  }
+
+  private async sendWithSmtp(): Promise<string> {
     const server = this.resolveServer();
     const credentials = this.resolveCredentials();
     const transport = new SmtpTransport(server, credentials);
     const fromFormatted = this.formatFrom(credentials, server);
 
-    logger.info({ credentials, fromFormatted, server });
-
-    logger.info(
-      { jobId: this.jobId, to: this.data.to, accountId: "id" in credentials ? credentials.id : "adhoc" },
-      "Processing email transmission",
-    );
+    logger.debug({
+      accountId: "id" in credentials ? credentials.id : "adhoc",
+      fromFormatted,
+      server,
+    });
 
     const info = await transport.send({
       from: fromFormatted,
       to: this.data.to,
       subject: this.data.subject,
       text: this.data.body,
+      html: this.data.html,
     });
 
     logger.info(
@@ -76,6 +110,83 @@ export class EmailProcessor {
     );
 
     return info.messageId;
+  }
+
+  private async sendWithResend(): Promise<string> {
+    if (!env.RESEND_API_KEY) {
+      throw new Error("No Resend API key configured");
+    }
+
+    const transport = new ResendTransport({
+      apiKey: env.RESEND_API_KEY,
+      endpoint: env.RESEND_ENDPOINT,
+    });
+    const from = this.resolveResendFrom();
+
+    logger.info(
+      { jobId: this.jobId, to: this.data.to, from },
+      "Processing email transmission through Resend",
+    );
+
+    const info = await transport.send({
+      from,
+      to: this.data.to,
+      subject: this.data.subject,
+      text: this.data.body,
+      html: this.data.html,
+      idempotencyKey: this.jobId ? `hub-email/${this.jobId}` : undefined,
+    });
+
+    logger.info(
+      { jobId: this.jobId, messageId: info.messageId },
+      "Email relayed through Resend",
+    );
+
+    return info.messageId;
+  }
+
+  private sendWithProvider(provider: EmailProviderName): Promise<string> {
+    if (provider === "smtp") return this.sendWithSmtp();
+    return this.sendWithResend();
+  }
+
+  async process(): Promise<string> {
+    const providerOrder = await getEmailProviderOrder();
+
+    logger.info(
+      { jobId: this.jobId, to: this.data.to, providerOrder },
+      "Processing email transmission",
+    );
+
+    let lastError: unknown;
+
+    for (const [index, provider] of providerOrder.entries()) {
+      try {
+        return await this.sendWithProvider(provider);
+      } catch (error) {
+        lastError = error;
+        const hasNextProvider = index < providerOrder.length - 1;
+
+        logger.warn(
+          {
+            jobId: this.jobId,
+            provider,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          hasNextProvider
+            ? "Email provider failed, trying next provider"
+            : "Email provider failed",
+        );
+      }
+    }
+
+    if (providerOrder.length === 0) {
+      throw new Error("No email providers are enabled");
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("No email provider completed the transmission");
   }
 }
 

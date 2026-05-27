@@ -7,13 +7,15 @@ A fast, edge-ready email relay API built with [Elysia](https://elysiajs.com/) an
 - **Edge-Ready**: Deploy directly to Cloudflare Workers natively.
 - **Background Queues**: Processes email sending via `EMAIL_QUEUE` binding (Cloudflare) or `BullMQ` + Redis (Bun/Node).
 - **Type-Safe**: End-to-end validation with Zod and TypeScript.
-- **Secure**: Single-source-of-truth environment variables (`.env.local`) with token-based HTTP Authorization.
+- **Auth Hub**: Supports service-key auth, generated per-user API keys, and trusted SSO email headers.
+- **Usage Dashboard APIs**: Stores per-user API usage, auth events, and application error logs in Postgres via Drizzle.
 
 ## Architecture
 
 - **API Layer**: `Elysia` running locally on Bun or on the edge via Cloudflare adapter.
 - **Queues**: Enqueues email jobs, returning `200 OK` instantly to clients.
-- **Processor**: Picks up jobs and routes them through SMTP via `nodemailer`.
+- **Processor**: Picks up jobs, sends through SMTP via `nodemailer`, and can fall back to Resend over HTTP.
+- **Persistence**: Drizzle ORM models Postgres tables for users, API keys, API usage, auth events, and logs.
 
 ## Local Development
 
@@ -30,7 +32,13 @@ We use `.env.local` as the single source of truth for secrets. Our `dev:cf` scri
    cp .env.example .env.local
    ```
 
-3. **Start Development Server**
+3. **Prepare Postgres**
+   ```bash
+   bun run db:generate
+   bun run db:migrate
+   ```
+
+4. **Start Development Server**
 
    **Option A: Cloudflare Workers Emulator (Recommended)**
    ```bash
@@ -53,3 +61,61 @@ bun run deploy
 ```
 
 > **Note:** For production, ensure your Worker secrets and `EMAIL_QUEUE` bindings are configured correctly via the Cloudflare dashboard or `wrangler secret put`.
+
+## Email Providers
+
+`EMAIL_PROVIDER_ORDER` seeds the default provider order. At runtime, provider order and on/off state are stored in Redis at `hub:email:providers:config`.
+
+To enable Resend as an HTTP fallback when SMTP delivery fails, set:
+
+```bash
+EMAIL_PROVIDER_ORDER=smtp,resend
+RESEND_API_KEY=re_xxxxxxxxx
+RESEND_DEFAULT_FROM=noreply@send.rin.ci
+RESEND_ENDPOINT=https://api.resend.com/emails
+```
+
+Use the authenticated provider route to change live routing:
+
+```bash
+curl -X PUT http://localhost:3000/api/emails/providers \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"order":["resend","smtp"],"enabled":{"smtp":true,"resend":true}}'
+```
+
+`RESEND_DEFAULT_FROM` should use a domain verified in Resend. It defaults to `noreply@send.rin.ci`, and Resend sends prefer that provider sender over request-level SMTP sender overrides.
+
+`POST /api/emails/send` supports both plain text and HTML. Keep `body` as the plain-text fallback and add `html` when needed:
+
+```json
+{
+  "to": "team@example.com",
+  "subject": "HTML email",
+  "body": "Welcome to Rinci Hub.",
+  "html": "<h1>Welcome</h1><p>Welcome to Rinci Hub.</p>"
+}
+```
+
+Outgoing email always uses `Forum GenRe Kabupaten Bogor` as the `From` display name. SMTP sends use the request or configured SMTP sender address. Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
+
+## Auth and Dashboard
+
+All `/api/*` routes require one of:
+
+- `Authorization: Bearer <SERVICE_KEY>`
+- `Authorization: Bearer <generated hub API key>`
+- A trusted SSO email header such as `cf-access-authenticated-user-email`
+
+Useful endpoints:
+
+- `GET /api/auth/me`
+- `POST /api/auth/api-keys`
+- `GET /api/emails/providers`
+- `PUT /api/emails/providers`
+- `POST /api/emails/send`
+- `GET /api/dashboard?scope=mine`
+- `GET /api/dashboard/usage?scope=mine&limit=50`
+- `GET /api/dashboard/logs?scope=mine&limit=50`
+
+Full setup and API integration docs: [docs/integration.md](docs/integration.md).

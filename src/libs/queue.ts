@@ -1,13 +1,13 @@
 import { Queue, QueueEvents } from "bullmq";
-import { env } from "../config/env";
 import { logger } from "./logger";
+import { getBullMqConnectionOptions } from "./redis";
 
 // BullMQ is only supported in Bun/Node environments.
 // We lazily initialize these to avoid top-level issues in Cloudflare Workers.
 let _emailQueue: Queue | undefined;
 let _emailQueueEvents: QueueEvents | undefined;
 
-const connection = { url: env.REDIS_URL };
+const connection = getBullMqConnectionOptions();
 
 export const getEmailQueue = () => {
   if (!_emailQueue) {

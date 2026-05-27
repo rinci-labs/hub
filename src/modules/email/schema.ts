@@ -1,11 +1,18 @@
 ﻿import { z } from "zod";
 
+const EmailAddressSchema = z.email();
+const EmailAddressWithDisplayNameSchema = z.string().refine((value) => {
+  const match = value.trim().match(/^[^<>]+<([^<>]+)>$/);
+  return Boolean(match && EmailAddressSchema.safeParse(match[1]?.trim()).success);
+}, "Invalid email address");
+
 const FromSchema = z
   .union([
-    z.email(),
+    EmailAddressSchema,
+    EmailAddressWithDisplayNameSchema,
     z.object({
       name: z.string().min(1),
-      email: z.email(),
+      email: EmailAddressSchema,
     }),
   ])
   .optional();
@@ -24,6 +31,7 @@ export const EmailModel = {
     to: z.string().email(),
     subject: z.string(),
     body: z.string(),
+    html: z.string().optional(),
     from: FromSchema,
     account: z.string().optional(),
     smtp: SmtpCredentialSchema.describe(
@@ -33,9 +41,36 @@ export const EmailModel = {
   sendResponse: z.object({
     queued: z.literal(true),
   }),
+  providersConfigBody: z.object({
+    order: z.array(z.enum(["smtp", "resend"])).nonempty().optional(),
+    enabled: z
+      .object({
+        smtp: z.boolean().optional(),
+        resend: z.boolean().optional(),
+      })
+      .optional(),
+  }),
+  providersResponse: z.object({
+    order: z.array(z.enum(["smtp", "resend"])),
+    primary: z.enum(["smtp", "resend"]).optional(),
+    fallback: z.enum(["smtp", "resend"]).optional(),
+    providers: z.array(
+      z.object({
+        name: z.enum(["smtp", "resend"]),
+        order: z.number(),
+        role: z.enum(["primary", "fallback", "disabled"]),
+        configured: z.boolean(),
+        host: z.string().optional(),
+        endpoint: z.string().optional(),
+        accounts: z.array(z.string()).optional(),
+      }),
+    ),
+  }),
 };
 
 export type EmailModel = {
   sendBody: z.infer<typeof EmailModel.sendBody>;
   sendResponse: z.infer<typeof EmailModel.sendResponse>;
+  providersConfigBody: z.infer<typeof EmailModel.providersConfigBody>;
+  providersResponse: z.infer<typeof EmailModel.providersResponse>;
 };
