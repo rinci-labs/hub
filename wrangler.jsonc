@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "rinci-hub",
+  "name": "hub",
   "main": "src/index.ts",
   "compatibility_date": "2025-02-04",
   "compatibility_flags": ["nodejs_compat"],
@@ -12,10 +12,27 @@
     {
       // Binding name referenced in code as: env.KV
       "binding": "KV",
-      "id": "1d4e792c298844eeb4452d2d2bc93a90",
+      "id": "1d4e792c298844eeb4452d2d2bc93a90"
 
       // Optional: preview namespace for `wrangler dev`
       // "preview_id": "<ID_OF_PREVIEW_KV_NAMESPACE>"
     }
-  ]
+  ],
+
+  "queues": {
+    "consumers": [
+      {
+        // Binding name matches WorkerEnv.EMAIL_QUEUE in src/index.ts
+        "queue": "email",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5
+      }
+    ],
+    "producers": [
+      {
+        "binding": "EMAIL_QUEUE",
+        "queue": "email"
+      }
+    ]
+  }
 }
