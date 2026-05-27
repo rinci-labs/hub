@@ -6,8 +6,10 @@ import pino from "pino";
  * where process.stdout and `pino-pretty` are available.
  * Cloudflare Workers receive JSON logs natively via the platform.
  */
+// pino-pretty spawns worker threads — not supported on CF Workers.
+// Only enable it on Bun (local dev). CF Workers gets plain JSON logs natively.
 export const logger = pino(
-  typeof process !== "undefined" && process.stdout
+  "Bun" in globalThis
     ? {
         transport: {
           target: "pino-pretty",
