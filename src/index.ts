@@ -2,10 +2,10 @@ import { app } from "./app";
 import { logger } from "./libs/logger";
 import { processEmail } from "./infra/processor";
 import { env } from "./config/env";
-import type { EmailModel } from "./modules/email/schema";
+import type { EmailSendJob } from "./modules/email/schema";
 
 interface WorkerEnv {
-  EMAIL_QUEUE?: Queue<EmailModel["sendBody"]>;
+  EMAIL_QUEUE?: Queue<EmailSendJob>;
 }
 
 const isBun = "Bun" in globalThis;
@@ -21,7 +21,7 @@ export default {
     return app.fetch(request);
   },
 
-  async queue(batch: MessageBatch<EmailModel["sendBody"]>, _cfEnv: WorkerEnv): Promise<void> {
+  async queue(batch: MessageBatch<EmailSendJob>, _cfEnv: WorkerEnv): Promise<void> {
     for (const msg of batch.messages) {
       try {
         await processEmail(msg.body, msg.id);

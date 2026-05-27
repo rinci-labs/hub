@@ -440,7 +440,7 @@ describe("email routes", () => {
     expect(res.error?.value).toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("accepts HTML email content with a plain-text fallback", async () => {
+  it("accepts HTML email content in the body field", async () => {
     let sentBody: Parameters<typeof EmailService.send>[0] | undefined;
 
     EmailService.send = (async (body) => {
@@ -451,16 +451,14 @@ describe("email routes", () => {
     const res = await client.api.emails.send.post({
       to: "team@example.com",
       subject: "HTML",
-      body: "Welcome",
-      html: "<h1>Welcome</h1>",
+      body: "<h1>Welcome</h1>",
       $headers: authHeaders(),
     });
 
     expect(res.status).toBe(200);
     expect(res.data).toEqual({ queued: true });
     expect(sentBody).toMatchObject({
-      body: "Welcome",
-      html: "<h1>Welcome</h1>",
+      body: "<h1>Welcome</h1>",
     });
   });
 

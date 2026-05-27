@@ -2,22 +2,33 @@ import { SmtpTransport, type SmtpServerConfig } from "../config/smtp";
 import { env, type SmtpCredentials } from "../config/env";
 import { ResendTransport } from "../config/resend";
 import { logger } from "../libs/logger";
-import type { EmailModel } from "../modules/email/schema";
+import type { EmailModel, EmailSendJob } from "../modules/email/schema";
 import type { EmailProviderName } from "../config/env.shared";
 import { getEmailProviderOrder } from "../config/email-providers";
 
 const FROM_DISPLAY_NAME = "Forum GenRe Kabupaten Bogor";
 
-export function formatEmailFromWithDisplayName(value: string): string {
+function extractEmailAddress(value: string): string | undefined {
   const trimmed = value.trim();
   const bracketMatch = trimmed.match(/<([^>]+)>/);
   const email = bracketMatch?.[1]?.trim() ?? trimmed;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined;
+}
+
+export function formatEmailFromWithDisplayName(value: string): string {
+  const email = extractEmailAddress(value);
+  if (!email) throw new Error("Sender email address is required");
   return `"${FROM_DISPLAY_NAME}" <${email}>`;
 }
 
-function formatRequestFrom(dataFrom: EmailModel["sendBody"]["from"]): string | undefined {
+function formatRequestFrom(
+  dataFrom: EmailModel["sendBody"]["from"],
+): string | undefined {
   if (!dataFrom) return undefined;
-  if (typeof dataFrom === "string") return formatEmailFromWithDisplayName(dataFrom);
+  if (typeof dataFrom === "string")
+    return extractEmailAddress(dataFrom)
+      ? formatEmailFromWithDisplayName(dataFrom)
+      : undefined;
   return formatEmailFromWithDisplayName(dataFrom.email);
 }
 
@@ -25,14 +36,20 @@ export function resolveResendSender(
   dataFrom: EmailModel["sendBody"]["from"],
   resendDefaultFrom: string | undefined,
 ): string | undefined {
-  if (resendDefaultFrom) return formatEmailFromWithDisplayName(resendDefaultFrom);
+  if (resendDefaultFrom)
+    return formatEmailFromWithDisplayName(resendDefaultFrom);
   return formatRequestFrom(dataFrom);
 }
 
 export class EmailProcessor {
-  constructor(private readonly data: EmailModel["sendBody"], private readonly jobId?: string) {}
+  constructor(
+    private readonly data: EmailSendJob,
+    private readonly jobId?: string,
+  ) {}
 
-  private resolveCredentials(): SmtpCredentials | { user: string; pass: string } {
+  private resolveCredentials():
+    | SmtpCredentials
+    | { user: string; pass: string } {
     if (this.data.smtp) {
       return {
         user: this.data.smtp.user,
@@ -47,7 +64,8 @@ export class EmailProcessor {
 
     if (this.data.account) {
       const account = accounts.find((a) => a.id === this.data.account);
-      if (!account) throw new Error(`SMTP account '${this.data.account}' not found`);
+      if (!account)
+        throw new Error(`SMTP account '${this.data.account}' not found`);
       return account;
     }
 
@@ -61,22 +79,30 @@ export class EmailProcessor {
     return { host: env.SMTP_HOST, port: env.SMTP_PORT };
   }
 
-  private formatFrom(credentials: SmtpCredentials | { user: string; pass: string }, server: SmtpServerConfig): string {
+  private formatFrom(
+    credentials: SmtpCredentials | { user: string; pass: string },
+    server: SmtpServerConfig,
+  ): string {
     const dataFrom = this.data.from;
-    if (dataFrom) {
-      return formatRequestFrom(dataFrom)!;
-    }
+    const requestFrom = formatRequestFrom(dataFrom);
+    if (requestFrom) return requestFrom;
 
     if ("defaultFrom" in credentials && credentials.defaultFrom) {
       return formatEmailFromWithDisplayName(credentials.defaultFrom);
     }
 
-    const user = "user" in credentials ? credentials.user : `${credentials.id}@${server.host}`;
+    const user =
+      "user" in credentials
+        ? credentials.user
+        : `${credentials.id}@${server.host}`;
     return formatEmailFromWithDisplayName(user);
   }
 
   private resolveResendFrom(): string {
-    const providerFrom = resolveResendSender(this.data.from, env.RESEND_DEFAULT_FROM);
+    const providerFrom = resolveResendSender(
+      this.data.from,
+      env.RESEND_DEFAULT_FROM,
+    );
     if (providerFrom) return providerFrom;
 
     const server = this.resolveServer();
@@ -105,7 +131,11 @@ export class EmailProcessor {
     });
 
     logger.info(
-      { jobId: this.jobId, messageId: info.messageId, accountId: "id" in credentials ? credentials.id : "adhoc" },
+      {
+        jobId: this.jobId,
+        messageId: info.messageId,
+        accountId: "id" in credentials ? credentials.id : "adhoc",
+      },
       "Email relayed to SMTP server",
     );
 
@@ -190,7 +220,10 @@ export class EmailProcessor {
   }
 }
 
-export const processEmail = async (data: EmailModel["sendBody"], id?: string) => {
+export const processEmail = async (
+  data: EmailSendJob,
+  id?: string,
+) => {
   const processor = new EmailProcessor(data, id);
   return await processor.process();
 };

@@ -10,6 +10,7 @@ const FromSchema = z
   .union([
     EmailAddressSchema,
     EmailAddressWithDisplayNameSchema,
+    z.string().min(1),
     z.object({
       name: z.string().min(1),
       email: EmailAddressSchema,
@@ -31,7 +32,6 @@ export const EmailModel = {
     to: z.string().email(),
     subject: z.string(),
     body: z.string(),
-    html: z.string().optional(),
     from: FromSchema,
     account: z.string().optional(),
     smtp: SmtpCredentialSchema.describe(
@@ -73,4 +73,8 @@ export type EmailModel = {
   sendResponse: z.infer<typeof EmailModel.sendResponse>;
   providersConfigBody: z.infer<typeof EmailModel.providersConfigBody>;
   providersResponse: z.infer<typeof EmailModel.providersResponse>;
+};
+
+export type EmailSendJob = EmailModel["sendBody"] & {
+  html?: string;
 };

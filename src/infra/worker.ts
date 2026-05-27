@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { logger } from "../libs/logger";
 import { processEmail } from "./processor";
-import type { EmailModel } from "../modules/email/schema";
+import type { EmailSendJob } from "../modules/email/schema";
 import { getEmailQueueEvents } from "../libs/queue";
 import { getBullMqConnectionOptions } from "../libs/redis";
 import { AuthRepository } from "../modules/auth/repository";
@@ -10,7 +10,7 @@ import { AuthRepository } from "../modules/auth/repository";
 getEmailQueueEvents();
 
 // BullMQ worker � for Bun/Node deployments
-const worker = new Worker<EmailModel["sendBody"]>(
+const worker = new Worker<EmailSendJob>(
   "email",
   (job) => processEmail(job.data, job.id),
   {

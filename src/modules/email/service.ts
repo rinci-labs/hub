@@ -1,10 +1,10 @@
-﻿import type { EmailModel } from "./schema";
+﻿import type { EmailModel, EmailSendJob } from "./schema";
 import { logger } from "../../libs/logger";
 import { ErrorResponses } from "../../libs/errors";
 import { getEmailProviderConfig } from "../../config/email-providers";
 
 interface CloudflareQueueEnv {
-  EMAIL_QUEUE?: Queue<EmailModel["sendBody"]>;
+  EMAIL_QUEUE?: Queue<EmailSendJob>;
 }
 
 function looksLikeHtml(value: string): boolean {
@@ -26,13 +26,35 @@ function htmlToText(value: string): string {
     .trim();
 }
 
+function isEmailAddress(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+function isEmailAddressWithDisplayName(value: string): boolean {
+  const match = value.trim().match(/^[^<>]+<([^<>]+)>$/);
+  return Boolean(match && isEmailAddress(match[1] ?? ""));
+}
+
 export function normalizeEmailPayload(
   data: EmailModel["sendBody"],
-): EmailModel["sendBody"] {
-  if (data.html || !looksLikeHtml(data.body)) return data;
+): EmailSendJob {
+  const from =
+    typeof data.from === "string" &&
+    !isEmailAddress(data.from) &&
+    !isEmailAddressWithDisplayName(data.from)
+      ? undefined
+      : data.from;
+
+  if (!looksLikeHtml(data.body)) {
+    return {
+      ...data,
+      from,
+    };
+  }
 
   return {
     ...data,
+    from,
     body: htmlToText(data.body),
     html: data.body,
   };
@@ -52,7 +74,7 @@ export abstract class EmailService {
     opts?: { requestId?: string; idempotencyKey?: string | null },
   ): Promise<EmailModel["sendResponse"]> {
     const payload = normalizeEmailPayload(data);
-    let cfQueue: Queue<EmailModel["sendBody"]> | undefined;
+    let cfQueue: Queue<EmailSendJob> | undefined;
 
     try {
       const mod = (await import(

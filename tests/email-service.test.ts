@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import { normalizeEmailPayload } from "../src/modules/email/service";
-import type { EmailModel } from "../src/modules/email/schema";
+import { EmailModel, type EmailModel as EmailModelType } from "../src/modules/email/schema";
 
 const baseEmail = {
   to: "team@example.com",
   subject: "Verify account",
   body: "Plain text",
-} satisfies EmailModel["sendBody"];
+} satisfies EmailModelType["sendBody"];
 
 describe("normalizeEmailPayload", () => {
   it("promotes an HTML document in body to html with a text fallback", () => {
@@ -24,17 +24,24 @@ describe("normalizeEmailPayload", () => {
     );
   });
 
-  it("keeps explicit html and plain-text body unchanged", () => {
-    const normalized = normalizeEmailPayload({
+  it("accepts and removes display-only from values so configured senders are used", () => {
+    const parsed = EmailModel.sendBody.parse({
       ...baseEmail,
-      body: "Verify Your Forum GenRe Account",
-      html: "<h1>Verify Your Forum GenRe Account</h1>",
+      from: "Forum GenRe",
     });
 
-    expect(normalized).toEqual({
+    const normalized = normalizeEmailPayload(parsed);
+
+    expect(normalized.from).toBeUndefined();
+  });
+
+  it("uses a single body field for both html and plain text", () => {
+    const normalized = normalizeEmailPayload({
       ...baseEmail,
-      body: "Verify Your Forum GenRe Account",
-      html: "<h1>Verify Your Forum GenRe Account</h1>",
+      body: "<h1>Verify account</h1><p>Click verify.</p>",
     });
+
+    expect(normalized.body).toBe("Verify account Click verify.");
+    expect(normalized.html).toBe("<h1>Verify account</h1><p>Click verify.</p>");
   });
 });

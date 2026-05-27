@@ -86,14 +86,13 @@ curl -X PUT http://localhost:3000/api/emails/providers \
 
 `RESEND_DEFAULT_FROM` should use a domain verified in Resend. It defaults to `noreply@send.rin.ci`, and Resend sends prefer that provider sender over request-level SMTP sender overrides.
 
-`POST /api/emails/send` supports both plain text and HTML. Keep `body` as the plain-text fallback and add `html` when needed:
+`POST /api/emails/send` uses a single `body` field. Send plain text directly, or put HTML in `body`; the service derives the plain-text fallback automatically.
 
 ```json
 {
   "to": "team@example.com",
   "subject": "HTML email",
-  "body": "Welcome to Rinci Hub.",
-  "html": "<h1>Welcome</h1><p>Welcome to Rinci Hub.</p>"
+  "body": "<h1>Welcome</h1><p>Welcome to Rinci Hub.</p>"
 }
 ```
 

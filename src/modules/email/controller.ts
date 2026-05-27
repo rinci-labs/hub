@@ -78,7 +78,7 @@ export const emailController = new Elysia({ prefix: "/emails" })
           authMethod: auth.method,
           to: body.to,
           account: body.account ?? "default",
-          hasHtml: Boolean(body.html),
+          bodyContainsHtml: /<[^>]+>/.test(body.body),
           hasCustomFrom: Boolean(body.from),
           hasAdhocSmtp: Boolean(body.smtp),
           hasIdempotencyKey: Boolean(idempotencyKey),

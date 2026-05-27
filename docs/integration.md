@@ -188,14 +188,13 @@ curl http://localhost:3000/api/emails/send \
   }'
 ```
 
-Send HTML with a plain-text fallback:
+Send HTML through the single `body` field. The service derives the plain-text fallback automatically:
 
 ```json
 {
   "to": "team@example.com",
   "subject": "HTML email",
-  "body": "Welcome to Rinci Hub.",
-  "html": "<h1>Welcome</h1><p>Welcome to Rinci Hub.</p>"
+  "body": "<h1>Welcome</h1><p>Welcome to Rinci Hub.</p>"
 }
 ```
 
