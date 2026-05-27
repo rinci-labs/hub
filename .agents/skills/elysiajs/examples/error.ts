@@ -31,8 +31,8 @@ new Elysia()
 			)
 		}),
 		// local handler
-		error({ error }) {
-			console.log(error)
+		error({ error, status }) {
+			return status(400, { message: error.message })
 		}
 	})
 	.listen(3000)
