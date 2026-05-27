@@ -20,18 +20,18 @@
   ],
 
   "queues": {
-    "consumers": [
-      {
-        // Binding name matches WorkerEnv.EMAIL_QUEUE in src/index.ts
-        "queue": "email",
-        "max_batch_size": 10,
-        "max_batch_timeout": 5
-      }
-    ],
     "producers": [
       {
+        // Binding name matches WorkerEnv.EMAIL_QUEUE in src/index.ts
         "binding": "EMAIL_QUEUE",
-        "queue": "email"
+        "queue": "hub-emails"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "hub-emails",
+        "max_batch_size": 10,
+        "dead_letter_queue": "hub-emails-dlq"
       }
     ]
   }
