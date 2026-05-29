@@ -39,12 +39,7 @@ function isEmailAddressWithDisplayName(value: string): boolean {
 export function normalizeEmailPayload(
   data: EmailModel["sendBody"],
 ): EmailSendJob {
-  const from =
-    typeof data.from === "string" &&
-    !isEmailAddress(data.from) &&
-    !isEmailAddressWithDisplayName(data.from)
-      ? undefined
-      : data.from;
+  const from = data.from;
 
   if (!looksLikeHtml(data.body)) {
     return {

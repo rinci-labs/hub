@@ -33,4 +33,28 @@ describe("email from formatting", () => {
       '"Rinci" <hello@mail.rin.ci>',
     );
   });
+
+  it("applies a request display name override to the Zoho sender", () => {
+    expect(
+      resolveZohoSender("Rinci", "hello@mail.rin.ci", "Forum GenRe Kabupaten Bogor"),
+    ).toBe('"Forum GenRe Kabupaten Bogor" <hello@mail.rin.ci>');
+  });
+
+  it("applies a request display name override to the Resend sender", () => {
+    expect(
+      resolveResendSender(undefined, "noreply@send.rin.ci", "Forum GenRe Kabupaten Bogor"),
+    ).toBe('"Forum GenRe Kabupaten Bogor" <noreply@send.rin.ci>');
+  });
+
+  it("applies a display name override to a raw email", () => {
+    expect(
+      formatEmailFromWithDisplayName("noreply@example.com", "Forum GenRe Kabupaten Bogor"),
+    ).toBe('"Forum GenRe Kabupaten Bogor" <noreply@example.com>');
+  });
+
+  it("preserves a Name <email> from string as-is via formatEmailFromWithDisplayName", () => {
+    expect(formatEmailFromWithDisplayName("Forum GenRe <info@forum.com>")).toBe(
+      '"Rinci" <info@forum.com>',
+    );
+  });
 });

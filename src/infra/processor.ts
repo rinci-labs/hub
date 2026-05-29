@@ -16,40 +16,54 @@ function extractEmailAddress(value: string): string | undefined {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined;
 }
 
-export function formatEmailFromWithDisplayName(value: string): string {
+export function formatEmailFromWithDisplayName(value: string, displayName?: string): string {
   const email = extractEmailAddress(value);
   if (!email) throw new Error("Sender email address is required");
-  return `"${FROM_DISPLAY_NAME}" <${email}>`;
+  return `"${displayName ?? FROM_DISPLAY_NAME}" <${email}>`;
+}
+
+function getRequestDisplayName(
+  dataFrom: EmailModel["sendBody"]["from"],
+): string | undefined {
+  if (!dataFrom) return undefined;
+  if (typeof dataFrom === "string") {
+    return extractEmailAddress(dataFrom) ? undefined : dataFrom.trim() || undefined;
+  }
+  return dataFrom.name;
 }
 
 function formatRequestFrom(
   dataFrom: EmailModel["sendBody"]["from"],
 ): string | undefined {
   if (!dataFrom) return undefined;
-  if (typeof dataFrom === "string")
-    return extractEmailAddress(dataFrom)
-      ? formatEmailFromWithDisplayName(dataFrom)
-      : undefined;
-  return formatEmailFromWithDisplayName(dataFrom.email);
+  if (typeof dataFrom === "string") {
+    if (!extractEmailAddress(dataFrom)) return undefined;
+    // Preserve "Name <email>" format as-is
+    if (/^[^<>]+<[^<>]+>$/.test(dataFrom.trim())) return dataFrom;
+    return formatEmailFromWithDisplayName(dataFrom);
+  }
+  return formatEmailFromWithDisplayName(dataFrom.email, dataFrom.name);
 }
 
 export function resolveResendSender(
   dataFrom: EmailModel["sendBody"]["from"],
   resendDefaultFrom: string | undefined,
+  displayName?: string,
 ): string | undefined {
   if (resendDefaultFrom)
-    return formatEmailFromWithDisplayName(resendDefaultFrom);
+    return formatEmailFromWithDisplayName(resendDefaultFrom, displayName);
   return formatRequestFrom(dataFrom);
 }
 
 export function resolveZohoSender(
   zohoFrom: string | undefined,
   zohoUser: string | undefined,
+  displayName?: string,
 ): string | undefined {
   if (zohoFrom && extractEmailAddress(zohoFrom)) {
-    return formatEmailFromWithDisplayName(zohoFrom);
+    return formatEmailFromWithDisplayName(zohoFrom, displayName);
   }
-  if (zohoUser) return formatEmailFromWithDisplayName(zohoUser);
+  if (zohoUser) return formatEmailFromWithDisplayName(zohoUser, displayName);
   return undefined;
 }
 
@@ -99,21 +113,25 @@ export class EmailProcessor {
     const requestFrom = formatRequestFrom(dataFrom);
     if (requestFrom) return requestFrom;
 
+    const displayName = getRequestDisplayName(dataFrom);
+
     if ("defaultFrom" in credentials && credentials.defaultFrom) {
-      return formatEmailFromWithDisplayName(credentials.defaultFrom);
+      return formatEmailFromWithDisplayName(credentials.defaultFrom, displayName);
     }
 
     const user =
       "user" in credentials
         ? credentials.user
         : `${credentials.id}@${server.host}`;
-    return formatEmailFromWithDisplayName(user);
+    return formatEmailFromWithDisplayName(user, displayName);
   }
 
   private resolveResendFrom(): string {
+    const displayName = getRequestDisplayName(this.data.from);
     const providerFrom = resolveResendSender(
       this.data.from,
       env.RESEND_DEFAULT_FROM,
+      displayName,
     );
     if (providerFrom) return providerFrom;
 
@@ -123,9 +141,11 @@ export class EmailProcessor {
   }
 
   private resolveZohoFrom(): string {
+    const displayName = getRequestDisplayName(this.data.from);
     const providerFrom = resolveZohoSender(
       env.ZOHO_SMTP_FROM,
       env.ZOHO_SMTP_USER,
+      displayName,
     );
     if (!providerFrom) throw new Error("No Zoho SMTP sender configured");
     return providerFrom;

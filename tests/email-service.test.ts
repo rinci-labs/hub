@@ -24,7 +24,7 @@ describe("normalizeEmailPayload", () => {
     );
   });
 
-  it("accepts and removes display-only from values so configured senders are used", () => {
+  it("passes through display-only from values as a display name override", () => {
     const parsed = EmailModel.sendBody.parse({
       ...baseEmail,
       from: "Forum GenRe",
@@ -32,7 +32,7 @@ describe("normalizeEmailPayload", () => {
 
     const normalized = normalizeEmailPayload(parsed);
 
-    expect(normalized.from).toBeUndefined();
+    expect(normalized.from).toBe("Forum GenRe");
   });
 
   it("uses a single body field for both html and plain text", () => {
