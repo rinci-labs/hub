@@ -78,6 +78,7 @@ export abstract class EmailService {
       requestId: opts?.requestId,
       userId: opts?.auth?.user.id,
       apiKeyId: opts?.auth?.apiKeyId,
+      userName: opts?.auth?.user.name ?? null,
     };
     let cfQueue: Queue<EmailSendJob> | undefined;
 

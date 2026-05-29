@@ -113,7 +113,7 @@ export class EmailProcessor {
     const requestFrom = formatRequestFrom(dataFrom);
     if (requestFrom) return requestFrom;
 
-    const displayName = getRequestDisplayName(dataFrom);
+    const displayName = getRequestDisplayName(dataFrom) ?? this.data.userName ?? undefined;
 
     if ("defaultFrom" in credentials && credentials.defaultFrom) {
       return formatEmailFromWithDisplayName(credentials.defaultFrom, displayName);
@@ -127,7 +127,7 @@ export class EmailProcessor {
   }
 
   private resolveResendFrom(): string {
-    const displayName = getRequestDisplayName(this.data.from);
+    const displayName = getRequestDisplayName(this.data.from) ?? this.data.userName ?? undefined;
     const providerFrom = resolveResendSender(
       this.data.from,
       env.RESEND_DEFAULT_FROM,
@@ -141,7 +141,7 @@ export class EmailProcessor {
   }
 
   private resolveZohoFrom(): string {
-    const displayName = getRequestDisplayName(this.data.from);
+    const displayName = getRequestDisplayName(this.data.from) ?? this.data.userName ?? undefined;
     const providerFrom = resolveZohoSender(
       env.ZOHO_SMTP_FROM,
       env.ZOHO_SMTP_USER,
