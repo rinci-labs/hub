@@ -15,6 +15,13 @@
       "when": 1779868425251,
       "tag": "0001_gifted_karma",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1780018241164,
+      "tag": "0002_curly_nick_fury",
+      "breakpoints": true
     }
   ]
 }

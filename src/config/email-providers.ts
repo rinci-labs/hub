@@ -23,7 +23,7 @@ export interface EmailProviderConfig {
 }
 
 const PROVIDER_CONFIG_KEY = "hub:email:providers:config";
-const ALL_EMAIL_PROVIDERS: EmailProviderName[] = ["smtp", "resend"];
+const ALL_EMAIL_PROVIDERS: EmailProviderName[] = ["smtp", "zoho", "resend"];
 
 const EmailProviderRuntimeConfigSchema = z
   .object({
@@ -31,6 +31,7 @@ const EmailProviderRuntimeConfigSchema = z
     enabled: z
       .object({
         smtp: z.boolean().optional(),
+        zoho: z.boolean().optional(),
         resend: z.boolean().optional(),
       })
       .optional(),
@@ -50,6 +51,7 @@ function defaultRuntimeConfig(): Required<EmailProviderRuntimeConfig> {
     order: uniqueOrder(env.EMAIL_PROVIDER_ORDER),
     enabled: {
       smtp: true,
+      zoho: true,
       resend: true,
     },
   };
@@ -118,6 +120,14 @@ export function isEmailProviderConfigured(provider: EmailProviderName): boolean 
   if (provider === "smtp") {
     return Boolean(env.SMTP_HOST && env.SMTP_PORT && env.SMTP_ACCOUNTS.length);
   }
+  if (provider === "zoho") {
+    return Boolean(
+      env.ZOHO_SMTP_HOST &&
+        env.ZOHO_SMTP_PORT &&
+        env.ZOHO_SMTP_USER &&
+        env.ZOHO_SMTP_PASS,
+    );
+  }
 
   return Boolean(env.RESEND_API_KEY);
 }
@@ -143,6 +153,16 @@ export async function getEmailProviderConfig(): Promise<EmailProviderConfig> {
         configured: isEmailProviderConfigured(provider),
         host: `${env.SMTP_HOST}:${env.SMTP_PORT}`,
         accounts: smtpAccounts,
+      };
+    }
+    if (provider === "zoho") {
+      return {
+        name: provider,
+        order: order.indexOf(provider),
+        role: providerRole(provider),
+        configured: isEmailProviderConfigured(provider),
+        host: `${env.ZOHO_SMTP_HOST}:${env.ZOHO_SMTP_PORT}`,
+        accounts: env.ZOHO_SMTP_USER ? [env.ZOHO_SMTP_USER] : [],
       };
     }
 

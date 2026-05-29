@@ -54,10 +54,20 @@ SMTP_DEFAULT_PASS=change-me
 SMTP_DEFAULT_FROM=hello@mailer.kta.blue
 SMTP_RYU_PASS=change-me
 SMTP_RYU_FROM=Ryu
-EMAIL_PROVIDER_ORDER=smtp,resend
+EMAIL_PROVIDER_ORDER=smtp,zoho,resend
 ```
 
-`EMAIL_PROVIDER_ORDER` is a comma-separated list. Supported values are `smtp` and `resend`. It seeds the default runtime config. Provider order and enabled/disabled state are stored in Redis at `hub:email:providers:config`, and the processor reads that Redis config for each job.
+`EMAIL_PROVIDER_ORDER` is a comma-separated list. Supported values are `smtp`, `zoho`, and `resend`. It seeds the default runtime config. Provider order and enabled/disabled state are stored in Redis at `hub:email:providers:config`, and the processor reads that Redis config for each job.
+
+Zoho is an optional SMTP provider. It is used when it appears in `EMAIL_PROVIDER_ORDER` and both `ZOHO_SMTP_USER` and `ZOHO_SMTP_PASS` are set:
+
+```bash
+ZOHO_SMTP_HOST=smtp.zoho.com
+ZOHO_SMTP_PORT=465
+ZOHO_SMTP_USER=hello@example.com
+ZOHO_SMTP_PASS=zoho-app-password
+ZOHO_SMTP_FROM=hello@example.com
+```
 
 Resend is an optional HTTP API provider. It is used when it appears in `EMAIL_PROVIDER_ORDER` and `RESEND_API_KEY` is set:
 
@@ -120,8 +130,8 @@ Example response:
 ```json
 {
   "primary": "smtp",
-  "fallback": "resend",
-  "order": ["smtp", "resend"],
+  "fallback": "zoho",
+  "order": ["smtp", "zoho", "resend"],
   "providers": [
     {
       "name": "smtp",
@@ -132,8 +142,16 @@ Example response:
       "accounts": ["noreply", "ryu"]
     },
     {
-      "name": "resend",
+      "name": "zoho",
       "order": 1,
+      "role": "fallback",
+      "configured": true,
+      "host": "smtp.zoho.com:465",
+      "accounts": ["hello@example.com"]
+    },
+    {
+      "name": "resend",
+      "order": 2,
       "role": "fallback",
       "configured": true,
       "endpoint": "https://api.resend.com/emails"
@@ -151,9 +169,10 @@ curl -X PUT http://localhost:3000/api/emails/providers \
   -H "Authorization: Bearer $SERVICE_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "order": ["resend", "smtp"],
+    "order": ["zoho", "resend", "smtp"],
     "enabled": {
       "smtp": true,
+      "zoho": true,
       "resend": true
     }
   }'
@@ -223,7 +242,7 @@ Override the sender:
 }
 ```
 
-Outgoing email always uses `Forum GenRe Kabupaten Bogor` as the `From` display name. SMTP sends use the request or configured SMTP sender address. Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
+Outgoing email always uses `Rinci` as the `From` display name. SMTP sends use the request or configured SMTP sender address. Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
 
 Use ad-hoc SMTP credentials for a single request:
 
@@ -266,6 +285,8 @@ Set secrets with your deployment secret manager. For Cloudflare Workers, use:
 wrangler secret put SERVICE_KEY
 wrangler secret put SMTP_DEFAULT_PASS
 wrangler secret put SMTP_RYU_PASS
+wrangler secret put ZOHO_SMTP_USER
+wrangler secret put ZOHO_SMTP_PASS
 wrangler secret put RESEND_API_KEY
 ```
 

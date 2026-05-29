@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const EmailProviderNameSchema = z.enum(["smtp", "resend"]);
+export const EmailProviderNameSchema = z.enum(["smtp", "zoho", "resend"]);
 export type EmailProviderName = z.infer<typeof EmailProviderNameSchema>;
 
 export const SmtpCredentialsSchema = z.object({
@@ -29,6 +29,11 @@ export const EnvSchema = z.object({
   SMTP_DEFAULT_FROM: z.string().optional(),
   SMTP_RYU_PASS: z.string().min(1),
   SMTP_RYU_FROM: z.string().optional(),
+  ZOHO_SMTP_HOST: z.string().min(1).default("smtp.zoho.com"),
+  ZOHO_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  ZOHO_SMTP_USER: z.string().min(1).optional(),
+  ZOHO_SMTP_PASS: z.string().min(1).optional(),
+  ZOHO_SMTP_FROM: z.string().optional(),
   EMAIL_PROVIDER_ORDER: z.string().min(1).default("smtp,resend"),
   RESEND_API_KEY: z.string().min(1).optional(),
   RESEND_DEFAULT_FROM: z.string().min(1).default("noreply@send.rin.ci"),

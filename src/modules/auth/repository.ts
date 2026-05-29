@@ -36,7 +36,7 @@ export interface EmailEventInput {
   to: string;
   subject: string;
   status: "queued" | "processing" | "sent" | "failed";
-  provider?: "smtp" | "resend" | null;
+  provider?: "smtp" | "zoho" | "resend" | null;
   messageId?: string | null;
   error?: string | null;
   metadata?: Record<string, unknown>;

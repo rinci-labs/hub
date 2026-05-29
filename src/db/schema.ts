@@ -27,7 +27,7 @@ export const emailEventStatus = pgEnum("email_event_status", [
   "sent",
   "failed",
 ]);
-export const emailProvider = pgEnum("email_provider", ["smtp", "resend"]);
+export const emailProvider = pgEnum("email_provider", ["smtp", "zoho", "resend"]);
 
 export const users = pgTable(
   "users",

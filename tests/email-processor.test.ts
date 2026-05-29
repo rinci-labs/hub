@@ -3,27 +3,34 @@ import { describe, expect, it } from "bun:test";
 import {
   formatEmailFromWithDisplayName,
   resolveResendSender,
+  resolveZohoSender,
 } from "../src/infra/processor";
 
 describe("email from formatting", () => {
-  it("adds the Forum GenRe Kabupaten Bogor display name to a raw email", () => {
+  it("adds the Rinci display name to a raw email", () => {
     expect(formatEmailFromWithDisplayName("noreply@example.com")).toBe(
-      '"Forum GenRe Kabupaten Bogor" <noreply@example.com>',
+      '"Rinci" <noreply@example.com>',
     );
   });
 
   it("replaces an existing display name while preserving the email address", () => {
     expect(formatEmailFromWithDisplayName("Rinci Hub <noreply@example.com>")).toBe(
-      '"Forum GenRe Kabupaten Bogor" <noreply@example.com>',
+      '"Rinci" <noreply@example.com>',
     );
   });
 
   it("uses the Resend sender before a request-level SMTP sender", () => {
     expect(
       resolveResendSender(
-        "Forum GenRe Kabupaten Bogor <hello@mailer.kta.blue>",
+        "Rinci <hello@mailer.kta.blue>",
         "noreply@send.rin.ci",
       ),
-    ).toBe('"Forum GenRe Kabupaten Bogor" <noreply@send.rin.ci>');
+    ).toBe('"Rinci" <noreply@send.rin.ci>');
+  });
+
+  it("falls back to the Zoho user when Zoho from is display-only", () => {
+    expect(resolveZohoSender("Rinci", "hello@mail.rin.ci")).toBe(
+      '"Rinci" <hello@mail.rin.ci>',
+    );
   });
 });

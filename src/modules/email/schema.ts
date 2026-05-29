@@ -27,6 +27,8 @@ const SmtpCredentialSchema = z
   })
   .optional();
 
+const EmailProviderSchema = z.enum(["smtp", "zoho", "resend"]);
+
 export const EmailModel = {
   sendBody: z.object({
     to: z.string().email(),
@@ -42,21 +44,22 @@ export const EmailModel = {
     queued: z.literal(true),
   }),
   providersConfigBody: z.object({
-    order: z.array(z.enum(["smtp", "resend"])).nonempty().optional(),
+    order: z.array(EmailProviderSchema).nonempty().optional(),
     enabled: z
       .object({
         smtp: z.boolean().optional(),
+        zoho: z.boolean().optional(),
         resend: z.boolean().optional(),
       })
       .optional(),
   }),
   providersResponse: z.object({
-    order: z.array(z.enum(["smtp", "resend"])),
-    primary: z.enum(["smtp", "resend"]).optional(),
-    fallback: z.enum(["smtp", "resend"]).optional(),
+    order: z.array(EmailProviderSchema),
+    primary: EmailProviderSchema.optional(),
+    fallback: EmailProviderSchema.optional(),
     providers: z.array(
       z.object({
-        name: z.enum(["smtp", "resend"]),
+        name: EmailProviderSchema,
         order: z.number(),
         role: z.enum(["primary", "fallback", "disabled"]),
         configured: z.boolean(),

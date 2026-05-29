@@ -36,7 +36,7 @@ const EmailEvent = z.object({
   to: z.string(),
   subject: z.string(),
   status: z.enum(["queued", "processing", "sent", "failed"]),
-  provider: z.enum(["smtp", "resend"]).nullable(),
+  provider: z.enum(["smtp", "zoho", "resend"]).nullable(),
   messageId: z.string().nullable(),
   error: z.string().nullable(),
   metadata: z.record(z.string(), z.unknown()),

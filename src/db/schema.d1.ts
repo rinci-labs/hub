@@ -155,7 +155,7 @@ export const emailEvents = sqliteTable(
     status: text("status", {
       enum: ["queued", "processing", "sent", "failed"] as const,
     }).notNull(),
-    provider: text("provider", { enum: ["smtp", "resend"] as const }),
+    provider: text("provider", { enum: ["smtp", "zoho", "resend"] as const }),
     messageId: text("message_id"),
     error: text("error"),
     metadata: text("metadata", { mode: "json" })

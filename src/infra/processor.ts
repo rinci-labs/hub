@@ -7,7 +7,7 @@ import type { EmailProviderName } from "../config/env.shared";
 import { getEmailProviderOrder } from "../config/email-providers";
 import { AuthRepository } from "../modules/auth/repository";
 
-const FROM_DISPLAY_NAME = "Forum GenRe Kabupaten Bogor";
+const FROM_DISPLAY_NAME = "Rinci";
 
 function extractEmailAddress(value: string): string | undefined {
   const trimmed = value.trim();
@@ -40,6 +40,17 @@ export function resolveResendSender(
   if (resendDefaultFrom)
     return formatEmailFromWithDisplayName(resendDefaultFrom);
   return formatRequestFrom(dataFrom);
+}
+
+export function resolveZohoSender(
+  zohoFrom: string | undefined,
+  zohoUser: string | undefined,
+): string | undefined {
+  if (zohoFrom && extractEmailAddress(zohoFrom)) {
+    return formatEmailFromWithDisplayName(zohoFrom);
+  }
+  if (zohoUser) return formatEmailFromWithDisplayName(zohoUser);
+  return undefined;
 }
 
 export class EmailProcessor {
@@ -111,6 +122,15 @@ export class EmailProcessor {
     return this.formatFrom(credentials, server);
   }
 
+  private resolveZohoFrom(): string {
+    const providerFrom = resolveZohoSender(
+      env.ZOHO_SMTP_FROM,
+      env.ZOHO_SMTP_USER,
+    );
+    if (!providerFrom) throw new Error("No Zoho SMTP sender configured");
+    return providerFrom;
+  }
+
   private async sendWithSmtp(): Promise<string> {
     const server = this.resolveServer();
     const credentials = this.resolveCredentials();
@@ -138,6 +158,42 @@ export class EmailProcessor {
         accountId: "id" in credentials ? credentials.id : "adhoc",
       },
       "Email relayed to SMTP server",
+    );
+
+    return info.messageId;
+  }
+
+  private async sendWithZoho(): Promise<string> {
+    if (!env.ZOHO_SMTP_USER || !env.ZOHO_SMTP_PASS) {
+      throw new Error("No Zoho SMTP credentials configured");
+    }
+
+    const server = {
+      host: env.ZOHO_SMTP_HOST,
+      port: env.ZOHO_SMTP_PORT,
+    };
+    const transport = new SmtpTransport(server, {
+      user: env.ZOHO_SMTP_USER,
+      pass: env.ZOHO_SMTP_PASS,
+    });
+    const from = this.resolveZohoFrom();
+
+    logger.info(
+      { jobId: this.jobId, to: this.data.to, from, server },
+      "Processing email transmission through Zoho SMTP",
+    );
+
+    const info = await transport.send({
+      from,
+      to: this.data.to,
+      subject: this.data.subject,
+      text: this.data.body,
+      html: this.data.html,
+    });
+
+    logger.info(
+      { jobId: this.jobId, messageId: info.messageId },
+      "Email relayed through Zoho SMTP",
     );
 
     return info.messageId;
@@ -178,6 +234,7 @@ export class EmailProcessor {
 
   private sendWithProvider(provider: EmailProviderName): Promise<string> {
     if (provider === "smtp") return this.sendWithSmtp();
+    if (provider === "zoho") return this.sendWithZoho();
     return this.sendWithResend();
   }
 

@@ -12,7 +12,8 @@ const baseEnv = {
 
 describe("env provider order", () => {
   it("parses provider order as a normalized unique list", () => {
-    expect(parseEmailProviderOrder(" resend, smtp, resend ")).toEqual([
+    expect(parseEmailProviderOrder(" zoho, resend, smtp, zoho ")).toEqual([
+      "zoho",
       "resend",
       "smtp",
     ]);
@@ -33,6 +34,17 @@ describe("env provider order", () => {
       "noreply",
       "ryu",
     ]);
+  });
+
+  it("adds Zoho SMTP settings to parsed env", () => {
+    const env = parseEnv({
+      ...baseEnv,
+      ZOHO_SMTP_USER: "hello@example.com",
+      ZOHO_SMTP_PASS: "zoho-pass",
+    });
+
+    expect(env.ZOHO_SMTP_HOST).toBe("smtp.zoho.com");
+    expect(env.ZOHO_SMTP_PORT).toBe(465);
   });
 
   it("allows SMTP default sender config to be an email address", () => {

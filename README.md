@@ -14,7 +14,7 @@ A fast, edge-ready email relay API built with [Elysia](https://elysiajs.com/) an
 
 - **API Layer**: `Elysia` running locally on Bun or on the edge via Cloudflare adapter.
 - **Queues**: Enqueues email jobs, returning `200 OK` instantly to clients.
-- **Processor**: Picks up jobs, sends through SMTP via `nodemailer`, and can fall back to Resend over HTTP.
+- **Processor**: Picks up jobs, sends through SMTP/Zoho via `nodemailer`, and can fall back to Resend over HTTP.
 - **Persistence**: Drizzle ORM models Postgres tables for users, API keys, API usage, auth events, and logs.
 
 ## Local Development
@@ -66,10 +66,12 @@ bun run deploy
 
 `EMAIL_PROVIDER_ORDER` seeds the default provider order. At runtime, provider order and on/off state are stored in Redis at `hub:email:providers:config`.
 
-To enable Resend as an HTTP fallback when SMTP delivery fails, set:
+To enable Zoho SMTP and Resend as fallbacks when the default SMTP delivery fails, set:
 
 ```bash
-EMAIL_PROVIDER_ORDER=smtp,resend
+EMAIL_PROVIDER_ORDER=smtp,zoho,resend
+ZOHO_SMTP_USER=hello@example.com
+ZOHO_SMTP_PASS=zoho-app-password
 RESEND_API_KEY=re_xxxxxxxxx
 RESEND_DEFAULT_FROM=noreply@send.rin.ci
 RESEND_ENDPOINT=https://api.resend.com/emails
@@ -81,7 +83,7 @@ Use the authenticated provider route to change live routing:
 curl -X PUT http://localhost:3000/api/emails/providers \
   -H "Authorization: Bearer $SERVICE_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"order":["resend","smtp"],"enabled":{"smtp":true,"resend":true}}'
+  -d '{"order":["zoho","resend","smtp"],"enabled":{"smtp":true,"zoho":true,"resend":true}}'
 ```
 
 `RESEND_DEFAULT_FROM` should use a domain verified in Resend. It defaults to `noreply@send.rin.ci`, and Resend sends prefer that provider sender over request-level SMTP sender overrides.
@@ -96,7 +98,7 @@ curl -X PUT http://localhost:3000/api/emails/providers \
 }
 ```
 
-Outgoing email always uses `Forum GenRe Kabupaten Bogor` as the `From` display name. SMTP sends use the request or configured SMTP sender address. Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
+Outgoing email always uses `Rinci` as the `From` display name. SMTP sends use the request or configured SMTP sender address. Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
 
 ## Auth and Dashboard
 

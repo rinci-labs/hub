@@ -50,7 +50,7 @@ type EmailEventRecord = {
   to: string;
   subject: string;
   status: "queued" | "processing" | "sent" | "failed";
-  provider: "smtp" | "resend" | null;
+  provider: "smtp" | "zoho" | "resend" | null;
   messageId: string | null;
   error: string | null;
   metadata: Record<string, unknown>;
@@ -487,6 +487,7 @@ describe("email routes", () => {
     expect(res.data?.providers.map((provider) => provider.name)).toEqual([
       "smtp",
       "resend",
+      "zoho",
     ]);
     expect(JSON.stringify(res.data)).not.toContain("change-me");
     expect(JSON.stringify(res.data)).not.toContain("re_");
@@ -495,7 +496,7 @@ describe("email routes", () => {
   it("updates provider ordering and enabled state in Redis", async () => {
     const res = await client.api.emails.providers.put({
       order: ["resend", "smtp"],
-      enabled: { smtp: false, resend: true },
+      enabled: { smtp: false, resend: true, zoho: true },
       $headers: authHeaders(),
     });
 
@@ -504,6 +505,7 @@ describe("email routes", () => {
     expect(res.data?.providers.map((provider) => provider.name)).toEqual([
       "resend",
       "smtp",
+      "zoho",
     ]);
     expect(res.data?.providers.find((provider) => provider.name === "smtp")?.role).toBe(
       "disabled",
@@ -586,7 +588,7 @@ describe("email routes", () => {
       return { queued: true };
     }) as typeof EmailService.send;
 
-    const from = "Forum GenRe Kabupaten Bogor <hello@mailer.kta.blue>";
+    const from = "Rinci <hello@mailer.kta.blue>";
     const res = await client.api.emails.send.post({
       from,
       to: "team@example.com",
