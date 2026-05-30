@@ -1,0 +1,91 @@
+import { describe, expect, it } from "bun:test";
+
+import {
+  DEFAULT_EVENT_REMINDER_OFFSETS,
+  planEventReminders,
+} from "../src/modules/tasks/reminders";
+
+const createdAt = "2026-06-01T00:00:00.000Z";
+const eventEndsAt = "2026-06-05T12:00:00.000Z"; // 4.5 days after created
+
+describe("planEventReminders", () => {
+  it("produces created + daily ticks + one point per offset, sorted ascending", () => {
+    const plan = planEventReminders({ createdAt, eventEndsAt });
+
+    // created + 3 daily (06-02,06-03,06-04 @00:00) + 6 offsets
+    expect(plan).toHaveLength(1 + 3 + DEFAULT_EVENT_REMINDER_OFFSETS.length);
+
+    expect(plan[0]).toEqual({ label: "created", fireAt: createdAt });
+
+    const dailies = plan.filter((p) => p.label === "daily").map((p) => p.fireAt);
+    expect(dailies).toEqual([
+      "2026-06-02T00:00:00.000Z",
+      "2026-06-03T00:00:00.000Z",
+      "2026-06-04T00:00:00.000Z",
+    ]);
+
+    const offsets = plan.filter((p) => p.label === "offset");
+    expect(offsets.map((p) => p.fireAt)).toEqual([
+      "2026-06-05T00:00:00.000Z", // 12h
+      "2026-06-05T06:00:00.000Z", // 6h
+      "2026-06-05T09:00:00.000Z", // 3h
+      "2026-06-05T11:00:00.000Z", // 1h
+      "2026-06-05T11:30:00.000Z", // 30m
+      "2026-06-05T12:00:00.000Z", // end
+    ]);
+    expect(offsets[0].offsetBeforeEnd).toBe(43200);
+    expect(offsets[5].offsetBeforeEnd).toBe(0);
+
+    // ascending
+    const times = plan.map((p) => new Date(p.fireAt).getTime());
+    expect([...times].sort((a, b) => a - b)).toEqual(times);
+  });
+
+  it("returns [] when event ends at or before createdAt", () => {
+    expect(
+      planEventReminders({ createdAt, eventEndsAt: createdAt }),
+    ).toEqual([]);
+    expect(
+      planEventReminders({
+        createdAt,
+        eventEndsAt: "2026-05-31T00:00:00.000Z",
+      }),
+    ).toEqual([]);
+  });
+
+  it("emits no daily ticks when the offset phase starts at/before createdAt", () => {
+    // event ends 6h after created; max offset 12h -> offset phase start is before created
+    const plan = planEventReminders({
+      createdAt,
+      eventEndsAt: "2026-06-01T06:00:00.000Z",
+    });
+    expect(plan.some((p) => p.label === "daily")).toBe(false);
+    // only future offsets remain (those at/before created dropped)
+    expect(plan.every((p) => new Date(p.fireAt).getTime() >= new Date(createdAt).getTime())).toBe(true);
+  });
+
+  it("honors custom offsets and daily interval", () => {
+    const plan = planEventReminders({
+      createdAt,
+      eventEndsAt,
+      offsetsBeforeEnd: [3600, 0],
+      dailyIntervalSeconds: 43200, // every 12h
+    });
+    const offsets = plan.filter((p) => p.label === "offset");
+    expect(offsets.map((p) => p.offsetBeforeEnd)).toEqual([3600, 0]);
+    // daily every 12h until offset phase start (end - 1h = 06-05T11:00)
+    expect(plan.filter((p) => p.label === "daily").length).toBeGreaterThan(3);
+  });
+
+  it("dedupes a daily/offset collision, keeping the offset point", () => {
+    // daily every 12h; end 06-05T12:00, offset 12h -> 06-05T00:00 which is a daily multiple
+    const plan = planEventReminders({
+      createdAt,
+      eventEndsAt,
+      dailyIntervalSeconds: 43200,
+    });
+    const atCollision = plan.filter((p) => p.fireAt === "2026-06-05T00:00:00.000Z");
+    expect(atCollision).toHaveLength(1);
+    expect(atCollision[0].label).toBe("offset");
+  });
+});
