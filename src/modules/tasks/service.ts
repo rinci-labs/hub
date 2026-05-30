@@ -1,6 +1,11 @@
 import { QueuePublisher } from "../../libs/queue-publisher";
 import type { AuthContext } from "../auth/types";
 import type { TaskModel, TaskQueueJob, TaskSchedule } from "./schema";
+import {
+  dueReminders,
+  nextWake,
+  planEventReminders,
+} from "./reminders";
 
 type TaskPublisher = Pick<QueuePublisher<TaskQueueJob>, "enqueue">;
 
@@ -29,6 +34,15 @@ function subtractSeconds(value: string, seconds: number): string {
   return new Date(new Date(value).getTime() - seconds * 1000).toISOString();
 }
 
+function isEventReminderSchedule(
+  schedule: TaskSchedule | undefined,
+): schedule is TaskSchedule & {
+  offsetsBeforeEnd: number[];
+  eventEndsAt: string;
+} {
+  return Boolean(schedule?.offsetsBeforeEnd && schedule.eventEndsAt);
+}
+
 export function normalizeTaskSchedule(
   schedule: TaskSchedule | undefined,
 ): TaskSchedule | undefined {
@@ -38,7 +52,11 @@ export function normalizeTaskSchedule(
   if (normalized.everyMinutes && !normalized.cron) {
     normalized.cron = everyMinutesToCron(normalized.everyMinutes);
   }
-  if (normalized.eventEndsAt && normalized.endAt === undefined) {
+  if (
+    normalized.eventEndsAt &&
+    normalized.endAt === undefined &&
+    !normalized.offsetsBeforeEnd
+  ) {
     normalized.endAt = subtractSeconds(
       normalized.eventEndsAt,
       normalized.endBeforeSeconds ?? 0,
@@ -64,6 +82,72 @@ async function buildScheduleJobId(input: {
 
 export class TaskService {
   constructor(private readonly publisher: TaskPublisher = taskPublisher) {}
+
+  private async enqueueEventReminderStep(
+    name: "webhook" | "telegram",
+    payload: TaskQueueJob,
+    schedule: TaskSchedule & { offsetsBeforeEnd: number[]; eventEndsAt: string },
+  ): Promise<TaskModel["queueResponse"]> {
+    const now = new Date().toISOString();
+    const createdAt = schedule.reminderCreatedAt ?? now;
+
+    // Stamp createdAt onto the payload schedule so the processor rebuilds the same plan.
+    if (payload.schedule) {
+      payload.schedule = { ...payload.schedule, reminderCreatedAt: createdAt };
+    }
+
+    const plan = planEventReminders({
+      eventEndsAt: schedule.eventEndsAt,
+      createdAt,
+      offsetsBeforeEnd: schedule.offsetsBeforeEnd,
+      dailyIntervalSeconds: schedule.dailyIntervalSeconds,
+    });
+
+    const due = dueReminders(plan, now);
+    const wake = nextWake(plan, now);
+    if (due.length === 0 && !wake) {
+      return { queued: true }; // event already over
+    }
+
+    const fireAt = due.length > 0 ? now : wake!.fireAt;
+    const stepSchedule: TaskSchedule =
+      due.length > 0 ? {} : { delaySeconds: wake!.delaySeconds };
+    const jobId = `event:${schedule.key ?? "default"}:${fireAt}`;
+
+    await this.publisher.enqueue(name, payload, {
+      jobId,
+      schedule: stepSchedule,
+      logContext: {
+        taskName: payload.name,
+        requestId: payload.requestId,
+        userId: payload.userId,
+      },
+    });
+
+    return { queued: true };
+  }
+
+  async enqueueReminderContinuation(
+    data: TaskQueueJob,
+    opts: { delaySeconds?: number; jobId: string },
+  ): Promise<void> {
+    await this.publisher.enqueue(data.kind, data, {
+      jobId: opts.jobId,
+      schedule: opts.delaySeconds ? { delaySeconds: opts.delaySeconds } : {},
+      logContext: {
+        taskName: data.name,
+        requestId: data.requestId,
+        userId: data.userId,
+      },
+    });
+  }
+
+  static enqueueReminderContinuation(
+    data: TaskQueueJob,
+    opts: { delaySeconds?: number; jobId: string },
+  ): Promise<void> {
+    return new TaskService().enqueueReminderContinuation(data, opts);
+  }
 
   async enqueueTask(
     data: TaskModel["taskSendBody"],
@@ -93,6 +177,9 @@ export class TaskService {
       userId: opts?.auth?.user.id,
       apiKeyId: opts?.auth?.apiKeyId,
     };
+    if (isEventReminderSchedule(schedule)) {
+      return this.enqueueEventReminderStep("webhook", payload, schedule);
+    }
     const jobId = await buildScheduleJobId({
       kind: "webhook",
       name: data.name,
@@ -129,6 +216,9 @@ export class TaskService {
       userId: opts?.auth?.user.id,
       apiKeyId: opts?.auth?.apiKeyId,
     };
+    if (isEventReminderSchedule(schedule)) {
+      return this.enqueueEventReminderStep("telegram", payload, schedule);
+    }
     const jobId = await buildScheduleJobId({
       kind: "telegram",
       name: data.name,

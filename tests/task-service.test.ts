@@ -10,6 +10,7 @@ type EnqueueCall = {
   opts?: {
     jobId?: string;
     schedule?: {
+      delaySeconds?: number;
       cron?: string;
       everyMinutes?: number;
       timezone?: string;
@@ -20,6 +21,10 @@ type EnqueueCall = {
       limit?: number;
       runImmediately?: boolean;
       key?: string;
+      offsetsBeforeEnd?: number[];
+      dailyIntervalSeconds?: number;
+      reminderCreatedAt?: string;
+      reminderCursor?: string;
     };
     logContext?: Record<string, unknown>;
   };
@@ -169,5 +174,67 @@ describe("TaskService", () => {
         },
       },
     });
+  });
+});
+
+const eventReminderTaskExample = {
+  kind: "telegram",
+  name: "notifications.telegram.reminder",
+  payload: {
+    url: "https://api.telegram.org/bottest-token/sendMessage",
+    body: { chat_id: "-5218051725", text: "Event reminder" },
+    metadata: { eventId: "event-1" },
+  },
+  schedule: {
+    eventEndsAt: "2026-06-05T12:00:00.000Z",
+    offsetsBeforeEnd: [43200, 21600, 10800, 3600, 1800, 0],
+    dailyIntervalSeconds: 86400,
+    runImmediately: true,
+    key: "event-1-telegram-reminders",
+  },
+} satisfies TaskModel["telegramTaskBody"];
+
+describe("TaskService event-reminder mode", () => {
+  it("enqueues one immediate one-shot and stamps reminderCreatedAt", async () => {
+    const publisher = new FakePublisher();
+    const service = new TaskService(publisher);
+
+    await service.enqueueTelegramTask(eventReminderTaskExample, {
+      auth,
+      requestId: "req-1",
+    });
+
+    expect(publisher.calls).toHaveLength(1);
+    const call = publisher.calls[0];
+    // event ends in the future; createdAt = now => the "created" point is due now => immediate
+    expect(call.opts?.schedule?.delaySeconds).toBeUndefined();
+    expect(
+      call.opts?.jobId?.startsWith("event:event-1-telegram-reminders:"),
+    ).toBe(true);
+    // full event schedule carried for the processor, with createdAt stamped
+    expect(call.payload.schedule?.offsetsBeforeEnd).toEqual([
+      43200, 21600, 10800, 3600, 1800, 0,
+    ]);
+    expect(call.payload.schedule?.eventEndsAt).toBe("2026-06-05T12:00:00.000Z");
+    expect(typeof call.payload.schedule?.reminderCreatedAt).toBe("string");
+  });
+
+  it("does not enqueue when the event has already ended", async () => {
+    const publisher = new FakePublisher();
+    const service = new TaskService(publisher);
+
+    const result = await service.enqueueTelegramTask(
+      {
+        ...eventReminderTaskExample,
+        schedule: {
+          ...eventReminderTaskExample.schedule,
+          eventEndsAt: "2020-01-01T00:00:00.000Z",
+        },
+      },
+      { auth, requestId: "req-1" },
+    );
+
+    expect(result).toEqual({ queued: true });
+    expect(publisher.calls).toHaveLength(0);
   });
 });
