@@ -112,7 +112,9 @@ export class TaskService {
     const fireAt = due.length > 0 ? now : wake!.fireAt;
     const stepSchedule: TaskSchedule =
       due.length > 0 ? {} : { delaySeconds: wake!.delaySeconds };
-    const jobId = `event:${schedule.key ?? "default"}:${fireAt}`;
+    // BullMQ forbids ":" in custom job ids, and ISO timestamps contain ":",
+    // so key on epoch ms with a "_" separator.
+    const jobId = `event_${schedule.key ?? "default"}_${new Date(fireAt).getTime()}`;
 
     await this.publisher.enqueue(name, payload, {
       jobId,

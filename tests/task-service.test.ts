@@ -209,7 +209,7 @@ describe("TaskService event-reminder mode", () => {
     // event ends in the future; createdAt = now => the "created" point is due now => immediate
     expect(call.opts?.schedule?.delaySeconds).toBeUndefined();
     expect(
-      call.opts?.jobId?.startsWith("event:event-1-telegram-reminders:"),
+      call.opts?.jobId?.startsWith("event_event-1-telegram-reminders_"),
     ).toBe(true);
     // full event schedule carried for the processor, with createdAt stamped
     expect(call.payload.schedule?.offsetsBeforeEnd).toEqual([

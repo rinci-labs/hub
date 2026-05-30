@@ -185,7 +185,8 @@ export async function processEventReminderJob(
       ...data,
       schedule: { ...data.schedule, reminderCursor: nextCursor },
     };
-    const jobId = `event:${schedule.key ?? "default"}:${wake.fireAt}`;
+    // BullMQ forbids ":" in custom job ids; key on epoch ms with "_" separator.
+    const jobId = `event_${schedule.key ?? "default"}_${new Date(wake.fireAt).getTime()}`;
     await reschedule(nextData, jobId, wake.delaySeconds);
   }
 }
