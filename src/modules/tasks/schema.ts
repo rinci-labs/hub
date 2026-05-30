@@ -25,6 +25,16 @@ const TaskScheduleSchema = z
     delaySeconds: z.coerce.number().int().min(1).max(43200).optional(),
     cron: z.string().min(1).optional(),
     everyMinutes: z.coerce.number().int().min(1).max(1440).optional(),
+    offsetsBeforeEnd: z
+      .array(z.coerce.number().int().min(0))
+      .min(1)
+      .optional(),
+    dailyIntervalSeconds: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(31536000)
+      .optional(),
     timezone: z.string().min(1).max(80).optional(),
     startAt: z.string().datetime().optional(),
     endAt: z.string().datetime().optional(),
@@ -41,20 +51,28 @@ const TaskScheduleSchema = z
         "Schedule key must use letters, numbers, '.', '_', ':' or '-'",
       )
       .optional(),
+    // Internal chain state for the self-rescheduling event-reminder chain.
+    // Set by the service/processor, not intended for callers.
+    reminderCreatedAt: z.string().datetime().optional(),
+    reminderCursor: z.string().datetime().optional(),
   })
   .refine(
-    (value) => Boolean(value.delaySeconds || value.cron || value.everyMinutes),
-    "Schedule requires delaySeconds, cron, or everyMinutes",
+    (value) =>
+      [
+        value.delaySeconds,
+        value.cron,
+        value.everyMinutes,
+        value.offsetsBeforeEnd,
+      ].filter(Boolean).length === 1,
+    "Use exactly one of delaySeconds, cron, everyMinutes, or offsetsBeforeEnd",
+  )
+  .refine(
+    (value) => !value.offsetsBeforeEnd || Boolean(value.eventEndsAt),
+    "offsetsBeforeEnd requires eventEndsAt",
   )
   .refine(
     (value) =>
-      [value.delaySeconds, value.cron, value.everyMinutes].filter(Boolean)
-        .length === 1,
-    "Use only one of delaySeconds, cron, or everyMinutes",
-  )
-  .refine(
-    (value) =>
-      Boolean(value.cron || value.everyMinutes) ||
+      Boolean(value.cron || value.everyMinutes || value.offsetsBeforeEnd) ||
       !(
         value.timezone ||
         value.startAt ||
@@ -63,9 +81,10 @@ const TaskScheduleSchema = z
         value.endBeforeSeconds ||
         value.limit ||
         value.runImmediately ||
-        value.key
+        value.key ||
+        value.dailyIntervalSeconds
       ),
-    "Repeat criteria require cron or everyMinutes",
+    "Repeat/event criteria require cron, everyMinutes, or offsetsBeforeEnd",
   );
 
 export const TaskModel = {
