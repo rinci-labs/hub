@@ -12,6 +12,7 @@ import { app, type App } from "../src/app";
 import { EmailProviderConfigStore } from "../src/config/email-providers";
 import { AuthRepository } from "../src/modules/auth/repository";
 import { EmailService } from "../src/modules/email/service";
+import { TaskService } from "../src/modules/tasks/service";
 import { logger } from "../src/libs/logger";
 import type { AuthMethod } from "../src/modules/auth/types";
 import type { UserRole } from "../src/modules/auth/types";
@@ -114,6 +115,9 @@ const originalWarn = logger.warn.bind(logger);
 const originalError = logger.error.bind(logger);
 const originalInfo = logger.info.bind(logger);
 const originalEmailSend = EmailService.send.bind(EmailService);
+const originalTaskEnqueue = TaskService.enqueueWebhookTask.bind(TaskService);
+const originalTelegramTaskEnqueue = TaskService.enqueueTelegramTask.bind(TaskService);
+const originalSendTaskEnqueue = TaskService.enqueueTask.bind(TaskService);
 let server: ReturnType<typeof app.listen>;
 
 AuthRepository.safe = async <T>(p: Promise<T>, fallback: T): Promise<T> => {
@@ -292,12 +296,18 @@ beforeEach(() => {
   recordedEmailEvents = [];
   redisStore.clear();
   EmailService.send = originalEmailSend;
+  TaskService.enqueueWebhookTask = originalTaskEnqueue;
+  TaskService.enqueueTelegramTask = originalTelegramTaskEnqueue;
+  TaskService.enqueueTask = originalSendTaskEnqueue;
 });
 
 afterAll(() => {
   server?.stop(true);
   EmailProviderConfigStore.useRedisClientForTests(null);
   EmailService.send = originalEmailSend;
+  TaskService.enqueueWebhookTask = originalTaskEnqueue;
+  TaskService.enqueueTelegramTask = originalTelegramTaskEnqueue;
+  TaskService.enqueueTask = originalSendTaskEnqueue;
   logger.info = originalInfo;
   logger.warn = originalWarn;
   logger.error = originalError;
@@ -350,6 +360,26 @@ describe("auth routes", () => {
     });
   });
 
+  it("registers a user with requested API key scopes", async () => {
+    const scopes = ["user", "tasks:enqueue"];
+
+    const res = await client.api.auth.register.post({
+      email: "new@rin.ci",
+      name: "New User",
+      scopes,
+      $headers: authHeaders(),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.data?.auth.scopes).toEqual(scopes);
+    expect(res.data?.apiKey.scopes).toEqual(scopes);
+    expect(createdApiKeyInput).toMatchObject({
+      userId: user.id,
+      name: "Default login key",
+      scopes,
+    });
+  });
+
   it("returns 503 when user registration storage is unavailable", async () => {
     allowUserUpsert = false;
 
@@ -399,6 +429,24 @@ describe("protected routes", () => {
           to: "test@example.com",
           subject: "Hello",
           body: "World",
+        }),
+      () =>
+        client.api.tasks.post({
+          kind: "webhook",
+          name: "repos.clean",
+          webhook: { url: "https://example.com/hooks/hub" },
+        }),
+      () =>
+        client.api.tasks.post({
+          kind: "telegram",
+          name: "notifications.telegram.reminder",
+          payload: {
+            url: "https://api.telegram.org/bottest-token/sendMessage",
+            body: {
+              chat_id: "-5218051725",
+              text: "Event reminder",
+            },
+          },
         }),
       () => client.api.emails.providers.get(),
       () =>
@@ -613,6 +661,192 @@ describe("email routes", () => {
 
     expect(res.status).toBe(403);
     expect(res.error?.value).toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("task routes", () => {
+  it("queues scheduled notification webhook tasks through the root tasks API", async () => {
+    currentApiKeyScopes = ["user", "tasks:enqueue"];
+    let queued:
+      | {
+          body: Parameters<typeof TaskService.enqueueTask>[0];
+          opts: Parameters<typeof TaskService.enqueueTask>[1];
+        }
+      | undefined;
+
+    TaskService.enqueueTask = (async (body, opts) => {
+      queued = { body, opts };
+      return { queued: true };
+    }) as typeof TaskService.enqueueTask;
+
+    const res = await client.api.tasks.post({
+      kind: "webhook",
+      name: "notifications.send",
+      webhook: { url: "https://example.com/hooks/hub" },
+      payload: { channel: "email", template: "digest" },
+      schedule: {
+        cron: "*/15 * * * *",
+        timezone: "Asia/Jakarta",
+        startAt: "2026-06-01T00:00:00.000Z",
+        endAt: "2026-06-30T00:00:00.000Z",
+        limit: 20,
+        runImmediately: true,
+        key: "daily-digest",
+      },
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.data).toEqual({ queued: true });
+    expect(queued).toMatchObject({
+      body: {
+        kind: "webhook",
+        name: "notifications.send",
+        webhook: { url: "https://example.com/hooks/hub" },
+        payload: { channel: "email", template: "digest" },
+        schedule: {
+          cron: "*/15 * * * *",
+          timezone: "Asia/Jakarta",
+          startAt: "2026-06-01T00:00:00.000Z",
+          endAt: "2026-06-30T00:00:00.000Z",
+          limit: 20,
+          runImmediately: true,
+          key: "daily-digest",
+        },
+      },
+      opts: {
+        auth: {
+          user: { id: user.id },
+          apiKeyId: "key-1",
+        },
+      },
+    });
+  });
+
+  it("requires the tasks:enqueue scope for account API keys", async () => {
+    currentApiKeyScopes = ["user"];
+
+    const res = await client.api.tasks.post({
+      kind: "webhook",
+      name: "code.optimize",
+      webhook: { url: "https://example.com/hooks/hub" },
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.error?.value).toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("queues direct Telegram reminder tasks through the root tasks API", async () => {
+    currentApiKeyScopes = ["user", "tasks:enqueue"];
+    let queued:
+      | {
+          body: Parameters<typeof TaskService.enqueueTask>[0];
+          opts: Parameters<typeof TaskService.enqueueTask>[1];
+        }
+      | undefined;
+
+    TaskService.enqueueTask = (async (body, opts) => {
+      queued = { body, opts };
+      return { queued: true };
+    }) as typeof TaskService.enqueueTask;
+
+    const res = await client.api.tasks.post({
+      kind: "telegram",
+      name: "notifications.telegram.reminder",
+      payload: {
+        url: "https://api.telegram.org/bottest-token/sendMessage",
+        body: {
+          chat_id: "-5218051725",
+          text: "Event reminder",
+          disable_notification: true,
+        },
+      },
+      schedule: {
+        everyMinutes: 1,
+        eventEndsAt: "2026-06-01T12:00:00.000Z",
+        endBeforeSeconds: 3600,
+        timezone: "Asia/Jakarta",
+        key: "event-1-telegram-reminders",
+      },
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.data).toEqual({ queued: true });
+    expect(queued).toMatchObject({
+      body: {
+        kind: "telegram",
+        name: "notifications.telegram.reminder",
+        payload: {
+          url: "https://api.telegram.org/bottest-token/sendMessage",
+          body: {
+            chat_id: "-5218051725",
+            text: "Event reminder",
+            disable_notification: true,
+          },
+        },
+      },
+      opts: {
+        auth: {
+          user: { id: user.id },
+          apiKeyId: "key-1",
+        },
+      },
+    });
+  });
+
+  it("does not expose task-type-specific or send routes", async () => {
+    const headers = authHeaders(API_TOKEN);
+
+    const [webhook, telegram, send] = await Promise.all([
+      fetch(`${BASE_URL}/api/tasks/webhook`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          kind: "webhook",
+          name: "repos.clean",
+          webhook: { url: "https://example.com/hooks/hub" },
+        }),
+      }),
+      fetch(`${BASE_URL}/api/tasks/telegram`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          kind: "telegram",
+          name: "notifications.telegram.reminder",
+          payload: {
+            url: "https://api.telegram.org/bottest-token/sendMessage",
+            body: { chat_id: "-5218051725", text: "Event reminder" },
+          },
+        }),
+      }),
+      fetch(`${BASE_URL}/api/tasks/send`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          kind: "telegram",
+          name: "notifications.telegram.reminder",
+          payload: {
+            url: "https://api.telegram.org/bottest-token/sendMessage",
+            body: { chat_id: "-5218051725", text: "Event reminder" },
+          },
+        }),
+      }),
+    ]);
+
+    expect(webhook.status).toBe(404);
+    expect(telegram.status).toBe(404);
+    expect(send.status).toBe(404);
   });
 });
 

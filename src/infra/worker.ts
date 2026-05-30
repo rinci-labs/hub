@@ -1,16 +1,18 @@
 import { Worker } from "bullmq";
 import { logger } from "../libs/logger";
 import { processEmail } from "./processor";
+import { processTaskQueueJob } from "./task-processor";
 import type { EmailSendJob } from "../modules/email/schema";
-import { getEmailQueueEvents } from "../libs/queue";
+import type { TaskQueueJob } from "../modules/tasks/schema";
+import { getEmailQueueEvents, getTaskQueueEvents } from "../libs/queue";
 import { getBullMqConnectionOptions } from "../libs/redis";
 import { AuthRepository } from "../modules/auth/repository";
 
 // Initialize BullMQ queue events logging
 getEmailQueueEvents();
+getTaskQueueEvents();
 
-// BullMQ worker � for Bun/Node deployments
-const worker = new Worker<EmailSendJob>(
+const emailWorker = new Worker<EmailSendJob>(
   "email",
   (job) => processEmail(job.data, job.id),
   {
@@ -19,8 +21,19 @@ const worker = new Worker<EmailSendJob>(
   },
 );
 
-worker.on("error", (err) => logger.error(err, "Worker error"));
-worker.on("failed", (job, err) => {
+const taskWorker = new Worker<TaskQueueJob>(
+  "task",
+  (job) => processTaskQueueJob(job.data, job.id),
+  {
+    connection: getBullMqConnectionOptions(),
+    concurrency: 5,
+  },
+);
+
+emailWorker.on("error", (err) => logger.error(err, "Email worker error"));
+taskWorker.on("error", (err) => logger.error(err, "Task worker error"));
+
+emailWorker.on("failed", (job, err) => {
   logger.error({ jobId: job?.id, err }, "Job permanently failed");
   void AuthRepository.safe(
     AuthRepository.recordLog({
@@ -37,4 +50,20 @@ worker.on("failed", (job, err) => {
   );
 });
 
-logger.info("Email worker started (Bun/Node Mode)");
+taskWorker.on("failed", (job, err) => {
+  logger.error({ jobId: job?.id, err }, "Task job permanently failed");
+  void AuthRepository.safe(
+    AuthRepository.recordLog({
+      level: "error",
+      message: `Task job failed: ${err.message}`,
+      metadata: {
+        jobId: job?.id,
+        kind: job?.data?.kind,
+        stack: err.stack,
+      },
+    }),
+    undefined,
+  );
+});
+
+logger.info("Queue workers started (Bun/Node Mode)");

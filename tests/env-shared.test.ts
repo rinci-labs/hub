@@ -59,4 +59,5 @@ describe("env provider order", () => {
   it("defaults Resend sender to the verified send.rin.ci domain", () => {
     expect(parseEnv(baseEnv).RESEND_DEFAULT_FROM).toBe("noreply@send.rin.ci");
   });
+
 });

@@ -27,15 +27,6 @@ function htmlToText(value: string): string {
     .trim();
 }
 
-function isEmailAddress(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-}
-
-function isEmailAddressWithDisplayName(value: string): boolean {
-  const match = value.trim().match(/^[^<>]+<([^<>]+)>$/);
-  return Boolean(match && isEmailAddress(match[1] ?? ""));
-}
-
 export function normalizeEmailPayload(
   data: EmailModel["sendBody"],
 ): EmailSendJob {

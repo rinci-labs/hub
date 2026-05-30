@@ -18,6 +18,7 @@ export const AuthModel = {
   registerBody: z.object({
     email: z.string().email(),
     name: z.string().min(1).max(120).optional(),
+    scopes: z.array(z.string()).optional(),
   }),
   loginBody: z.object({
     token: z.string().min(16),

@@ -1,11 +1,20 @@
 import { app } from "./app";
 import { logger } from "./libs/logger";
 import { processEmail } from "./infra/processor";
+import { processTaskQueueJob } from "./infra/task-processor";
 import { env } from "./config/env";
 import type { EmailSendJob } from "./modules/email/schema";
+import type { TaskQueueJob } from "./modules/tasks/schema";
 
 interface WorkerEnv {
   EMAIL_QUEUE?: Queue<EmailSendJob>;
+  TASK_QUEUE?: Queue<TaskQueueJob>;
+}
+
+type HubQueueJob = EmailSendJob | TaskQueueJob;
+
+function isTaskQueueJob(data: HubQueueJob): data is TaskQueueJob {
+  return typeof data === "object" && data !== null && "kind" in data;
 }
 
 const isBun = "Bun" in globalThis;
@@ -21,12 +30,16 @@ export default {
     return app.fetch(request);
   },
 
-  async queue(batch: MessageBatch<EmailSendJob>, _cfEnv: WorkerEnv): Promise<void> {
+  async queue(batch: MessageBatch<HubQueueJob>, _cfEnv: WorkerEnv): Promise<void> {
     for (const msg of batch.messages) {
       try {
-        await processEmail(msg.body, msg.id);
+        if (isTaskQueueJob(msg.body)) {
+          await processTaskQueueJob(msg.body, msg.id);
+        } else {
+          await processEmail(msg.body, msg.id);
+        }
         msg.ack();
-        logger.debug({ messageId: msg.id }, "Email processed successfully");
+        logger.debug({ messageId: msg.id }, "Queue message processed successfully");
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : "Unknown error";
         const errorStack = err instanceof Error ? err.stack : undefined;

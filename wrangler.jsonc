@@ -35,6 +35,11 @@
         // Binding name matches WorkerEnv.EMAIL_QUEUE in src/index.ts
         "binding": "EMAIL_QUEUE",
         "queue": "hub-emails"
+      },
+      {
+        // Binding name matches WorkerEnv.TASK_QUEUE in src/index.ts
+        "binding": "TASK_QUEUE",
+        "queue": "hub-tasks"
       }
     ],
     "consumers": [
@@ -42,6 +47,11 @@
         "queue": "hub-emails",
         "max_batch_size": 10,
         "dead_letter_queue": "hub-emails-dlq"
+      },
+      {
+        "queue": "hub-tasks",
+        "max_batch_size": 10,
+        "dead_letter_queue": "hub-tasks-dlq"
       }
     ]
   }

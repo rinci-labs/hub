@@ -262,7 +262,7 @@ export class AuthManager {
 
     const apiKey = await this.createApiKey(auth, {
       name: "Default login key",
-      scopes: ["user", "emails:send"],
+      scopes: input.scopes?.length ? input.scopes : ["user", "emails:send"],
     });
 
     await AuthRepository.safe(
