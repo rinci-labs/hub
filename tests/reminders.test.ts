@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import {
   DEFAULT_EVENT_REMINDER_OFFSETS,
+  dueReminders,
   planEventReminders,
 } from "../src/modules/tasks/reminders";
 
@@ -110,5 +111,29 @@ describe("planEventReminders", () => {
     const atCollision = plan.filter((p) => p.fireAt === "2026-06-05T00:00:00.000Z");
     expect(atCollision).toHaveLength(1);
     expect(atCollision[0].label).toBe("offset");
+  });
+});
+
+describe("dueReminders", () => {
+  const plan = planEventReminders({ createdAt, eventEndsAt });
+
+  it("returns points whose fireAt has been reached by now", () => {
+    const due = dueReminders(plan, "2026-06-02T00:00:00.000Z");
+    expect(due.map((p) => p.fireAt)).toEqual([
+      "2026-06-01T00:00:00.000Z", // created
+      "2026-06-02T00:00:00.000Z", // daily
+    ]);
+  });
+
+  it("counts a point as due within tolerance (fires slightly early)", () => {
+    // 10s before the 06-02 daily, tolerance 30s -> daily counts as due
+    const due = dueReminders(plan, "2026-06-01T23:59:50.000Z", 30);
+    expect(due.map((p) => p.fireAt)).toContain("2026-06-02T00:00:00.000Z");
+  });
+
+  it("returns only the created point at creation time", () => {
+    const due = dueReminders(plan, createdAt);
+    expect(due).toHaveLength(1);
+    expect(due[0].label).toBe("created");
   });
 });

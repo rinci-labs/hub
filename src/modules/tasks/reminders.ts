@@ -72,3 +72,12 @@ export function planEventReminders(
     (a, b) => toMs(a.fireAt) - toMs(b.fireAt),
   );
 }
+
+export function dueReminders(
+  plan: ReminderPoint[],
+  now: string,
+  toleranceSeconds = 0,
+): ReminderPoint[] {
+  const threshold = toMs(now) + toleranceSeconds * 1000;
+  return plan.filter((p) => toMs(p.fireAt) <= threshold);
+}
