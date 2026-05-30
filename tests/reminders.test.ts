@@ -77,6 +77,29 @@ describe("planEventReminders", () => {
     expect(plan.filter((p) => p.label === "daily").length).toBeGreaterThan(3);
   });
 
+  it("emits no daily ticks when dailyIntervalSeconds is zero", () => {
+    const plan = planEventReminders({
+      createdAt,
+      eventEndsAt,
+      dailyIntervalSeconds: 0,
+    });
+    expect(plan.some((p) => p.label === "daily")).toBe(false);
+    expect(plan.filter((p) => p.label === "offset")).toHaveLength(
+      DEFAULT_EVENT_REMINDER_OFFSETS.length,
+    );
+  });
+
+  it("handles an empty offsets array without hanging", () => {
+    const plan = planEventReminders({
+      createdAt,
+      eventEndsAt,
+      offsetsBeforeEnd: [],
+    });
+    expect(plan.some((p) => p.label === "offset")).toBe(false);
+    // daily ticks run up to event end
+    expect(plan.filter((p) => p.label === "daily").length).toBeGreaterThan(0);
+  });
+
   it("dedupes a daily/offset collision, keeping the offset point", () => {
     // daily every 12h; end 06-05T12:00, offset 12h -> 06-05T00:00 which is a daily multiple
     const plan = planEventReminders({

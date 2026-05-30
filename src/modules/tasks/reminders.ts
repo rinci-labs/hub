@@ -37,11 +37,15 @@ export function planEventReminders(
     { label: "created", fireAt: input.createdAt },
   ];
 
-  const offsetPhaseStartMs = endMs - Math.max(...offsets) * 1000;
-  for (let n = 1; ; n++) {
-    const tickMs = createdMs + n * dailyInterval * 1000;
-    if (tickMs >= offsetPhaseStartMs) break;
-    points.push({ label: "daily", fireAt: new Date(tickMs).toISOString() });
+  const offsetPhaseStartMs =
+    offsets.length > 0 ? endMs - Math.max(...offsets) * 1000 : endMs;
+
+  if (dailyInterval > 0) {
+    for (let n = 1; ; n++) {
+      const tickMs = createdMs + n * dailyInterval * 1000;
+      if (tickMs >= offsetPhaseStartMs) break;
+      points.push({ label: "daily", fireAt: new Date(tickMs).toISOString() });
+    }
   }
 
   for (const offset of offsets) {
