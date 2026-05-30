@@ -81,3 +81,27 @@ export function dueReminders(
   const threshold = toMs(now) + toleranceSeconds * 1000;
   return plan.filter((p) => toMs(p.fireAt) <= threshold);
 }
+
+export interface NextWake {
+  fireAt: string; // absolute ISO of the next future send-point
+  delaySeconds: number; // min(fireAt - now, MAX_DELAY_SECONDS)
+  clamped: boolean; // true when the real fireAt is further than MAX_DELAY_SECONDS
+}
+
+export function nextWake(plan: ReminderPoint[], now: string): NextWake | null {
+  const nowMs = toMs(now);
+  let next: ReminderPoint | undefined;
+  for (const p of plan) {
+    if (toMs(p.fireAt) <= nowMs) continue;
+    if (!next || toMs(p.fireAt) < toMs(next.fireAt)) next = p;
+  }
+  if (!next) return null;
+
+  const diffSeconds = Math.ceil((toMs(next.fireAt) - nowMs) / 1000);
+  const clamped = diffSeconds > MAX_DELAY_SECONDS;
+  return {
+    fireAt: next.fireAt,
+    delaySeconds: clamped ? MAX_DELAY_SECONDS : diffSeconds,
+    clamped,
+  };
+}

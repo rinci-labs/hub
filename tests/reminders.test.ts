@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 
 import {
   DEFAULT_EVENT_REMINDER_OFFSETS,
+  MAX_DELAY_SECONDS,
   dueReminders,
+  nextWake,
   planEventReminders,
 } from "../src/modules/tasks/reminders";
 
@@ -135,5 +137,30 @@ describe("dueReminders", () => {
     const due = dueReminders(plan, createdAt);
     expect(due).toHaveLength(1);
     expect(due[0].label).toBe("created");
+  });
+});
+
+describe("nextWake", () => {
+  const plan = planEventReminders({ createdAt, eventEndsAt });
+
+  it("clamps to MAX_DELAY_SECONDS when next point is more than 12h out", () => {
+    // from created, next point is the 06-02 daily (+24h)
+    const wake = nextWake(plan, createdAt);
+    expect(wake).not.toBeNull();
+    expect(wake!.fireAt).toBe("2026-06-02T00:00:00.000Z");
+    expect(wake!.delaySeconds).toBe(MAX_DELAY_SECONDS);
+    expect(wake!.clamped).toBe(true);
+  });
+
+  it("returns exact delay when next point is within 12h", () => {
+    // now between 12h and 6h offsets; next = 06-05T06:00 (5h away)
+    const wake = nextWake(plan, "2026-06-05T01:00:00.000Z");
+    expect(wake!.fireAt).toBe("2026-06-05T06:00:00.000Z");
+    expect(wake!.delaySeconds).toBe(5 * 3600);
+    expect(wake!.clamped).toBe(false);
+  });
+
+  it("returns null once all points are in the past", () => {
+    expect(nextWake(plan, "2026-06-05T12:00:00.001Z")).toBeNull();
   });
 });
