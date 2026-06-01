@@ -48,10 +48,11 @@ DATABASE_POOL_SIZE=5
 SMTP is the primary email provider:
 
 ```bash
-SMTP_HOST=mail.example.com
+SMTP_HOST=mail.rin.ci
 SMTP_PORT=587
+SMTP_DEFAULT_USER=hello@mail.rin.ci
 SMTP_DEFAULT_PASS=change-me
-SMTP_DEFAULT_FROM=hello@mailer.kta.blue
+SMTP_DEFAULT_FROM=hello@mail.rin.ci
 SMTP_RYU_PASS=change-me
 SMTP_RYU_FROM=Ryu
 EMAIL_PROVIDER_ORDER=smtp,zoho,resend
@@ -242,7 +243,7 @@ Override the sender:
 }
 ```
 
-Outgoing email always uses `Rinci` as the `From` display name. SMTP sends use the request or configured SMTP sender address. Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
+Outgoing email always uses `Rinci` as the `From` display name. SMTP sends default to `hello@mail.rin.ci`; Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
 
 Use ad-hoc SMTP credentials for a single request:
 
@@ -283,6 +284,7 @@ Set secrets with your deployment secret manager. For Cloudflare Workers, use:
 
 ```bash
 wrangler secret put SERVICE_KEY
+wrangler secret put SMTP_DEFAULT_USER
 wrangler secret put SMTP_DEFAULT_PASS
 wrangler secret put SMTP_RYU_PASS
 wrangler secret put ZOHO_SMTP_USER
