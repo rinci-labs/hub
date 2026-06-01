@@ -62,6 +62,14 @@ function mergeRuntimeConfig(
   next?: EmailProviderRuntimeConfig,
 ): Required<EmailProviderRuntimeConfig> {
   const order = uniqueOrder(next?.order ?? current.order);
+  if (!next?.order) {
+    for (const provider of ALL_EMAIL_PROVIDERS) {
+      if (next?.enabled?.[provider] === true && !order.includes(provider)) {
+        order.push(provider);
+      }
+    }
+  }
+
   return {
     order,
     enabled: {

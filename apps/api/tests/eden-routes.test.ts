@@ -818,6 +818,25 @@ describe("email routes", () => {
     expect(followUp.data?.order).toEqual(["resend"]);
   });
 
+  it("re-enables a provider that is missing from the stored routing order", async () => {
+    await client.api.emails.providers.put({
+      order: ["resend", "zoho"],
+      enabled: { smtp: false, resend: true, zoho: true },
+      $headers: authHeaders(),
+    });
+
+    const res = await client.api.emails.providers.put({
+      enabled: { smtp: true },
+      $headers: authHeaders(),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.data?.order).toEqual(["resend", "zoho", "smtp"]);
+    expect(res.data?.providers.find((provider) => provider.name === "smtp")?.role).toBe(
+      "fallback",
+    );
+  });
+
   it("requires manager access to update provider routing", async () => {
     const res = await client.api.emails.providers.put({
       order: ["resend", "smtp"],
