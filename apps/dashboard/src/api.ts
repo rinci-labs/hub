@@ -1,6 +1,7 @@
 import ky, { HTTPError, type KyInstance } from "ky";
 
-const defaultApiBase = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
+const defaultApiBase = import.meta.env.VITE_API_BASE_URL
+  ?? (import.meta.env.DEV ? "http://localhost:8080" : "https://hub.rin.ci");
 
 export type UserRole = "admin" | "manager" | "user" | "service";
 export type AuthMethod = "service_key" | "api_key" | "sso_header";

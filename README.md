@@ -63,23 +63,47 @@ We use `.env.local` as the single source of truth for secrets. Our `dev:cf` scri
 
 ## Deployment
 
-Deploy directly to Cloudflare Workers:
+Deploy the API directly to Cloudflare Workers:
 
 ```bash
-bun run deploy
+bun run deploy:api
 ```
 
-> **Note:** For production, ensure your Worker secrets and `EMAIL_QUEUE` bindings are configured correctly via the Cloudflare dashboard or `wrangler secret put`.
+For Cloudflare Workers Git builds, connect the `hub` Worker to this repository
+with:
+
+```txt
+Root directory: apps/api
+Build command: None
+Deploy command: npx wrangler deploy
+Version command: npx wrangler versions upload
+Production branch: main
+```
+
+The Worker name in Cloudflare must match `name: "hub"` in
+`apps/api/wrangler.jsonc`. Production secrets should be configured in the
+Worker dashboard or with `wrangler secret put`; `.env.local` is only for local
+development. The KV, D1, and Queue bindings are defined in `wrangler.jsonc`.
 
 Deploy the dashboard to Cloudflare Pages:
 
 ```bash
-VITE_API_BASE_URL=https://hub.rin.ci bun run deploy:dashboard
+bun run deploy:dashboard
 ```
 
 The dashboard app lives in `apps/dashboard` and stores the operator token in
-`sessionStorage` only. Configure `VITE_API_BASE_URL` in the Pages project
-environment so the static app points at the Worker API.
+`sessionStorage` only. For Cloudflare Pages Git builds, connect the same
+repository with:
+
+```txt
+Root directory: apps/dashboard
+Build command: bun run build
+Build output directory: dist
+Production branch: main
+```
+
+Set `VITE_API_BASE_URL` in the Pages project environment so the static app
+points at the Worker API, for example `https://hub.rin.ci`.
 
 ## Email Providers
 

@@ -24,7 +24,10 @@ type HealthCheck = {
   error?: string;
 };
 
-const dashboardDevOrigin = /^http:\/\/(127\.0\.0\.1|localhost):517[3-9]$/;
+const dashboardOrigins = [
+  /^http:\/\/(127\.0\.0\.1|localhost):517[3-9]$/,
+  /^https:\/\/([a-z0-9-]+\.)?rinci-hub\.pages\.dev$/,
+];
 
 async function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -175,7 +178,7 @@ export function createServer(opts: ServerOptions = {}) {
       detail: { hide: true },
     })
     .use(cors({
-      origin: dashboardDevOrigin,
+      origin: dashboardOrigins,
       credentials: true,
     }))
     .group("/api", (api) => {
