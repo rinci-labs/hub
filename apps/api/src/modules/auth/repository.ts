@@ -333,7 +333,7 @@ export class AuthRepository {
         .orderBy(desc(count())),
       db
         .select({
-          name: sql<string>`coalesce(${emailEvents.provider}::text, 'pending')`,
+          name: sql<string>`coalesce(cast(${emailEvents.provider} as text), 'pending')`,
           count: count(),
         })
         .from(emailEvents)
