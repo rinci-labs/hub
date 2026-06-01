@@ -1,0 +1,58 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hub",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+
+  "kv_namespaces": [
+    {
+      // Binding name referenced in code as: env.KV
+      "binding": "KV",
+      "id": "1d4e792c298844eeb4452d2d2bc93a90"
+
+      // Optional: preview namespace for `wrangler dev`
+      // "preview_id": "<ID_OF_PREVIEW_KV_NAMESPACE>"
+    }
+  ],
+
+  "d1_databases": [
+    {
+      // Binding name referenced in code as: env.DB  (see src/db/client.ts)
+      "binding": "DB",
+      "database_name": "rinci",
+      "database_id": "bcfb4000-2bc8-4a76-abff-77fb1a8a07a9",
+      "migrations_dir": "drizzle/d1"
+    }
+  ],
+
+  "queues": {
+    "producers": [
+      {
+        // Binding name matches WorkerEnv.EMAIL_QUEUE in src/index.ts
+        "binding": "EMAIL_QUEUE",
+        "queue": "hub-emails"
+      },
+      {
+        // Binding name matches WorkerEnv.TASK_QUEUE in src/index.ts
+        "binding": "TASK_QUEUE",
+        "queue": "hub-tasks"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "hub-emails",
+        "max_batch_size": 10,
+        "dead_letter_queue": "hub-emails-dlq"
+      },
+      {
+        "queue": "hub-tasks",
+        "max_batch_size": 10,
+        "dead_letter_queue": "hub-tasks-dlq"
+      }
+    ]
+  }
+}

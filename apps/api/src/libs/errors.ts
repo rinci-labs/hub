@@ -1,0 +1,181 @@
+import { logger } from "./logger";
+import { z } from "zod";
+
+export enum ErrorCode {
+  VALIDATION_ERROR = "VALIDATION_ERROR",
+  UNAUTHORIZED = "UNAUTHORIZED",
+  FORBIDDEN = "FORBIDDEN",
+  NOT_FOUND = "NOT_FOUND",
+  INTERNAL_ERROR = "INTERNAL_ERROR",
+  SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE",
+  QUEUE_ERROR = "QUEUE_ERROR",
+  SMTP_ERROR = "SMTP_ERROR",
+}
+
+export interface StandardErrorResponse {
+  error: string;
+  code: ErrorCode;
+  message: string;
+  timestamp: string;
+  path?: string;
+}
+
+export class AppError extends Error {
+  constructor(
+    public code: ErrorCode,
+    public statusCode: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
+
+/**
+ * Standardize error responses and log them
+ */
+export const createErrorResponse = (
+  error: unknown,
+  path?: string,
+): StandardErrorResponse => {
+  const timestamp = new Date().toISOString();
+
+  if (error instanceof AppError) {
+    const log = error.statusCode >= 500 ? logger.error.bind(logger) : logger.warn.bind(logger);
+    log(
+      {
+        code: error.code,
+        statusCode: error.statusCode,
+        message: error.message,
+        path,
+        stack: error.stack,
+      },
+      "Application error",
+    );
+    return {
+      error: error.code,
+      code: error.code,
+      message: error.message,
+      timestamp,
+      path,
+    };
+  }
+
+  if (error instanceof Error) {
+    logger.error(
+      {
+        code: ErrorCode.INTERNAL_ERROR,
+        message: error.message,
+        path,
+        stack: error.stack,
+      },
+      "Unhandled error",
+    );
+    return {
+      error: ErrorCode.INTERNAL_ERROR,
+      code: ErrorCode.INTERNAL_ERROR,
+      message: error.message,
+      timestamp,
+      path,
+    };
+  }
+
+  logger.error(
+    { code: ErrorCode.INTERNAL_ERROR, error, path },
+    "Unknown error type",
+  );
+
+  return {
+    error: ErrorCode.INTERNAL_ERROR,
+    code: ErrorCode.INTERNAL_ERROR,
+    message: "An unexpected error occurred",
+    timestamp,
+    path,
+  };
+};
+
+export const ErrorResponses = {
+  unauthorized: () =>
+    new AppError(
+      ErrorCode.UNAUTHORIZED,
+      401,
+      "Missing or invalid authentication token",
+    ),
+
+  forbidden: (reason?: string) =>
+    new AppError(ErrorCode.FORBIDDEN, 403, reason || "Access denied"),
+
+  notFound: (resource?: string) =>
+    new AppError(
+      ErrorCode.NOT_FOUND,
+      404,
+      `${resource || "Resource"} not found`,
+    ),
+
+  validationError: (details?: string) =>
+    new AppError(
+      ErrorCode.VALIDATION_ERROR,
+      400,
+      details || "Validation failed",
+    ),
+
+  queueError: (details?: string) =>
+    new AppError(
+      ErrorCode.QUEUE_ERROR,
+      500,
+      details || "Queue operation failed",
+    ),
+
+  smtpError: (details?: string) =>
+    new AppError(ErrorCode.SMTP_ERROR, 500, details || "SMTP service error"),
+
+  serviceUnavailable: (service?: string) =>
+    new AppError(
+      ErrorCode.SERVICE_UNAVAILABLE,
+      503,
+      `${service || "Service"} is unavailable`,
+    ),
+
+  internalError: (details?: string) =>
+    new AppError(
+      ErrorCode.INTERNAL_ERROR,
+      500,
+      details || "Internal server error",
+    ),
+};
+
+const ErrorResponseSchema = z.object({
+  error: z.string(),
+  code: z.nativeEnum(ErrorCode),
+  message: z.string(),
+  timestamp: z.string().datetime(),
+  path: z.string().optional(),
+});
+
+export const ErrorModel = {
+  response: ErrorResponseSchema,
+  badRequest: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.VALIDATION_ERROR),
+    error: z.literal(ErrorCode.VALIDATION_ERROR),
+  }),
+  unauthorized: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.UNAUTHORIZED),
+    error: z.literal(ErrorCode.UNAUTHORIZED),
+  }),
+  forbidden: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.FORBIDDEN),
+    error: z.literal(ErrorCode.FORBIDDEN),
+  }),
+  notFound: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.NOT_FOUND),
+    error: z.literal(ErrorCode.NOT_FOUND),
+  }),
+  internal: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.INTERNAL_ERROR),
+    error: z.literal(ErrorCode.INTERNAL_ERROR),
+  }),
+  serviceUnavailable: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.SERVICE_UNAVAILABLE),
+    error: z.literal(ErrorCode.SERVICE_UNAVAILABLE),
+  }),
+};

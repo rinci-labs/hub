@@ -1,0 +1,2 @@
+CREATE INDEX "api_usage_events_created_idx" ON "api_usage_events" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX "email_events_created_idx" ON "email_events" USING btree ("created_at");

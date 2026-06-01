@@ -1,0 +1,149 @@
+﻿import type { EmailModel, EmailSendJob } from "./schema";
+import { logger } from "../../libs/logger";
+import { ErrorResponses } from "../../libs/errors";
+import { getEmailProviderConfig } from "../../config/email-providers";
+import type { AuthContext } from "../auth/types";
+
+interface CloudflareQueueEnv {
+  EMAIL_QUEUE?: Queue<EmailSendJob>;
+}
+
+function looksLikeHtml(value: string): boolean {
+  return /<!doctype\s+html|<html[\s>]|<body[\s>]|<\/(?:table|div|p|h[1-6]|span)>/i.test(value);
+}
+
+function htmlToText(value: string): string {
+  return value
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function normalizeEmailPayload(
+  data: EmailModel["sendBody"],
+): EmailSendJob {
+  const from = data.from;
+
+  if (!looksLikeHtml(data.body)) {
+    return {
+      ...data,
+      from,
+    };
+  }
+
+  return {
+    ...data,
+    from,
+    body: htmlToText(data.body),
+    html: data.body,
+  };
+}
+
+function normalizeRecipient(value: EmailModel["resendSendBody"]["to"]): string {
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
+export function normalizeResendPayload(
+  data: EmailModel["resendSendBody"],
+): EmailModel["sendBody"] {
+  return {
+    to: normalizeRecipient(data.to),
+    subject: data.subject,
+    body: data.html ?? data.text ?? "",
+    from: data.from,
+  };
+}
+
+export abstract class EmailService {
+  private static async sha256(value: string): Promise<string> {
+    const encoded = new TextEncoder().encode(value);
+    const digest = await crypto.subtle.digest("SHA-256", encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  static async send(
+    data: EmailModel["sendBody"],
+    opts?: {
+      requestId?: string;
+      idempotencyKey?: string | null;
+      auth?: AuthContext;
+    },
+  ): Promise<EmailModel["sendResponse"]> {
+    const payload: EmailSendJob = {
+      ...normalizeEmailPayload(data),
+      requestId: opts?.requestId,
+      userId: opts?.auth?.user.id,
+      apiKeyId: opts?.auth?.apiKeyId,
+      userName: opts?.auth?.user.name ?? null,
+    };
+    let cfQueue: Queue<EmailSendJob> | undefined;
+
+    try {
+      const mod = (await import(
+        /* @vite-ignore */ "cloudflare:workers"
+      )) as unknown as {
+        env?: CloudflareQueueEnv;
+      };
+      cfQueue = mod.env?.EMAIL_QUEUE;
+    } catch {
+      logger.debug(
+        "Not in Cloudflare Workers environment, using BullMQ fallback",
+      );
+    }
+
+    const dedupeInput = opts?.idempotencyKey?.trim()
+      ? `${opts.idempotencyKey.trim()}::${payload.to}::${payload.subject}`
+      : undefined;
+    const jobId = dedupeInput ? await this.sha256(dedupeInput) : undefined;
+
+    try {
+      if (cfQueue) {
+        await cfQueue.send(payload);
+        logger.info(
+          { to: payload.to, subject: payload.subject, requestId: opts?.requestId },
+          "Email queued to Cloudflare Queue",
+        );
+      } else {
+        // Dynamic import keeps bullmq/ioredis out of the CF Workers bundle
+        const { getEmailQueue } = await import("../../libs/queue");
+        await getEmailQueue().add("send", payload, jobId ? { jobId } : undefined);
+        logger.info(
+          {
+            to: payload.to,
+            subject: payload.subject,
+            requestId: opts?.requestId,
+            jobId,
+          },
+          "Email queued to BullMQ",
+        );
+      }
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : "Unknown error";
+      logger.error(
+        {
+          error: errorMsg,
+          to: payload.to,
+          stack: err instanceof Error ? err.stack : undefined,
+        },
+        "Failed to queue email",
+      );
+      throw ErrorResponses.queueError(errorMsg);
+    }
+
+    return { queued: true };
+  }
+
+  static providers(): Promise<EmailModel["providersResponse"]> {
+    return getEmailProviderConfig();
+  }
+}

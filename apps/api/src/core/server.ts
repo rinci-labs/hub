@@ -1,0 +1,186 @@
+import { Elysia } from "elysia";
+import type { ElysiaAdapter } from "elysia";
+import { cors } from "@elysiajs/cors";
+import { openapi } from "@elysiajs/openapi";
+import { routes } from "../routes";
+import { createErrorResponse, AppError, ErrorResponses } from "../libs/errors";
+import { AuthRepository } from "../modules/auth/repository";
+import { AuthManager } from "../modules/auth/service";
+import { getDatabase, pingDatabase, resetDatabase } from "../db/client";
+import { getRedisClient } from "../libs/redis";
+import z from "zod";
+
+/**
+ * Options for creating the server, allowing adapter injection
+ * for environments like Cloudflare Workers.
+ */
+interface ServerOptions {
+  adapter?: ElysiaAdapter;
+}
+
+type HealthCheck = {
+  status: "healthy" | "unhealthy" | "skipped";
+  latencyMs: number;
+  error?: string;
+};
+
+const dashboardDevOrigin = /^http:\/\/(127\.0\.0\.1|localhost):517[3-9]$/;
+
+async function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          reject(new Error(`Timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Unknown error";
+}
+
+async function checkDatabase(): Promise<HealthCheck> {
+  const startedAt = Date.now();
+
+  try {
+    if (!getDatabase()) throw new Error("No database configured");
+
+    await withTimeout(pingDatabase(), 2_000);
+    return { status: "healthy", latencyMs: Date.now() - startedAt };
+  } catch (error) {
+    // Reset cached client — likely stale TCP connection. Next request reconnects fresh.
+    resetDatabase();
+    return {
+      status: "unhealthy",
+      latencyMs: Date.now() - startedAt,
+      error: errorMessage(error),
+    };
+  }
+}
+
+async function checkRedis(): Promise<HealthCheck> {
+  const startedAt = Date.now();
+
+  try {
+    const redis = await getRedisClient();
+    if (!redis) return { status: "skipped", latencyMs: 0 };
+
+    await withTimeout(redis.ping(), 2_000);
+    return { status: "healthy", latencyMs: Date.now() - startedAt };
+  } catch (error) {
+    return {
+      status: "unhealthy",
+      latencyMs: Date.now() - startedAt,
+      error: errorMessage(error),
+    };
+  }
+}
+
+export function createServer(opts: ServerOptions = {}) {
+  const app = new Elysia({ adapter: opts.adapter })
+    .use(
+      openapi({
+        mapJsonSchema: { zod: z.toJSONSchema },
+        documentation: {
+          info: { title: "@rinci/hub", version: "1.0.0" },
+          components: {
+            securitySchemes: {
+              BearerAuth: { type: "http", scheme: "bearer" },
+            },
+          },
+        },
+      }),
+    )
+    .onAfterHandle(({ set }) => {
+      set.headers["x-content-type-options"] = "nosniff";
+      set.headers["x-frame-options"] = "DENY";
+      set.headers["referrer-policy"] = "no-referrer";
+      set.headers["permissions-policy"] =
+        "geolocation=(), microphone=(), camera=()";
+      set.headers["cache-control"] = "no-store";
+    })
+    .onError(({ code, error, set, request }) => {
+      if (code === "VALIDATION") {
+        set.status = 400;
+        return createErrorResponse(
+          ErrorResponses.validationError(error.message || "Validation failed"),
+          request.url,
+        );
+      }
+
+      if (code === "NOT_FOUND") {
+        set.status = 404;
+        return createErrorResponse(
+          ErrorResponses.notFound("Route"),
+          request.url,
+        );
+      }
+
+      set.status = error instanceof AppError ? error.statusCode : 500;
+
+      const requestId = AuthManager.getRequestId(request);
+      const logLevel = (error instanceof AppError && error.statusCode < 500) ? "warn" : "error";
+      void AuthRepository.safe(
+        AuthRepository.recordLog({
+          level: logLevel,
+          message: error instanceof Error ? error.message : "Unhandled error",
+          requestId,
+          path: new URL(request.url).pathname,
+          metadata: {
+            code,
+            statusCode: set.status,
+            stack: error instanceof Error ? error.stack : undefined,
+          },
+        }),
+        undefined,
+      );
+
+      const errorResponse = createErrorResponse(error, request.url);
+      return errorResponse;
+    })
+    .get(
+      "/",
+      async ({ set }) => {
+        const [database, redis] = await Promise.all([
+          checkDatabase(),
+          checkRedis(),
+        ]);
+        const status =
+          database.status === "healthy" && redis.status !== "unhealthy"
+            ? "healthy"
+            : "unhealthy";
+
+        if (status === "unhealthy") set.status = 503;
+
+        return {
+          name: "@rinci/hub",
+          status,
+          checks: {
+            database,
+            redis,
+          },
+        };
+      },
+      { detail: { summary: "Public health check" } },
+    )
+    .get("/favicon.ico", () => new Response(null, { status: 204 }), {
+      detail: { hide: true },
+    })
+    .use(cors({
+      origin: dashboardDevOrigin,
+      credentials: true,
+    }))
+    .group("/api", (api) => {
+      return api.use(routes);
+    });
+
+  return app;
+}
