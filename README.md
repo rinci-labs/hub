@@ -13,6 +13,8 @@ A fast, edge-ready email relay API built with [Elysia](https://elysiajs.com/) an
 ## Architecture
 
 - **API Layer**: `Elysia` running locally on Bun or on the edge via Cloudflare adapter.
+- **Dashboard App**: `apps/dashboard` is a Cloudflare Pages React app using Tailwind CSS, shadcn/ui, and Eden Treaty.
+- **Shared API Client**: `packages/api-client` exports the Eden client and response helper types from the API contract, so the dashboard does not maintain manual DTOs.
 - **Queues**: Enqueues email jobs, returning `200 OK` instantly to clients.
 - **Processor**: Picks up jobs, sends through SMTP/Zoho via `nodemailer`, and can fall back to Resend over HTTP.
 - **Persistence**: Drizzle ORM models Postgres tables for users, API keys, API usage, auth events, and logs.
@@ -52,6 +54,13 @@ We use `.env.local` as the single source of truth for secrets. Our `dev:cf` scri
    ```
    > Starts the API and background Worker processes concurrently using Redis.
 
+5. **Start Dashboard**
+   ```bash
+   bun run dev:dashboard
+   ```
+   Set `VITE_API_BASE_URL` to the Worker origin without `/api`, for example
+   `https://hub.rin.ci`.
+
 ## Deployment
 
 Deploy directly to Cloudflare Workers:
@@ -62,6 +71,16 @@ bun run deploy
 
 > **Note:** For production, ensure your Worker secrets and `EMAIL_QUEUE` bindings are configured correctly via the Cloudflare dashboard or `wrangler secret put`.
 
+Deploy the dashboard to Cloudflare Pages:
+
+```bash
+VITE_API_BASE_URL=https://hub.rin.ci bun run deploy:dashboard
+```
+
+The dashboard app lives in `apps/dashboard` and stores the operator token in
+`sessionStorage` only. Configure `VITE_API_BASE_URL` in the Pages project
+environment so the static app points at the Worker API.
+
 ## Email Providers
 
 `EMAIL_PROVIDER_ORDER` seeds the default provider order. At runtime, provider order and on/off state are stored in Redis at `hub:email:providers:config`.
@@ -69,6 +88,11 @@ bun run deploy
 To enable Zoho SMTP and Resend as fallbacks when the default SMTP delivery fails, set:
 
 ```bash
+SMTP_HOST=mail.rin.ci
+SMTP_PORT=587
+SMTP_DEFAULT_USER=hello@mail.rin.ci
+SMTP_DEFAULT_PASS=change-me
+SMTP_DEFAULT_FROM=hello@mail.rin.ci
 EMAIL_PROVIDER_ORDER=smtp,zoho,resend
 ZOHO_SMTP_USER=hello@example.com
 ZOHO_SMTP_PASS=zoho-app-password
@@ -98,7 +122,7 @@ curl -X PUT http://localhost:3000/api/emails/providers \
 }
 ```
 
-Outgoing email always uses `Rinci` as the `From` display name. SMTP sends use the request or configured SMTP sender address. Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
+Outgoing email always uses `Rinci` as the `From` display name. SMTP sends default to `hello@mail.rin.ci`; Resend sends prefer `RESEND_DEFAULT_FROM`, so the sender stays on the verified `send.rin.ci` domain.
 
 ## Auth and Dashboard
 
@@ -114,6 +138,7 @@ Useful endpoints:
 - `POST /api/auth/api-keys`
 - `GET /api/emails/providers`
 - `PUT /api/emails/providers`
+- `POST /api/emails` (Resend-compatible send payload)
 - `POST /api/emails/send`
 - `GET /api/dashboard?scope=mine`
 - `GET /api/dashboard/usage?scope=mine&limit=50`
