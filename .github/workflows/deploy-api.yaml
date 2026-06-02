@@ -14,9 +14,9 @@ on:
       - ".github/workflows/deploy-api.yaml"
 
 env:
-  GHCR_OWNER: rinci
-  GHCR_USERNAME: rinci
-  IMAGE: ghcr.io/rinci/hub-api
+  GHCR_OWNER: rinci-labs
+  GHCR_USERNAME: rafaalrazzak
+  IMAGE: ghcr.io/rinci-labs/hub-api
   NAMESPACE: hub
   DEPLOYMENT_SERVER: api
   DEPLOYMENT_WORKER: api-worker
