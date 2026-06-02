@@ -50,11 +50,14 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
-    # Stalwart SMTP in mailing namespace
+    # Stalwart SMTP in mail namespace
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: mailing
+              kubernetes.io/metadata.name: mail
+          podSelector:
+            matchLabels:
+              app: stalwart
       ports:
         - protocol: TCP
           port: 587

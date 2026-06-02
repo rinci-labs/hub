@@ -38,11 +38,18 @@ SERVICE_KEY=change-this-to-a-long-random-secret
 REDIS_URL=redis://localhost:6379
 ```
 
-For the self-hosted cluster, use Dragonfly via Cloudflare Access TCP using
-the Kubernetes secret `mail/dragonfly-secret`: source `REDIS_URL`,
-`REDIS_TUNNEL_HOSTNAME`, `REDIS_TUNNEL_LOCAL_HOST`, and
-`REDIS_TUNNEL_LOCAL_PORT`. The same secret keeps `INTERNAL_REDIS_URL` only for
-manual break-glass checks inside the cluster.
+For the self-hosted cluster, use internal Kubernetes services:
+
+```bash
+REDIS_URL=redis://:<password>@dragonfly.mail.svc.cluster.local:6379
+DATABASE_URL=postgres://rinci_hub:<password>@postgres.mail.svc.cluster.local:5432/rinci_hub
+SMTP_HOST=stalwart.mail.svc.cluster.local
+SMTP_PORT=587
+```
+
+`mail/dragonfly-secret` keeps `INTERNAL_REDIS_URL` for Hub pods and `REDIS_URL`
+for the optional local Cloudflare Access listener. Hub should use the internal
+URL when it runs in the same cluster.
 
 For access through Cloudflare Access TCP, run the API with `cloudflared`
 available and set:
@@ -80,14 +87,14 @@ private-network routing. Do not expose Redis through the server public IP.
 Database settings:
 
 ```bash
-DATABASE_URL=postgres://user:password@localhost:5432/rinci_hub
+DATABASE_URL=postgres://rinci_hub:password@postgres.mail.svc.cluster.local:5432/rinci_hub
 DATABASE_POOL_SIZE=5
 ```
 
 SMTP is the primary email provider:
 
 ```bash
-SMTP_HOST=mail.rin.ci
+SMTP_HOST=stalwart.mail.svc.cluster.local
 SMTP_PORT=587
 SMTP_DEFAULT_USER=hello@mail.rin.ci
 SMTP_DEFAULT_PASS=change-me

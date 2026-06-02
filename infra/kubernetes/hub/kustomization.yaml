@@ -6,4 +6,3 @@ resources:
   - api.yaml
   - api-route.yaml
   - api-netpol.yaml
-  - redis-gateway-netpol.yaml

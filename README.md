@@ -84,10 +84,12 @@ The Worker name in Cloudflare must match `name: "hub"` in
 `apps/api/wrangler.jsonc`. Production secrets should be configured in the
 Worker dashboard or with `wrangler secret put`; `.env.local` is only for local
 development. D1 and Queue bindings are defined in `wrangler.jsonc`. Redis state
-uses the `REDIS_URL` setting; the self-hosted cluster should source it from the
-`mail/dragonfly-secret` Kubernetes secret. If the API runs outside the cluster,
-set `REDIS_TUNNEL_HOSTNAME=dragonfly-mail.rin.ci` and point `REDIS_URL` at the
-local `cloudflared access tcp` listener.
+uses the `REDIS_URL` setting; the self-hosted cluster should source it from
+`mail/dragonfly-secret` as `redis://:<password>@dragonfly.mail.svc.cluster.local:6379`.
+Use `DATABASE_URL=postgres://rinci_hub:<password>@postgres.mail.svc.cluster.local:5432/rinci_hub`
+and `SMTP_HOST=stalwart.mail.svc.cluster.local` for internal cluster traffic.
+If the API runs outside the cluster, set `REDIS_TUNNEL_HOSTNAME=dragonfly-mail.rin.ci`
+and point `REDIS_URL` at the local `cloudflared access tcp` listener.
 
 Deploy the dashboard to Cloudflare Pages:
 
@@ -116,7 +118,7 @@ points at the Worker API, for example `https://hub.rin.ci`.
 To enable Zoho SMTP and Resend as fallbacks when the default SMTP delivery fails, set:
 
 ```bash
-SMTP_HOST=mail.rin.ci
+SMTP_HOST=stalwart.mail.svc.cluster.local
 SMTP_PORT=587
 SMTP_DEFAULT_USER=hello@mail.rin.ci
 SMTP_DEFAULT_PASS=change-me

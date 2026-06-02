@@ -11,7 +11,7 @@ data:
   AUTH_SSO_NAME_HEADERS: "cf-access-authenticated-user-name,x-auth-user-name"
   AUTH_AUTO_PROVISION_SSO_USERS: "true"
   AUTH_SYSTEM_EMAIL: "service@rinci.local"
-  SMTP_HOST: "stalwart.mailing.svc.cluster.local"
+  SMTP_HOST: "stalwart.mail.svc.cluster.local"
   SMTP_PORT: "587"
   SMTP_DEFAULT_USER: "hello@mail.rin.ci"
   EMAIL_PROVIDER_ORDER: "smtp,resend"

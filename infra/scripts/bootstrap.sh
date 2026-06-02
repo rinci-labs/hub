@@ -19,7 +19,7 @@ echo "==> Creating api-secret in cluster..."
 read -rp "SERVICE_KEY (leave blank to generate): " SERVICE_KEY
 SERVICE_KEY=${SERVICE_KEY:-$(openssl rand -hex 32)}
 
-read -rp "DATABASE_URL (postgres://user:pass@host:5432/db): " DATABASE_URL
+read -rp "DATABASE_URL (postgres://rinci_hub:pass@postgres.mail.svc.cluster.local:5432/rinci_hub): " DATABASE_URL
 read -rsp "DRAGONFLY_PASSWORD: " DRAGONFLY_PASSWORD; echo
 read -rsp "SMTP_DEFAULT_PASS: " SMTP_DEFAULT_PASS; echo
 read -rp "SMTP_DEFAULT_FROM [hello@mail.rin.ci]: " SMTP_DEFAULT_FROM
