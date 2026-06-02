@@ -103,6 +103,22 @@ jobs:
             -f infra/kubernetes/hub/api-route.yaml \
             -f infra/kubernetes/hub/api-netpol.yaml
 
+      - name: Update GHCR pull secret
+        if: steps.kubeconfig.outputs.configured == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          if [ -z "$GHCR_TOKEN" ]; then
+            echo "GHCR_TOKEN secret is required to update ghcr-pull-secret."
+            exit 1
+          fi
+          kubectl create secret docker-registry ghcr-pull-secret \
+            --docker-server=ghcr.io \
+            --docker-username=${{ env.GHCR_USERNAME }} \
+            --docker-password="$GHCR_TOKEN" \
+            -n ${{ env.NAMESPACE }} \
+            --dry-run=client -o yaml | kubectl apply -f -
+
       - name: Update image tag
         if: steps.kubeconfig.outputs.configured == 'true'
         run: |
