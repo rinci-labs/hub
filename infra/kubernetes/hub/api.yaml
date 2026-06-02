@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: ghcr.io/rinci/hub-api:latest
+          image: ghcr.io/rinci-labs/hub-api:latest
           imagePullPolicy: Always
           ports:
             - name: http
@@ -110,7 +110,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: ghcr.io/rinci/hub-api:latest
+          image: ghcr.io/rinci-labs/hub-api:latest
           imagePullPolicy: Always
           command: ["bun", "run", "src/infra/worker.ts"]
           envFrom:
