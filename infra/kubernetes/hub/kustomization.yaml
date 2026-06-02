@@ -6,3 +6,4 @@ resources:
   - api.yaml
   - api-route.yaml
   - api-netpol.yaml
+  - ci-rbac.yaml
