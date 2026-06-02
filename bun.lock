@@ -66,6 +66,17 @@
         "wrangler": "^4.91.0",
       },
     },
+    "apps/redis-gateway": {
+      "name": "@rinci/redis-gateway",
+      "dependencies": {
+        "ioredis": "^5.10.1",
+        "zod": "^4.4.3",
+      },
+      "devDependencies": {
+        "@types/node": "^25.9.1",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/api-client": {
       "name": "@rinci/api-client",
       "dependencies": {
@@ -517,6 +528,8 @@
     "@rinci/hub-api": ["@rinci/hub-api@workspace:apps/api"],
 
     "@rinci/hub-dashboard": ["@rinci/hub-dashboard@workspace:apps/dashboard"],
+
+    "@rinci/redis-gateway": ["@rinci/redis-gateway@workspace:apps/redis-gateway"],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.0-rc.3", "", {}, "sha512-eybk3TjzzzV97Dlj5c+XrBFW57eTNhzod66y9HrBlzJ6NsCrWCp/2kaPS3K9wJmurBC0Tdw4yPjXKZqlznim3Q=="],
 
