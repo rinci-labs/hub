@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { AUTH_SCOPES } from "./types";
+
+const AuthScopeSchema = z.enum(AUTH_SCOPES);
+const AuthScopesSchema = z.array(AuthScopeSchema);
 
 const UserSchema = z.object({
   id: z.string(),
@@ -11,14 +15,24 @@ const AuthStateSchema = z.object({
   method: z.enum(["service_key", "api_key", "sso_header"]),
   provider: z.enum(["internal", "sso", "oauth"]),
   providerId: z.string().nullable().optional(),
-  scopes: z.array(z.string()),
+  scopes: AuthScopesSchema,
+});
+
+const ApiKeySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  keyPrefix: z.string(),
+  token: z.string(),
+  scopes: AuthScopesSchema,
+  expiresAt: z.string().datetime().nullable(),
+  createdAt: z.string().datetime(),
 });
 
 export const AuthModel = {
   registerBody: z.object({
     email: z.string().email(),
     name: z.string().min(1).max(120).optional(),
-    scopes: z.array(z.string()).optional(),
+    scopes: AuthScopesSchema.optional(),
   }),
   meResponse: z.object({
     user: UserSchema,
@@ -27,30 +41,14 @@ export const AuthModel = {
   registerResponse: z.object({
     user: UserSchema,
     auth: AuthStateSchema,
-    apiKey: z.object({
-      id: z.string(),
-      name: z.string(),
-      keyPrefix: z.string(),
-      token: z.string(),
-      scopes: z.array(z.string()),
-      expiresAt: z.string().datetime().nullable(),
-      createdAt: z.string().datetime(),
-    }),
+    apiKey: ApiKeySchema,
   }),
   createApiKeyBody: z.object({
     name: z.string().min(1).max(120),
-    scopes: z.array(z.string()).optional(),
+    scopes: AuthScopesSchema.optional(),
     expiresAt: z.string().datetime().nullable().optional(),
   }),
-  createApiKeyResponse: z.object({
-    id: z.string(),
-    name: z.string(),
-    keyPrefix: z.string(),
-    token: z.string(),
-    scopes: z.array(z.string()),
-    expiresAt: z.string().datetime().nullable(),
-    createdAt: z.string().datetime(),
-  }),
+  createApiKeyResponse: ApiKeySchema,
 };
 
 export type AuthModel = {

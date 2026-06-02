@@ -58,7 +58,7 @@ Hub uses internal Kubernetes DNS for service-to-service traffic:
 
 ```bash
 REDIS_URL=redis://:<password>@dragonfly.mail.svc.cluster.local:6379
-DATABASE_URL=postgres://rinci_hub:<password>@postgres.mail.svc.cluster.local:5432/rinci_hub
+DATABASE_URL=postgres://hub:<password>@postgres.mail.svc.cluster.local:5432/hub
 SMTP_HOST=stalwart.mail.svc.cluster.local
 SMTP_PORT=587
 ```

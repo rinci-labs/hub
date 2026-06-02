@@ -2,7 +2,7 @@ import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { getDatabase } from "../../db/client";
 import * as pgSchema from "../../db/schema";
 import { logger } from "../../libs/logger";
-import type { AuthContext, AuthMethod, UserRole } from "./types";
+import type { AuthContext, AuthMethod, AuthScope, UserRole } from "./types";
 
 function getTables(): typeof pgSchema {
   return pgSchema;
@@ -102,7 +102,7 @@ export class AuthRepository {
     name: string;
     keyHash: string;
     keyPrefix: string;
-    scopes: string[];
+    scopes: AuthScope[];
     expiresAt?: Date | null;
   }): Promise<DbApiKey | null> {
     const db = getDatabase();

@@ -36,14 +36,14 @@ Required app settings:
 PORT=3000
 SERVICE_KEY=change-this-to-a-long-random-secret
 REDIS_URL=redis://localhost:6379
-DATABASE_URL=postgres://rinci_hub:password@localhost:5432/rinci_hub
+DATABASE_URL=postgres://hub:password@localhost:5432/hub
 ```
 
 For the self-hosted cluster, use internal Kubernetes services:
 
 ```bash
 REDIS_URL=redis://:<password>@dragonfly.mail.svc.cluster.local:6379
-DATABASE_URL=postgres://rinci_hub:<password>@postgres.mail.svc.cluster.local:5432/rinci_hub
+DATABASE_URL=postgres://hub:<password>@postgres.mail.svc.cluster.local:5432/hub
 SMTP_HOST=stalwart.mail.svc.cluster.local
 SMTP_PORT=587
 ```

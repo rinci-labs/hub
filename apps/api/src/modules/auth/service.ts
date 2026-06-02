@@ -3,7 +3,7 @@ import { ErrorResponses } from "../../libs/errors";
 import { logger } from "../../libs/logger";
 import { AuthRepository } from "./repository";
 import type { AuthModel } from "./schema";
-import type { AuthContext, AuthUser } from "./types";
+import type { AuthContext, AuthScope, AuthUser } from "./types";
 
 const API_KEY_PREFIX = "hub";
 
@@ -141,7 +141,7 @@ export class AuthManager {
           method: "api_key",
           provider: "internal",
           apiKeyId: apiKey.id,
-          scopes: apiKey.scopes,
+          scopes: apiKey.scopes as AuthScope[],
         };
       }
     }
@@ -205,7 +205,7 @@ export class AuthManager {
       throw ErrorResponses.forbidden("Manager access required");
   }
 
-  static requireScope(auth: AuthContext, scope: string): void {
+  static requireScope(auth: AuthContext, scope: AuthScope): void {
     if (auth.scopes.includes("*") || auth.scopes.includes(scope)) return;
     throw ErrorResponses.forbidden(`Missing required scope: ${scope}`);
   }
@@ -275,7 +275,7 @@ export class AuthManager {
     auth: AuthContext,
     input: {
       name: string;
-      scopes?: string[];
+      scopes?: AuthScope[];
       expiresAt?: string | null;
     },
   ) {
@@ -316,7 +316,7 @@ export class AuthManager {
       name: apiKey.name,
       keyPrefix: apiKey.keyPrefix,
       token,
-      scopes: apiKey.scopes,
+      scopes: apiKey.scopes as AuthScope[],
       expiresAt: apiKey.expiresAt ? apiKey.expiresAt.toISOString() : null,
       createdAt: apiKey.createdAt.toISOString(),
     };
