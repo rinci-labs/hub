@@ -1,6 +1,7 @@
 import { Queue, QueueEvents } from "bullmq";
 import { logger } from "./logger";
 import { getBullMqConnectionOptions } from "./redis";
+import { EMAIL_QUEUE_NAME, TASK_QUEUE_NAME } from "./queue-names";
 import type { TaskQueueJob } from "../modules/tasks/schema";
 
 let _emailQueue: Queue | undefined;
@@ -33,7 +34,7 @@ function attachQueueEvents(queueName: string, queueEvents: QueueEvents) {
 
 export const getEmailQueue = () => {
   if (!_emailQueue) {
-    _emailQueue = new Queue("email", {
+    _emailQueue = new Queue(EMAIL_QUEUE_NAME, {
       connection,
       defaultJobOptions,
     });
@@ -43,7 +44,7 @@ export const getEmailQueue = () => {
 
 export const getEmailQueueEvents = () => {
   if (!_emailQueueEvents) {
-    _emailQueueEvents = new QueueEvents("email", { connection });
+    _emailQueueEvents = new QueueEvents(EMAIL_QUEUE_NAME, { connection });
     attachQueueEvents("email", _emailQueueEvents);
   }
   return _emailQueueEvents;
@@ -51,7 +52,7 @@ export const getEmailQueueEvents = () => {
 
 export const getTaskQueue = () => {
   if (!_taskQueue) {
-    _taskQueue = new Queue<TaskQueueJob>("task", {
+    _taskQueue = new Queue<TaskQueueJob>(TASK_QUEUE_NAME, {
       connection,
       defaultJobOptions,
     });
@@ -61,7 +62,7 @@ export const getTaskQueue = () => {
 
 export const getTaskQueueEvents = () => {
   if (!_taskQueueEvents) {
-    _taskQueueEvents = new QueueEvents("task", { connection });
+    _taskQueueEvents = new QueueEvents(TASK_QUEUE_NAME, { connection });
     attachQueueEvents("task", _taskQueueEvents);
   }
   return _taskQueueEvents;

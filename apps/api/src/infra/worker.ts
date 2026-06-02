@@ -4,7 +4,11 @@ import { processEmail } from "./processor";
 import { processTaskQueueJob } from "./task-processor";
 import type { EmailSendJob } from "../modules/email/schema";
 import type { TaskQueueJob } from "../modules/tasks/schema";
-import { getEmailQueueEvents, getTaskQueueEvents } from "../libs/queue";
+import { EMAIL_QUEUE_NAME, TASK_QUEUE_NAME } from "../libs/queue-names";
+import {
+  getEmailQueueEvents,
+  getTaskQueueEvents,
+} from "../libs/queue";
 import { getBullMqConnectionOptions } from "../libs/redis";
 import { AuthRepository } from "../modules/auth/repository";
 
@@ -13,7 +17,7 @@ getEmailQueueEvents();
 getTaskQueueEvents();
 
 const emailWorker = new Worker<EmailSendJob>(
-  "email",
+  EMAIL_QUEUE_NAME,
   (job) => processEmail(job.data, job.id),
   {
     connection: getBullMqConnectionOptions(),
@@ -22,7 +26,7 @@ const emailWorker = new Worker<EmailSendJob>(
 );
 
 const taskWorker = new Worker<TaskQueueJob>(
-  "task",
+  TASK_QUEUE_NAME,
   (job) => processTaskQueueJob(job.data, job.id),
   {
     connection: getBullMqConnectionOptions(),
