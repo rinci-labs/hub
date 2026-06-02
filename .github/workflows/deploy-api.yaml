@@ -14,7 +14,9 @@ on:
       - ".github/workflows/deploy-api.yaml"
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/hub-api
+  GHCR_OWNER: rinci
+  GHCR_USERNAME: rinci
+  IMAGE: ghcr.io/rinci/hub-api
   NAMESPACE: hub
   DEPLOYMENT_SERVER: api
   DEPLOYMENT_WORKER: api-worker
@@ -34,8 +36,8 @@ jobs:
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ env.GHCR_USERNAME }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
 
       - uses: docker/metadata-action@v5
         id: meta
@@ -65,16 +67,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check kubeconfig secret
+        id: kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
+        run: |
+          if [ -z "$KUBECONFIG_B64" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "KUBECONFIG secret is not configured; skipping cluster deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Write kubeconfig
+        if: steps.kubeconfig.outputs.configured == 'true'
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
         run: |
           mkdir -p ~/.kube
-          echo "${{ secrets.KUBECONFIG }}" | base64 -d > ~/.kube/config
+          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
 
       - name: Apply manifests
+        if: steps.kubeconfig.outputs.configured == 'true'
         run: kubectl apply -k infra/kubernetes/hub/
 
       - name: Update image tag
+        if: steps.kubeconfig.outputs.configured == 'true'
         run: |
           TAG=${{ needs.build.outputs.image_tag }}
           kubectl set image deployment/${{ env.DEPLOYMENT_SERVER }} \
@@ -82,9 +101,10 @@ jobs:
             -n ${{ env.NAMESPACE }}
           kubectl set image deployment/${{ env.DEPLOYMENT_WORKER }} \
             worker=${{ env.IMAGE }}:${TAG} \
-            -n ${{ env.NAMESPACE }}
+              -n ${{ env.NAMESPACE }}
 
       - name: Wait for rollout
+        if: steps.kubeconfig.outputs.configured == 'true'
         run: |
           kubectl rollout status deployment/${{ env.DEPLOYMENT_SERVER }} \
             -n ${{ env.NAMESPACE }} --timeout=120s
