@@ -29,9 +29,13 @@ jobs:
       contents: read
       packages: write
     outputs:
-      image_tag: ${{ steps.meta.outputs.version }}
+      image_tag: sha-${{ steps.vars.outputs.short_sha }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Derive image tag
+        id: vars
+        run: echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@v3
         with:
