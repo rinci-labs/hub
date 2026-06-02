@@ -14,9 +14,9 @@ on:
       - ".github/workflows/deploy-api.yaml"
 
 env:
-  GHCR_OWNER: rafaalrazzak
-  GHCR_USERNAME: rafaalrazzak
-  IMAGE: ghcr.io/rinci-labs/hub
+  GHCR_OWNER: rinci
+  GHCR_USERNAME: rinci
+  IMAGE: ghcr.io/rinci/hub-api
   NAMESPACE: hub
   DEPLOYMENT_SERVER: api
   DEPLOYMENT_WORKER: api-worker
@@ -88,9 +88,20 @@ jobs:
           echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
 
+      - name: Verify deploy access
+        if: steps.kubeconfig.outputs.configured == 'true'
+        run: |
+          kubectl auth can-i patch deployment/${{ env.DEPLOYMENT_SERVER }} -n ${{ env.NAMESPACE }}
+          kubectl auth can-i patch deployment/${{ env.DEPLOYMENT_WORKER }} -n ${{ env.NAMESPACE }}
+
       - name: Apply manifests
         if: steps.kubeconfig.outputs.configured == 'true'
-        run: kubectl apply -k infra/kubernetes/hub/
+        run: |
+          kubectl apply \
+            -f infra/kubernetes/hub/api-configmap.yaml \
+            -f infra/kubernetes/hub/api.yaml \
+            -f infra/kubernetes/hub/api-route.yaml \
+            -f infra/kubernetes/hub/api-netpol.yaml
 
       - name: Update image tag
         if: steps.kubeconfig.outputs.configured == 'true'
