@@ -10,6 +10,7 @@ import { edenTreaty } from "@elysia/eden";
 
 import { app, type App } from "../src/app";
 import { EmailProviderConfigStore } from "../src/config/email-providers";
+import { resetEnvForTests } from "../src/config/env";
 import { AuthRepository } from "../src/modules/auth/repository";
 import { EmailService } from "../src/modules/email/service";
 import { TaskService } from "../src/modules/tasks/service";
@@ -118,6 +119,7 @@ const redisStore = new Map<string, string>();
 
 const originalWarn = logger.warn.bind(logger);
 const originalError = logger.error.bind(logger);
+const originalDatabaseUrl = process.env.DATABASE_URL;
 const originalInfo = logger.info.bind(logger);
 const originalEmailSend = EmailService.send.bind(EmailService);
 const originalTaskEnqueue = TaskService.enqueueWebhookTask.bind(TaskService);
@@ -430,6 +432,8 @@ AuthRepository.getAnalytics = async (): Promise<DashboardAnalytics | null> => ({
 
 beforeAll(async () => {
   process.env.SERVICE_KEY = SERVICE_TOKEN;
+  delete process.env.DATABASE_URL;
+  resetEnvForTests();
   validApiKeyHash = await sha256(API_TOKEN);
   useRedisClientForTests(createRedisTestClient());
   EmailProviderConfigStore.useRedisClientForTests({
@@ -469,6 +473,9 @@ afterAll(() => {
   logger.info = originalInfo;
   logger.warn = originalWarn;
   logger.error = originalError;
+  if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = originalDatabaseUrl;
+  resetEnvForTests();
 });
 
 describe("health routes", () => {

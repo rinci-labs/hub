@@ -39,4 +39,8 @@ export const env: Env = new Proxy({} as Env, {
   },
 });
 
+export function resetEnvForTests(): void {
+  _env = undefined;
+}
+
 export type { SmtpCredentials };

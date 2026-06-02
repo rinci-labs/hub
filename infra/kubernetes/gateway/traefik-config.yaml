@@ -1,5 +1,5 @@
-# Adds a dragonfly TCP entrypoint (6379) to Traefik.
-# Apply before creating IngressRouteTCP for dragonfly.
+# Keeps Traefik internal; Cloudflare Tunnel is the public entrypoint.
+# Adds a dragonfly TCP entrypoint (6379) for cluster-local routing.
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
 metadata:
@@ -15,5 +15,4 @@ spec:
         exposedPort: 6379
         protocol: TCP
     service:
-      spec:
-        externalTrafficPolicy: Local
+      type: ClusterIP
