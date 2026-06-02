@@ -181,6 +181,14 @@ export function createServer(opts: ServerOptions = {}) {
       healthHandler,
       { detail: { summary: "Public health check" } },
     )
+    .get(
+      "/live",
+      () => ({
+        name: "@rinci/hub",
+        status: "healthy",
+      }),
+      { detail: { summary: "Kubernetes liveness check" } },
+    )
     .get("/favicon.ico", () => new Response(null, { status: 204 }), {
       detail: { hide: true },
     })
