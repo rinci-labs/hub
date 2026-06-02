@@ -12,7 +12,7 @@ import z from "zod";
 
 /**
  * Options for creating the server, allowing adapter injection
- * for environments like Cloudflare Workers.
+ * for mounted sub-apps and generated clients.
  */
 interface ServerOptions {
   adapter?: ElysiaAdapter;

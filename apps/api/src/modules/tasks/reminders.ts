@@ -1,7 +1,7 @@
 // seconds before event end: 12h, 6h, 3h, 1h, 30m, end
 export const DEFAULT_EVENT_REMINDER_OFFSETS = [43200, 21600, 10800, 3600, 1800, 0];
 export const DEFAULT_DAILY_INTERVAL_SECONDS = 86400; // daily phase
-export const MAX_DELAY_SECONDS = 43200; // Cloudflare / schema cap (12h)
+export const MAX_DELAY_SECONDS = 43200; // BullMQ delay planning cap (12h)
 
 export type ReminderLabel = "created" | "daily" | "offset";
 

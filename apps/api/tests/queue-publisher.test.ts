@@ -30,7 +30,6 @@ describe("QueuePublisher", () => {
       };
     }> = [];
     const publisher = new QueuePublisher<{ ok: true }>({
-      cloudflareBinding: "MISSING_TEST_QUEUE",
       bullQueueName: "task",
       getBullQueue: async () => ({
         add: async (name, data, opts) => {

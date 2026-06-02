@@ -1,4 +1,4 @@
-import { AppError, ErrorResponses } from "./errors";
+import { ErrorResponses } from "./errors";
 import { logger } from "./logger";
 import type { TaskSchedule } from "../modules/tasks/schema";
 
@@ -27,26 +27,12 @@ type BullRepeatOptions = {
 };
 
 type QueuePublisherOptions<T> = {
-  cloudflareBinding: string;
   bullQueueName: string;
   getBullQueue: () => Promise<BullQueueLike<T>>;
 };
 
 export class QueuePublisher<T> {
   constructor(private readonly options: QueuePublisherOptions<T>) {}
-
-  private async getCloudflareQueue(): Promise<Queue<T> | undefined> {
-    try {
-      const mod = (await import(
-        /* @vite-ignore */ "cloudflare:workers"
-      )) as unknown as {
-        env?: Record<string, Queue<T> | undefined>;
-      };
-      return mod.env?.[this.options.cloudflareBinding];
-    } catch {
-      return undefined;
-    }
-  }
 
   async enqueue(
     name: string,
@@ -58,29 +44,6 @@ export class QueuePublisher<T> {
     },
   ): Promise<void> {
     try {
-      const cfQueue = await this.getCloudflareQueue();
-      if (cfQueue) {
-        if (opts?.schedule?.cron) {
-          throw ErrorResponses.serviceUnavailable(
-            "Dynamic cron schedules require BullMQ",
-          );
-        }
-        await cfQueue.send(
-          payload,
-          opts?.schedule?.delaySeconds
-            ? { delaySeconds: opts.schedule.delaySeconds }
-            : undefined,
-        );
-        logger.info(
-          {
-            queue: this.options.cloudflareBinding,
-            ...opts?.logContext,
-          },
-          "Job queued to Cloudflare Queue",
-        );
-        return;
-      }
-
       const bullQueue = await this.options.getBullQueue();
       const jobOptions: BullJobOptions = {};
       if (opts?.jobId) jobOptions.jobId = opts.jobId;
@@ -125,7 +88,6 @@ export class QueuePublisher<T> {
         "Job queued to BullMQ",
       );
     } catch (error) {
-      if (error instanceof AppError) throw error;
       const errorMsg = error instanceof Error ? error.message : "Unknown error";
       logger.error(
         {

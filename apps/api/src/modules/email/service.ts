@@ -4,10 +4,6 @@ import { ErrorResponses } from "../../libs/errors";
 import { getEmailProviderConfig } from "../../config/email-providers";
 import type { AuthContext } from "../auth/types";
 
-interface CloudflareQueueEnv {
-  EMAIL_QUEUE?: Queue<EmailSendJob>;
-}
-
 function looksLikeHtml(value: string): boolean {
   return /<!doctype\s+html|<html[\s>]|<body[\s>]|<\/(?:table|div|p|h[1-6]|span)>/i.test(value);
 }
@@ -86,47 +82,23 @@ export abstract class EmailService {
       apiKeyId: opts?.auth?.apiKeyId,
       userName: opts?.auth?.user.name ?? null,
     };
-    let cfQueue: Queue<EmailSendJob> | undefined;
-
-    try {
-      const mod = (await import(
-        /* @vite-ignore */ "cloudflare:workers"
-      )) as unknown as {
-        env?: CloudflareQueueEnv;
-      };
-      cfQueue = mod.env?.EMAIL_QUEUE;
-    } catch {
-      logger.debug(
-        "Not in Cloudflare Workers environment, using BullMQ fallback",
-      );
-    }
-
     const dedupeInput = opts?.idempotencyKey?.trim()
       ? `${opts.idempotencyKey.trim()}::${payload.to}::${payload.subject}`
       : undefined;
     const jobId = dedupeInput ? await this.sha256(dedupeInput) : undefined;
 
     try {
-      if (cfQueue) {
-        await cfQueue.send(payload);
-        logger.info(
-          { to: payload.to, subject: payload.subject, requestId: opts?.requestId },
-          "Email queued to Cloudflare Queue",
-        );
-      } else {
-        // Dynamic import keeps bullmq/ioredis out of the CF Workers bundle
-        const { getEmailQueue } = await import("../../libs/queue");
-        await getEmailQueue().add("send", payload, jobId ? { jobId } : undefined);
-        logger.info(
-          {
-            to: payload.to,
-            subject: payload.subject,
-            requestId: opts?.requestId,
-            jobId,
-          },
-          "Email queued to BullMQ",
-        );
-      }
+      const { getEmailQueue } = await import("../../libs/queue");
+      await getEmailQueue().add("send", payload, jobId ? { jobId } : undefined);
+      logger.info(
+        {
+          to: payload.to,
+          subject: payload.subject,
+          requestId: opts?.requestId,
+          jobId,
+        },
+        "Email queued to BullMQ",
+      );
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : "Unknown error";
       logger.error(

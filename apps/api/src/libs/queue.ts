@@ -3,8 +3,6 @@ import { logger } from "./logger";
 import { getBullMqConnectionOptions } from "./redis";
 import type { TaskQueueJob } from "../modules/tasks/schema";
 
-// BullMQ is only supported in Bun/Node environments.
-// We lazily initialize these to avoid top-level issues in Cloudflare Workers.
 let _emailQueue: Queue | undefined;
 let _emailQueueEvents: QueueEvents | undefined;
 let _taskQueue: Queue<TaskQueueJob> | undefined;

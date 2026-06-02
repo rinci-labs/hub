@@ -1,14 +1,11 @@
 import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { getDatabase, getDatabaseDriver } from "../../db/client";
-import * as d1Schema from "../../db/schema.d1";
+import { getDatabase } from "../../db/client";
 import * as pgSchema from "../../db/schema";
 import { logger } from "../../libs/logger";
 import type { AuthContext, AuthMethod, UserRole } from "./types";
 
-const d1Tables = d1Schema as unknown as typeof pgSchema;
-
 function getTables(): typeof pgSchema {
-  return getDatabaseDriver() === "d1" ? d1Tables : pgSchema;
+  return pgSchema;
 }
 
 const { apiKeys, users } = pgSchema;

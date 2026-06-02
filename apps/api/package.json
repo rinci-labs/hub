@@ -11,11 +11,8 @@
   "scripts": {
     "dev": "bun run src/index.ts --watch",
     "dev:worker": "bun run src/infra/worker.ts --watch",
-    "dev:cf": "bun -e \"require('fs').copyFileSync('.env.local', '.dev.vars')\" && wrangler dev",
-    "build": "wrangler deploy --dry-run --outdir dist",
+    "build": "tsc --noEmit",
     "worker": "bun run src/infra/worker.ts",
-    "deploy": "wrangler deploy",
-    "deploy:preview": "wrangler versions upload",
     "lint": "oxlint src",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
@@ -39,14 +36,12 @@
     "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260515.1",
     "@elysia/eden": "^1.4.10",
     "@types/node": "^25.9.1",
     "@types/nodemailer": "^8.0.0",
     "drizzle-kit": "^0.31.10",
     "oxlint": "^1.64.0",
     "pino-pretty": "^13.0.0",
-    "typescript": "^6.0.3",
-    "wrangler": "^4.91.0"
+    "typescript": "^6.0.3"
   }
 }

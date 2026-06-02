@@ -25,7 +25,6 @@
         "zod-to-json-schema": "^3.25.2",
       },
       "devDependencies": {
-        "@cloudflare/workers-types": "^4.20260515.1",
         "@elysia/eden": "^1.4.10",
         "@types/node": "^25.9.1",
         "@types/nodemailer": "^8.0.0",
@@ -33,7 +32,6 @@
         "oxlint": "^1.64.0",
         "pino-pretty": "^13.0.0",
         "typescript": "^6.0.3",
-        "wrangler": "^4.91.0",
       },
     },
     "apps/dashboard": {

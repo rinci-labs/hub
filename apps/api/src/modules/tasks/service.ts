@@ -10,7 +10,6 @@ import {
 type TaskPublisher = Pick<QueuePublisher<TaskQueueJob>, "enqueue">;
 
 const taskPublisher = new QueuePublisher<TaskQueueJob>({
-  cloudflareBinding: "TASK_QUEUE",
   bullQueueName: "task",
   getBullQueue: async () => {
     const { getTaskQueue } = await import("../../libs/queue");
