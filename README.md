@@ -83,7 +83,11 @@ Production branch: main
 The Worker name in Cloudflare must match `name: "hub"` in
 `apps/api/wrangler.jsonc`. Production secrets should be configured in the
 Worker dashboard or with `wrangler secret put`; `.env.local` is only for local
-development. The KV, D1, and Queue bindings are defined in `wrangler.jsonc`.
+development. D1 and Queue bindings are defined in `wrangler.jsonc`. Redis state
+uses the `REDIS_URL` setting; the self-hosted cluster should source it from the
+`mail/dragonfly-secret` Kubernetes secret. If the API runs outside the cluster,
+set `REDIS_TUNNEL_HOSTNAME=dragonfly-mail.rin.ci` and point `REDIS_URL` at the
+local `cloudflared access tcp` listener.
 
 Deploy the dashboard to Cloudflare Pages:
 

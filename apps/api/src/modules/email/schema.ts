@@ -45,6 +45,7 @@ export const EmailModel = {
     subject: z.string(),
     body: z.string(),
     from: FromSchema,
+    by: FromSchema,
     account: z.string().optional(),
     smtp: SmtpCredentialSchema.describe(
       "Ad-hoc SMTP credentials (overrides pre-configured accounts)",
@@ -56,6 +57,7 @@ export const EmailModel = {
   resendSendBody: z
     .object({
       from: FromSchema,
+      by: FromSchema,
       to: ResendRecipientsSchema,
       subject: z.string().min(1).max(998),
       text: z.string().max(500_000).optional(),

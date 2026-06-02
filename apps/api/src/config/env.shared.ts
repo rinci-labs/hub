@@ -16,6 +16,9 @@ export const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   SERVICE_KEY: z.string().min(16, "SERVICE_KEY must be at least 16 characters"),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+  REDIS_TUNNEL_HOSTNAME: z.string().min(1).optional(),
+  REDIS_TUNNEL_LOCAL_HOST: z.string().min(1).default("127.0.0.1"),
+  REDIS_TUNNEL_LOCAL_PORT: z.coerce.number().int().min(1).max(65535).default(16379),
   DATABASE_URL: z.string().url().optional(),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(5),
   AUTH_SSO_EMAIL_HEADERS: z

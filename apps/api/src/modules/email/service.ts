@@ -30,7 +30,7 @@ function htmlToText(value: string): string {
 export function normalizeEmailPayload(
   data: EmailModel["sendBody"],
 ): EmailSendJob {
-  const from = data.from;
+  const from = data.from ?? data.by;
 
   if (!looksLikeHtml(data.body)) {
     return {
@@ -58,7 +58,7 @@ export function normalizeResendPayload(
     to: normalizeRecipient(data.to),
     subject: data.subject,
     body: data.html ?? data.text ?? "",
-    from: data.from,
+    from: data.from ?? data.by,
   };
 }
 

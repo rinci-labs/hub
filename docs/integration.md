@@ -38,6 +38,45 @@ SERVICE_KEY=change-this-to-a-long-random-secret
 REDIS_URL=redis://localhost:6379
 ```
 
+For the self-hosted cluster, use Dragonfly via Cloudflare Access TCP using
+the Kubernetes secret `mail/dragonfly-secret`: source `REDIS_URL`,
+`REDIS_TUNNEL_HOSTNAME`, `REDIS_TUNNEL_LOCAL_HOST`, and
+`REDIS_TUNNEL_LOCAL_PORT`. The same secret keeps `INTERNAL_REDIS_URL` only for
+manual break-glass checks inside the cluster.
+
+For access through Cloudflare Access TCP, run the API with `cloudflared`
+available and set:
+
+```bash
+REDIS_URL=redis://:<password>@127.0.0.1:16379
+REDIS_TUNNEL_HOSTNAME=dragonfly-mail.rin.ci
+REDIS_TUNNEL_LOCAL_HOST=127.0.0.1
+REDIS_TUNNEL_LOCAL_PORT=16379
+```
+
+The API starts the supported client-side tunnel command before creating the
+Redis client:
+
+```bash
+cloudflared access tcp --hostname dragonfly-mail.rin.ci --url 127.0.0.1:16379
+```
+
+Redis clients should not connect directly to `dragonfly-mail.rin.ci:6379`.
+Cloudflare Access TCP is not a raw Redis listener on port 6379; it is reached
+through the local `cloudflared access tcp` listener. For database tools such as
+Redis JDBC/DataGrip, keep SSL/TLS disabled and connect to:
+
+```txt
+Host: 127.0.0.1
+Port: 16379
+SSL: disabled
+Password: <mail/dragonfly-secret password>
+```
+
+To avoid running the command manually, run `cloudflared access tcp` as a user
+service on the machine that runs the Redis client, or use Cloudflare WARP
+private-network routing. Do not expose Redis through the server public IP.
+
 Database settings:
 
 ```bash

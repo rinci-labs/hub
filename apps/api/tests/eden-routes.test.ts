@@ -14,6 +14,7 @@ import { AuthRepository } from "../src/modules/auth/repository";
 import { EmailService } from "../src/modules/email/service";
 import { TaskService } from "../src/modules/tasks/service";
 import { logger } from "../src/libs/logger";
+import { useRedisClientForTests } from "../src/libs/redis";
 import type { AuthMethod } from "../src/modules/auth/types";
 import type { UserRole } from "../src/modules/auth/types";
 
@@ -123,6 +124,34 @@ const originalTaskEnqueue = TaskService.enqueueWebhookTask.bind(TaskService);
 const originalTelegramTaskEnqueue = TaskService.enqueueTelegramTask.bind(TaskService);
 const originalSendTaskEnqueue = TaskService.enqueueTask.bind(TaskService);
 let server: ReturnType<typeof app.listen>;
+
+function createRedisTestClient() {
+  const expiries = new Map<string, number>();
+
+  return {
+    ping: async () => "PONG",
+    get: async (key: string) => redisStore.get(key) ?? null,
+    incr: async (key: string) => {
+      const next = Number(redisStore.get(key) ?? "0") + 1;
+      redisStore.set(key, String(next));
+      return next;
+    },
+    pttl: async (key: string) => {
+      const expiresAt = expiries.get(key);
+      if (!expiresAt) return -1;
+      return Math.max(0, expiresAt - Date.now());
+    },
+    pexpire: async (key: string, ttl: number) => {
+      if (!redisStore.has(key)) return 0;
+      expiries.set(key, Date.now() + ttl);
+      return 1;
+    },
+    set: async (key: string, value: string) => {
+      redisStore.set(key, value);
+      return "OK";
+    },
+  };
+}
 
 AuthRepository.safe = async <T>(p: Promise<T>, fallback: T): Promise<T> => {
   try {
@@ -402,6 +431,7 @@ AuthRepository.getAnalytics = async (): Promise<DashboardAnalytics | null> => ({
 beforeAll(async () => {
   process.env.SERVICE_KEY = SERVICE_TOKEN;
   validApiKeyHash = await sha256(API_TOKEN);
+  useRedisClientForTests(createRedisTestClient());
   EmailProviderConfigStore.useRedisClientForTests({
     get: async (key: string) => redisStore.get(key) ?? null,
     set: async (key: string, value: string) => {
@@ -431,6 +461,7 @@ beforeEach(() => {
 afterAll(() => {
   server?.stop(true);
   EmailProviderConfigStore.useRedisClientForTests(null);
+  useRedisClientForTests(undefined);
   EmailService.send = originalEmailSend;
   TaskService.enqueueWebhookTask = originalTaskEnqueue;
   TaskService.enqueueTelegramTask = originalTelegramTaskEnqueue;
@@ -438,6 +469,22 @@ afterAll(() => {
   logger.info = originalInfo;
   logger.warn = originalWarn;
   logger.error = originalError;
+});
+
+describe("health routes", () => {
+  it("serves Kubernetes health probe path", async () => {
+    const res = await fetch(`${BASE_URL}/health`);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      name: "@rinci/hub",
+      status: "unhealthy",
+      checks: {
+        database: { status: "unhealthy" },
+        redis: { status: "healthy" },
+      },
+    });
+  });
 });
 
 describe("auth routes", () => {

@@ -90,4 +90,16 @@ describe("env provider order", () => {
     expect(parseEnv(baseEnv).RESEND_DEFAULT_FROM).toBe("noreply@send.rin.ci");
   });
 
+  it("adds optional Redis Cloudflare Access tunnel settings", () => {
+    const env = parseEnv({
+      ...baseEnv,
+      REDIS_TUNNEL_HOSTNAME: "dragonfly-mail.rin.ci",
+      REDIS_TUNNEL_LOCAL_PORT: "16379",
+    });
+
+    expect(env.REDIS_TUNNEL_HOSTNAME).toBe("dragonfly-mail.rin.ci");
+    expect(env.REDIS_TUNNEL_LOCAL_HOST).toBe("127.0.0.1");
+    expect(env.REDIS_TUNNEL_LOCAL_PORT).toBe(16379);
+  });
+
 });

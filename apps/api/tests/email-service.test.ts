@@ -63,4 +63,29 @@ describe("normalizeEmailPayload", () => {
       body: "<strong>Ready</strong>",
     });
   });
+
+  it("uses by as a display name alias when from is absent", () => {
+    const parsed = EmailModel.resendSendBody.parse({
+      by: "Forum GenRe Kabupaten Bogor",
+      to: "team@example.com",
+      subject: "Verify account",
+      html: "<strong>Ready</strong>",
+    });
+
+    expect(normalizeResendPayload(parsed).from).toBe(
+      "Forum GenRe Kabupaten Bogor",
+    );
+  });
+
+  it("keeps an explicit from value ahead of by", () => {
+    const parsed = EmailModel.resendSendBody.parse({
+      from: "Rinci <hello@mail.rin.ci>",
+      by: "Forum GenRe Kabupaten Bogor",
+      to: "team@example.com",
+      subject: "Verify account",
+      html: "<strong>Ready</strong>",
+    });
+
+    expect(normalizeResendPayload(parsed).from).toBe("Rinci <hello@mail.rin.ci>");
+  });
 });

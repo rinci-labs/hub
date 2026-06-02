@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths:
       - "apps/api/**"
+      - "packages/api-client/**"
+      - "bun.lock"
       - "infra/kubernetes/hub/**"
+      - "infra/kubernetes/mail/**"
+      - "infra/kubernetes/cloudflare/**"
+      - "infra/flux/**"
       - ".github/workflows/deploy-api.yaml"
 
 env:
@@ -44,7 +49,8 @@ jobs:
 
       - uses: docker/build-push-action@v6
         with:
-          context: apps/api
+          context: .
+          file: apps/api/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

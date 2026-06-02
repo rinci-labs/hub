@@ -1,6 +1,8 @@
 import { env } from "../config/env";
 import { logger } from "./logger";
 import { URL } from "node:url";
+import type { ChildProcessByStdio } from "node:child_process";
+import type { Readable } from "node:stream";
 
 export interface RedisLike {
   ping(): Promise<string>;
@@ -12,6 +14,14 @@ export interface RedisLike {
 }
 
 let redisClientPromise: Promise<RedisLike | null> | null = null;
+let redisClientOverride: RedisLike | null | undefined;
+let redisTunnelPromise: Promise<void> | null = null;
+let redisTunnelProcess: ChildProcessByStdio<null, null, Readable> | null = null;
+
+export function useRedisClientForTests(client: RedisLike | null | undefined): void {
+  redisClientOverride = client;
+  redisClientPromise = null;
+}
 
 export function getRedisConnectionOptions(options?: {
   commandTimeout?: number;
@@ -50,101 +60,118 @@ export function getBullMqConnectionOptions() {
   };
 }
 
-interface KVMetadata {
-  expiresAt?: number;
+export function buildCloudflaredAccessTcpArgs(input: {
+  hostname: string;
+  localHost: string;
+  localPort: number;
+}): string[] {
+  return [
+    "access",
+    "tcp",
+    "--hostname",
+    input.hostname,
+    "--url",
+    `${input.localHost}:${input.localPort}`,
+  ];
 }
 
-/**
- * Cloudflare KV-backed Redis-like client.
- *
- * TTL is tracked via KV metadata (`expiresAt` epoch ms) alongside
- * KV's native `expirationTtl` (seconds). This lets `pttl` return
- * millisecond precision without a round-trip to a separate store.
- *
- * Note: `incr` is NOT atomic — KV has no atomic increment. For rate
- * limiting under high concurrency at a single edge node this is an
- * acceptable trade-off; the memory fallback in `rate-limit.ts` covers
- * the single-instance case.
- */
-class KVRedisClient implements RedisLike {
-  constructor(private readonly kv: KVNamespace) {}
+async function waitForTcpPort(
+  host: string,
+  port: number,
+  timeoutMs: number,
+): Promise<void> {
+  const { default: net } = await import("node:net");
+  const startedAt = Date.now();
 
-  async ping(): Promise<string> {
-    return "PONG";
-  }
-
-  async get(key: string): Promise<string | null> {
-    return this.kv.get(key);
-  }
-
-  async incr(key: string): Promise<number> {
-    const { value, metadata } = await this.kv.getWithMetadata<KVMetadata>(key);
-    const count = value !== null ? parseInt(value, 10) + 1 : 1;
-
-    const putOptions: KVNamespacePutOptions = {};
-    if (metadata?.expiresAt) {
-      const remainingMs = metadata.expiresAt - Date.now();
-      if (remainingMs > 0) {
-        putOptions.expirationTtl = Math.max(1, Math.ceil(remainingMs / 1000));
-        putOptions.metadata = { expiresAt: metadata.expiresAt } satisfies KVMetadata;
-      }
-    }
-
-    await this.kv.put(key, String(count), putOptions);
-    return count;
-  }
-
-  async pttl(key: string): Promise<number> {
-    const { metadata } = await this.kv.getWithMetadata<KVMetadata>(key);
-    if (!metadata?.expiresAt) return -1;
-    return Math.max(0, metadata.expiresAt - Date.now());
-  }
-
-  async pexpire(key: string, ttl: number): Promise<number> {
-    const { value } = await this.kv.getWithMetadata<KVMetadata>(key);
-    if (value === null) return 0;
-
-    const expiresAt = Date.now() + ttl;
-    await this.kv.put(key, value, {
-      expirationTtl: Math.max(1, Math.ceil(ttl / 1000)),
-      metadata: { expiresAt } satisfies KVMetadata,
+  while (Date.now() - startedAt < timeoutMs) {
+    const connected = await new Promise<boolean>((resolve) => {
+      const socket = net.createConnection({ host, port });
+      socket.setTimeout(500);
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once("timeout", () => {
+        socket.destroy();
+        resolve(false);
+      });
+      socket.once("error", () => resolve(false));
     });
-    return 1;
+
+    if (connected) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
 
-  async set(key: string, value: string): Promise<unknown> {
-    await this.kv.put(key, value);
-    return "OK";
-  }
+  throw new Error(
+    `Timed out waiting for Redis Cloudflare Access tunnel on ${host}:${port}`,
+  );
 }
 
-async function createKVRedisClient(): Promise<RedisLike | null> {
-  try {
-    const { env: cfEnv } = await import(/* @vite-ignore */ "cloudflare:workers");
-    const kv = (cfEnv as Record<string, unknown>).KV as KVNamespace | undefined;
+async function ensureRedisAccessTunnel(): Promise<void> {
+  if (!env.REDIS_TUNNEL_HOSTNAME) return;
+  if (redisTunnelPromise) return redisTunnelPromise;
 
-    if (!kv) {
-      logger.warn("KV binding 'KV' not found in CF Worker env. Add it to wrangler config.");
-      return null;
-    }
+  redisTunnelPromise = (async () => {
+    const { spawn } = await import("node:child_process");
+    const args = buildCloudflaredAccessTcpArgs({
+      hostname: env.REDIS_TUNNEL_HOSTNAME!,
+      localHost: env.REDIS_TUNNEL_LOCAL_HOST,
+      localPort: env.REDIS_TUNNEL_LOCAL_PORT,
+    });
 
-    return new KVRedisClient(kv);
-  } catch (error) {
-    logger.warn({ error }, "Failed to load cloudflare:workers KV binding");
-    return null;
-  }
+    const tunnelProcess = spawn("cloudflared", args, {
+      env: process.env,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    redisTunnelProcess = tunnelProcess;
+
+    tunnelProcess.once("exit", (code, signal) => {
+      logger.warn({ code, signal }, "Redis Cloudflare Access tunnel exited");
+      redisTunnelProcess = null;
+      redisTunnelPromise = null;
+      redisClientPromise = null;
+    });
+    tunnelProcess.once("error", (error) => {
+      logger.warn({ error }, "Redis Cloudflare Access tunnel failed");
+    });
+    tunnelProcess.stderr.on("data", (chunk: Buffer) => {
+      const message = chunk.toString().trim();
+      if (message) {
+        logger.debug({ message }, "Redis Cloudflare Access tunnel stderr");
+      }
+    });
+
+    logger.info(
+      {
+        hostname: env.REDIS_TUNNEL_HOSTNAME,
+        localHost: env.REDIS_TUNNEL_LOCAL_HOST,
+        localPort: env.REDIS_TUNNEL_LOCAL_PORT,
+      },
+      "Starting Redis Cloudflare Access tunnel",
+    );
+
+    await waitForTcpPort(
+      env.REDIS_TUNNEL_LOCAL_HOST,
+      env.REDIS_TUNNEL_LOCAL_PORT,
+      10_000,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  })();
+
+  return redisTunnelPromise;
 }
 
 async function createIoRedisClient(): Promise<RedisLike | null> {
   try {
+    await ensureRedisAccessTunnel();
     const { default: Redis } = await import("ioredis");
-    return new Redis(
-      getRedisConnectionOptions().url,
-      getRedisConnectionOptions({
-        commandTimeout: 2_000,
-        connectTimeout: 2_000,
-      }),
-    ) as RedisLike;
+    const timeoutMs = env.REDIS_TUNNEL_HOSTNAME ? 10_000 : 2_000;
+    const connectionOptions = getRedisConnectionOptions({
+      commandTimeout: timeoutMs,
+      connectTimeout: timeoutMs,
+    });
+
+    return new Redis(connectionOptions.url, connectionOptions) as RedisLike;
   } catch (error) {
     logger.warn({ error }, "ioredis init failed");
     return null;
@@ -152,17 +179,9 @@ async function createIoRedisClient(): Promise<RedisLike | null> {
 }
 
 export async function getRedisClient(): Promise<RedisLike | null> {
+  if (redisClientOverride !== undefined) return redisClientOverride;
   if (redisClientPromise) return redisClientPromise;
 
-  const isBun = "Bun" in globalThis;
-
-  if (isBun) {
-    // Local dev — TCP Redis via ioredis
-    redisClientPromise = createIoRedisClient();
-  } else {
-    // Cloudflare Workers — KV binding
-    redisClientPromise = createKVRedisClient();
-  }
-
+  redisClientPromise = createIoRedisClient();
   return redisClientPromise;
 }

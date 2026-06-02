@@ -74,7 +74,7 @@ async function checkRedis(): Promise<HealthCheck> {
 
   try {
     const redis = await getRedisClient();
-    if (!redis) return { status: "skipped", latencyMs: 0 };
+    if (!redis) throw new Error("No Redis client configured");
 
     await withTimeout(redis.ping(), 2_000);
     return { status: "healthy", latencyMs: Date.now() - startedAt };
@@ -88,6 +88,28 @@ async function checkRedis(): Promise<HealthCheck> {
 }
 
 export function createServer(opts: ServerOptions = {}) {
+  const healthHandler = async ({ set }: { set: Record<string, unknown> }) => {
+    const [database, redis] = await Promise.all([
+      checkDatabase(),
+      checkRedis(),
+    ]);
+    const status =
+      database.status === "healthy" && redis.status !== "unhealthy"
+        ? "healthy"
+        : "unhealthy";
+
+    if (status === "unhealthy") set.status = 503;
+
+    return {
+      name: "@rinci/hub",
+      status,
+      checks: {
+        database,
+        redis,
+      },
+    };
+  };
+
   const app = new Elysia({ adapter: opts.adapter })
     .use(
       openapi({
@@ -151,27 +173,12 @@ export function createServer(opts: ServerOptions = {}) {
     })
     .get(
       "/",
-      async ({ set }) => {
-        const [database, redis] = await Promise.all([
-          checkDatabase(),
-          checkRedis(),
-        ]);
-        const status =
-          database.status === "healthy" && redis.status !== "unhealthy"
-            ? "healthy"
-            : "unhealthy";
-
-        if (status === "unhealthy") set.status = 503;
-
-        return {
-          name: "@rinci/hub",
-          status,
-          checks: {
-            database,
-            redis,
-          },
-        };
-      },
+      healthHandler,
+      { detail: { summary: "Public health check" } },
+    )
+    .get(
+      "/health",
+      healthHandler,
       { detail: { summary: "Public health check" } },
     )
     .get("/favicon.ico", () => new Response(null, { status: 204 }), {

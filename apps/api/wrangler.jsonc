@@ -8,17 +8,6 @@
     "enabled": true
   },
 
-  "kv_namespaces": [
-    {
-      // Binding name referenced in code as: env.KV
-      "binding": "KV",
-      "id": "1d4e792c298844eeb4452d2d2bc93a90"
-
-      // Optional: preview namespace for `wrangler dev`
-      // "preview_id": "<ID_OF_PREVIEW_KV_NAMESPACE>"
-    }
-  ],
-
   "d1_databases": [
     {
       // Binding name referenced in code as: env.DB  (see src/db/client.ts)
