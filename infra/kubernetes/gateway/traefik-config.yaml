@@ -1,0 +1,19 @@
+# Adds a dragonfly TCP entrypoint (6379) to Traefik.
+# Apply before creating IngressRouteTCP for dragonfly.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      dragonfly:
+        port: 6379
+        expose:
+          default: true
+        exposedPort: 6379
+        protocol: TCP
+    service:
+      spec:
+        externalTrafficPolicy: Local

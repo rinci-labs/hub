@@ -1,0 +1,86 @@
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "infra/kubernetes/hub/**"
+      - ".github/workflows/deploy-api.yaml"
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/hub-api
+  NAMESPACE: hub
+  DEPLOYMENT_SERVER: api
+  DEPLOYMENT_WORKER: api-worker
+
+jobs:
+  build:
+    name: Build & Push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: apps/api
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to Cluster
+    runs-on: ubuntu-latest
+    needs: build
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write kubeconfig
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Apply manifests
+        run: kubectl apply -k infra/kubernetes/hub/
+
+      - name: Update image tag
+        run: |
+          TAG=${{ needs.build.outputs.image_tag }}
+          kubectl set image deployment/${{ env.DEPLOYMENT_SERVER }} \
+            api=${{ env.IMAGE }}:${TAG} \
+            -n ${{ env.NAMESPACE }}
+          kubectl set image deployment/${{ env.DEPLOYMENT_WORKER }} \
+            worker=${{ env.IMAGE }}:${TAG} \
+            -n ${{ env.NAMESPACE }}
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/${{ env.DEPLOYMENT_SERVER }} \
+            -n ${{ env.NAMESPACE }} --timeout=120s
+          kubectl rollout status deployment/${{ env.DEPLOYMENT_WORKER }} \
+            -n ${{ env.NAMESPACE }} --timeout=120s

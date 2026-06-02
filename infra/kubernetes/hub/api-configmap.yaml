@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: hub
+data:
+  PORT: "3000"
+  REDIS_URL: "redis://dragonfly.mail.svc.cluster.local:6379"
+  DATABASE_POOL_SIZE: "5"
+  AUTH_SSO_EMAIL_HEADERS: "cf-access-authenticated-user-email,x-auth-user-email,x-forwarded-user"
+  AUTH_SSO_NAME_HEADERS: "cf-access-authenticated-user-name,x-auth-user-name"
+  AUTH_AUTO_PROVISION_SSO_USERS: "true"
+  AUTH_SYSTEM_EMAIL: "service@rinci.local"
+  SMTP_HOST: "stalwart.mailing.svc.cluster.local"
+  SMTP_PORT: "587"
+  SMTP_DEFAULT_USER: "hello@mail.rin.ci"
+  EMAIL_PROVIDER_ORDER: "smtp,resend"
+  RESEND_DEFAULT_FROM: "noreply@send.rin.ci"
+  RESEND_ENDPOINT: "https://api.resend.com/emails"

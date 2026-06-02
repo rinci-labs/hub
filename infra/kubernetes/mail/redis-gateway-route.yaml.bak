@@ -1,0 +1,65 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: redis-gateway-http
+  namespace: mail
+  labels:
+    app: redis-gateway
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: Host(`redis-api.rin.ci`)
+      middlewares:
+        - name: redis-gateway-redirect-https
+          namespace: mail
+      services:
+        - name: redis-gateway
+          port: 3000
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: redis-gateway-https
+  namespace: mail
+  labels:
+    app: redis-gateway
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`redis-api.rin.ci`)
+      services:
+        - name: redis-gateway
+          port: 3000
+  tls: {}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redis-gateway-redirect-https
+  namespace: mail
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+# TCP passthrough for Dragonfly (Redis protocol on port 6379).
+# Requires the dragonfly entrypoint in traefik-config.yaml applied first.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata:
+  name: dragonfly-tcp
+  namespace: mail
+  labels:
+    app: dragonfly
+spec:
+  entryPoints:
+    - dragonfly
+  routes:
+    - match: HostSNI(`*`)
+      services:
+        - name: dragonfly
+          port: 6379
