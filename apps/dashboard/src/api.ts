@@ -1,9 +1,8 @@
 import ky, { HTTPError, type KyInstance } from "ky";
 
 const defaultApiBase =
-  process.env.NODE_ENV === "production"
-    ? "https://hub.rin.ci"
-    : process.env.API_BASE_URL || "http://localhost:8080";
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? "https://hub.rin.ci" : "http://localhost:8080");
 
 export type UserRole = "admin" | "manager" | "user" | "service";
 export type AuthMethod = "service_key" | "api_key" | "sso_header";

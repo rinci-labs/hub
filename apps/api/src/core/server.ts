@@ -26,6 +26,8 @@ type HealthCheck = {
 
 const dashboardOrigins = [
   /^http:\/\/(127\.0\.0\.1|localhost):517[3-9]$/,
+  "https://in.rin.ci",
+  "https://hub.rin.ci",
   /^https:\/\/([a-z0-9-]+\.)?rinci-hub\.pages\.dev$/,
 ];
 

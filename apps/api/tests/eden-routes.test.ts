@@ -512,6 +512,27 @@ describe("health routes", () => {
   });
 });
 
+describe("cors", () => {
+  it("allows dashboard requests from the custom domain", async () => {
+    const res = await fetch(`${BASE_URL}/api/auth/me`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://in.rin.ci",
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "authorization",
+      },
+    });
+
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBe(
+      "https://in.rin.ci",
+    );
+    expect(res.headers.get("access-control-allow-headers")).toContain(
+      "authorization",
+    );
+  });
+});
+
 describe("auth routes", () => {
   it("logs in with a real matching API key hash", async () => {
     const res = await client.api.auth.login.post(undefined, {
