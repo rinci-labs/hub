@@ -97,6 +97,21 @@ export class AuthRepository {
     return { ...row.apiKey, user: row.user };
   }
 
+  static async findApiKeyById(id: string): Promise<(DbApiKey & { user: DbUser }) | null> {
+    const db = getDatabase();
+    if (!db) return null;
+    const { apiKeys, users } = getTables();
+
+    const [row] = await db
+      .select({ apiKey: apiKeys, user: users })
+      .from(apiKeys)
+      .innerJoin(users, eq(apiKeys.userId, users.id))
+      .where(eq(apiKeys.id, id))
+      .limit(1);
+
+    return row ? { ...row.apiKey, user: row.user } : null;
+  }
+
   static async createApiKey(input: {
     userId: string;
     name: string;
@@ -119,6 +134,20 @@ export class AuthRepository {
         scopes: input.scopes,
         expiresAt: input.expiresAt,
       })
+      .returning();
+
+    return apiKey ?? null;
+  }
+
+  static async revokeApiKey(id: string): Promise<DbApiKey | null> {
+    const db = getDatabase();
+    if (!db) return null;
+    const { apiKeys } = getTables();
+
+    const [apiKey] = await db
+      .update(apiKeys)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
       .returning();
 
     return apiKey ?? null;

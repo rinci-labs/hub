@@ -62,6 +62,10 @@ function isElevated(role: AuthUser["role"]): boolean {
   return role === "admin" || role === "manager" || role === "service";
 }
 
+function canManageApiKey(auth: AuthContext, userId: string): boolean {
+  return auth.user.id === userId || isElevated(auth.user.role);
+}
+
 export class AuthManager {
   static toMeResponse(auth: AuthContext): AuthModel["meResponse"] {
     return {
@@ -319,6 +323,91 @@ export class AuthManager {
       scopes: apiKey.scopes as AuthScope[],
       expiresAt: apiKey.expiresAt ? apiKey.expiresAt.toISOString() : null,
       createdAt: apiKey.createdAt.toISOString(),
+    };
+  }
+
+  static async revokeApiKey(
+    auth: AuthContext,
+    id: string,
+  ): Promise<AuthModel["revokeApiKeyResponse"]> {
+    const existing = await AuthRepository.safe(
+      AuthRepository.findApiKeyById(id),
+      null,
+    );
+
+    if (!existing || !canManageApiKey(auth, existing.userId)) {
+      throw ErrorResponses.notFound("API key");
+    }
+
+    if (existing.revokedAt) {
+      throw ErrorResponses.validationError("API key is already revoked");
+    }
+
+    const revoked = await AuthRepository.safe(
+      AuthRepository.revokeApiKey(id),
+      null,
+    );
+
+    if (!revoked) throw ErrorResponses.serviceUnavailable("Database");
+
+    await AuthRepository.safe(
+      AuthRepository.recordAuthEvent({
+        userId: existing.userId,
+        type: "api_key_revoked",
+        method: auth.method,
+        metadata: { apiKeyId: id },
+      }),
+      undefined,
+    );
+
+    return {
+      id: revoked.id,
+      name: revoked.name,
+      keyPrefix: revoked.keyPrefix,
+      scopes: revoked.scopes as AuthScope[],
+      expiresAt: revoked.expiresAt ? revoked.expiresAt.toISOString() : null,
+      createdAt: revoked.createdAt.toISOString(),
+      revokedAt: (revoked.revokedAt ?? new Date()).toISOString(),
+    };
+  }
+
+  static async renewApiKey(
+    auth: AuthContext,
+    id: string,
+  ): Promise<AuthModel["renewApiKeyResponse"]> {
+    const existing = await AuthRepository.safe(
+      AuthRepository.findApiKeyById(id),
+      null,
+    );
+
+    if (!existing || !canManageApiKey(auth, existing.userId)) {
+      throw ErrorResponses.notFound("API key");
+    }
+
+    if (existing.revokedAt) {
+      throw ErrorResponses.validationError("API key is already revoked");
+    }
+
+    await this.revokeApiKey(auth, id);
+
+    const replacementAuth: AuthContext = {
+      ...auth,
+      user: {
+        id: existing.user.id,
+        email: existing.user.email,
+        name: existing.user.name,
+        role: existing.user.role,
+      },
+    };
+    const replacement = await this.createApiKey(replacementAuth, {
+      name: existing.name,
+      scopes: existing.scopes as AuthScope[],
+      expiresAt: existing.expiresAt ? existing.expiresAt.toISOString() : null,
+    });
+
+    return {
+      ...replacement,
+      revokedKeyId: id,
     };
   }
 }

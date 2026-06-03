@@ -49,6 +49,7 @@ import {
   type EmailEvent,
   type ProvidersConfigInput,
   type ProviderStatus,
+  type RenewApiKeyResponse,
   type UsageEvent,
 } from "./api";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -730,7 +731,11 @@ function RegisterUserPanel({
   disabled: boolean;
   onRegistered: () => Promise<void>;
 }) {
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    email: string;
+    token: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const form = useForm({
     defaultValues: {
       email: "",
@@ -740,6 +745,7 @@ function RegisterUserPanel({
     },
     onSubmit: async ({ value, formApi }) => {
       setResult(null);
+      setError(null);
       const scopes = ["user"];
       if (value.sendScope) scopes.push("emails:send");
       if (value.taskScope) scopes.push("tasks:enqueue");
@@ -748,9 +754,10 @@ function RegisterUserPanel({
         name: value.name.trim() || undefined,
         scopes,
       });
-      setResult(
-        `Created ${response.user.email}. API key: ${response.apiKey.token}`,
-      );
+      setResult({
+        email: response.user.email,
+        token: response.apiKey.token.trim(),
+      });
       formApi.reset();
       await onRegistered();
     },
@@ -770,7 +777,8 @@ function RegisterUserPanel({
             event.preventDefault();
             event.stopPropagation();
             void form.handleSubmit().catch((err) => {
-              setResult(
+              setResult(null);
+              setError(
                 err instanceof Error ? err.message : "Registration failed",
               );
             });
@@ -894,9 +902,28 @@ function RegisterUserPanel({
             </form.Subscribe>
             {result ? (
               <Alert>
-                <AlertDescription className="break-all">
-                  {result}
+                <AlertDescription className="grid gap-2">
+                  <span>Created {result.email}.</span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
+                      {result.token}
+                    </code>
+                    <CopyButton
+                      value={result.token}
+                      label="Copy API key"
+                      size="sm"
+                      variant="outline"
+                    >
+                      <CopyIcon data-icon="inline-start" />
+                      Copy API key
+                    </CopyButton>
+                  </div>
                 </AlertDescription>
+              </Alert>
+            ) : null}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
           </FieldGroup>
@@ -1225,7 +1252,19 @@ function CopyButton({
   );
 }
 
-function ApiKeysTable({ apiKeys }: { apiKeys: DashboardApiKey[] }) {
+function ApiKeysTable({
+  apiKeys,
+  renewedKey,
+  pendingKeyActionId,
+  onRevoke,
+  onRenew,
+}: {
+  apiKeys: DashboardApiKey[];
+  renewedKey: RenewApiKeyResponse | null;
+  pendingKeyActionId?: string;
+  onRevoke: (apiKey: DashboardApiKey) => void;
+  onRenew: (apiKey: DashboardApiKey) => void;
+}) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "revoked" | "expired">(
     "all",
@@ -1326,6 +1365,27 @@ function ApiKeysTable({ apiKeys }: { apiKeys: DashboardApiKey[] }) {
             <ToggleGroupItem value="expired">Expired</ToggleGroupItem>
           </ToggleGroup>
         </div>
+        {renewedKey ? (
+          <Alert>
+            <AlertDescription className="grid gap-2">
+              <span>Renewed {renewedKey.name}. Copy the new API key now.</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
+                  {renewedKey.token}
+                </code>
+                <CopyButton
+                  value={renewedKey.token.trim()}
+                  label="Copy renewed API key"
+                  size="sm"
+                  variant="outline"
+                >
+                  <CopyIcon data-icon="inline-start" />
+                  Copy API key
+                </CopyButton>
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : null}
       </CardHeader>
       <CardContent className="grid gap-3">
         <TableFrame className="hidden md:block">
@@ -1337,7 +1397,7 @@ function ApiKeysTable({ apiKeys }: { apiKeys: DashboardApiKey[] }) {
                 <TableHead className="w-[12%]">Status</TableHead>
                 <TableHead className="hidden w-[20%] lg:table-cell">Scopes</TableHead>
                 <TableHead className="hidden w-[10%] md:table-cell">Last used</TableHead>
-                <TableHead className="w-[8%] text-right">Actions</TableHead>
+                <TableHead className="w-[12%] text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1386,8 +1446,30 @@ function ApiKeysTable({ apiKeys }: { apiKeys: DashboardApiKey[] }) {
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
                       <CopyButton value={exportLine(apiKey)} label="Copy safe key line" />
-                      <CopyButton value={apiKey.keyPrefix} label="Copy key prefix" />
-                      <CopyButton value={apiKey.id} label="Copy key ID" />
+                      <Button
+                        aria-label="Renew API key"
+                        disabled={
+                          Boolean(apiKey.revokedAt) ||
+                          pendingKeyActionId === apiKey.id
+                        }
+                        onClick={() => onRenew(apiKey)}
+                        size="icon-sm"
+                        variant="ghost"
+                      >
+                        <RefreshCwIcon />
+                      </Button>
+                      <Button
+                        aria-label="Revoke API key"
+                        disabled={
+                          Boolean(apiKey.revokedAt) ||
+                          pendingKeyActionId === apiKey.id
+                        }
+                        onClick={() => onRevoke(apiKey)}
+                        size="icon-sm"
+                        variant="ghost"
+                      >
+                        <PowerIcon />
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -1438,8 +1520,30 @@ function ApiKeysTable({ apiKeys }: { apiKeys: DashboardApiKey[] }) {
                     {visible[apiKey.id] ? <EyeOffIcon /> : <EyeIcon />}
                   </Button>
                   <CopyButton value={exportLine(apiKey)} label="Copy safe key line" />
-                  <CopyButton value={apiKey.keyPrefix} label="Copy key prefix" />
-                  <CopyButton value={apiKey.id} label="Copy key ID" />
+                  <Button
+                    aria-label="Renew API key"
+                    disabled={
+                      Boolean(apiKey.revokedAt) ||
+                      pendingKeyActionId === apiKey.id
+                    }
+                    onClick={() => onRenew(apiKey)}
+                    size="icon-sm"
+                    variant="ghost"
+                  >
+                    <RefreshCwIcon />
+                  </Button>
+                  <Button
+                    aria-label="Revoke API key"
+                    disabled={
+                      Boolean(apiKey.revokedAt) ||
+                      pendingKeyActionId === apiKey.id
+                    }
+                    onClick={() => onRevoke(apiKey)}
+                    size="icon-sm"
+                    variant="ghost"
+                  >
+                    <PowerIcon />
+                  </Button>
                 </div>
               </div>
               <div className="grid gap-1 text-xs text-muted-foreground">
@@ -2378,6 +2482,8 @@ function Dashboard({
   const [usageLimit, setUsageLimit] = useState(tablePageSize);
   const [emailEventsLimit, setEmailEventsLimit] = useState(tablePageSize);
   const [logsLimit, setLogsLimit] = useState(tablePageSize);
+  const [renewedKey, setRenewedKey] =
+    useState<RenewApiKeyResponse | null>(null);
   const [activePage, setActivePage] = useState<DashboardPage>(() =>
     dashboardPageFromPath(window.location.hash),
   );
@@ -2466,6 +2572,24 @@ function Dashboard({
       });
     },
   });
+  const revokeApiKeyMutation = useMutation({
+    mutationFn: (apiKey: DashboardApiKey) => client.revokeApiKey(apiKey.id),
+    onSuccess: async () => {
+      setRenewedKey(null);
+      await queryClient.invalidateQueries({
+        queryKey: ["dashboard", session.token],
+      });
+    },
+  });
+  const renewApiKeyMutation = useMutation({
+    mutationFn: (apiKey: DashboardApiKey) => client.renewApiKey(apiKey.id),
+    onSuccess: async (response) => {
+      setRenewedKey(response);
+      await queryClient.invalidateQueries({
+        queryKey: ["dashboard", session.token],
+      });
+    },
+  });
 
   const summary = summaryQuery.data ?? null;
   const analytics = analyticsQuery.data ?? null;
@@ -2495,6 +2619,8 @@ function Dashboard({
     apiKeysQuery.error,
     resendMutation.error,
     providersMutation.error,
+    revokeApiKeyMutation.error,
+    renewApiKeyMutation.error,
   ].find((queryError) => queryError instanceof Error);
   const error = dashboardError instanceof Error ? dashboardError.message : null;
 
@@ -2605,7 +2731,16 @@ function Dashboard({
       return (
         <div className="grid gap-4">
           <UsersTable users={users} />
-          <ApiKeysTable apiKeys={apiKeys} />
+          <ApiKeysTable
+            apiKeys={apiKeys}
+            renewedKey={renewedKey}
+            pendingKeyActionId={
+              revokeApiKeyMutation.variables?.id ??
+              renewApiKeyMutation.variables?.id
+            }
+            onRevoke={(apiKey) => revokeApiKeyMutation.mutate(apiKey)}
+            onRenew={(apiKey) => renewApiKeyMutation.mutate(apiKey)}
+          />
         </div>
       );
     }

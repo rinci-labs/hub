@@ -84,4 +84,54 @@ export const authController = new Elysia({ prefix: "/auth" })
         summary: "Create an API key for the current user",
       },
     },
+  )
+  .delete(
+    "/api-keys/:id",
+    ({ auth, params }): Promise<AuthModelType["revokeApiKeyResponse"]> => {
+      AuthManager.requireScope(auth, "user");
+      return AuthManager.revokeApiKey(auth, params.id);
+    },
+    {
+      auth: true,
+      params: AuthModel.apiKeyParams,
+      response: {
+        200: AuthModel.revokeApiKeyResponse,
+        400: ErrorModel.badRequest,
+        401: ErrorModel.unauthorized,
+        403: ErrorModel.forbidden,
+        404: ErrorModel.notFound,
+        429: ErrorModel.badRequest,
+        500: ErrorModel.internal,
+        503: ErrorModel.serviceUnavailable,
+      },
+      detail: {
+        tags: ["Auth"],
+        summary: "Revoke an API key",
+      },
+    },
+  )
+  .post(
+    "/api-keys/:id/renew",
+    ({ auth, params }): Promise<AuthModelType["renewApiKeyResponse"]> => {
+      AuthManager.requireScope(auth, "user");
+      return AuthManager.renewApiKey(auth, params.id);
+    },
+    {
+      auth: true,
+      params: AuthModel.apiKeyParams,
+      response: {
+        200: AuthModel.renewApiKeyResponse,
+        400: ErrorModel.badRequest,
+        401: ErrorModel.unauthorized,
+        403: ErrorModel.forbidden,
+        404: ErrorModel.notFound,
+        429: ErrorModel.badRequest,
+        500: ErrorModel.internal,
+        503: ErrorModel.serviceUnavailable,
+      },
+      detail: {
+        tags: ["Auth"],
+        summary: "Renew an API key",
+      },
+    },
   );

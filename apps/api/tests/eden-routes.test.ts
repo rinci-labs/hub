@@ -115,6 +115,7 @@ let allowUserUpsert = true;
 let allowApiKeyCreation = true;
 let currentApiKeyScopes = ["user", "emails:send"];
 let createdApiKeyInput: CreateApiKeyInput | undefined;
+let revokedApiKeyId: string | undefined;
 let recordedEmailEvents: EmailEventRecord[] = [];
 const redisStore = new Map<string, string>();
 
@@ -208,6 +209,29 @@ AuthRepository.createApiKey = async (
     expiresAt: input.expiresAt ?? null,
     lastUsedAt: null,
   });
+};
+
+(AuthRepository as typeof AuthRepository & {
+  findApiKeyById: (id: string) => Promise<ApiKeyWithUser | null>;
+  revokeApiKey: (id: string) => Promise<ApiKeyRecord | null>;
+}).findApiKeyById = async (id): Promise<ApiKeyWithUser | null> => {
+  if (id !== "key-1") return null;
+  return {
+    ...apiKeyRecord({
+      id,
+      revokedAt: revokedApiKeyId === id ? now : null,
+    }),
+    scopes: currentApiKeyScopes,
+    user,
+  };
+};
+
+(AuthRepository as typeof AuthRepository & {
+  revokeApiKey: (id: string) => Promise<ApiKeyRecord | null>;
+}).revokeApiKey = async (id): Promise<ApiKeyRecord | null> => {
+  if (id !== "key-1") return null;
+  revokedApiKeyId = id;
+  return apiKeyRecord({ id, revokedAt: now });
 };
 
 AuthRepository.recordAuthEvent = async (): Promise<void> => {};
@@ -472,6 +496,7 @@ beforeEach(() => {
   allowApiKeyCreation = true;
   currentApiKeyScopes = ["user", "emails:send"];
   createdApiKeyInput = undefined;
+  revokedApiKeyId = undefined;
   recordedEmailEvents = [];
   redisStore.clear();
   EmailService.send = originalEmailSend;
@@ -613,6 +638,43 @@ describe("auth routes", () => {
       name: "Default login key",
       scopes,
     });
+  });
+
+  it("revokes an API key so it is no longer active", async () => {
+    const res = await fetch(`${BASE_URL}/api/auth/api-keys/key-1`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      id: "key-1",
+      revokedAt: now.toISOString(),
+    });
+    expect(revokedApiKeyId).toBe("key-1");
+  });
+
+  it("renews an API key by revoking it and returning a new raw token once", async () => {
+    const res = await fetch(`${BASE_URL}/api/auth/api-keys/key-1/renew`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      name: "Default key",
+      keyPrefix: expect.any(String),
+      scopes: currentApiKeyScopes,
+      revokedKeyId: "key-1",
+    });
+    expect(body.token).toStartWith("hub_");
+    expect(createdApiKeyInput).toMatchObject({
+      userId: user.id,
+      name: "Default key",
+      scopes: currentApiKeyScopes,
+    });
+    expect(revokedApiKeyId).toBe("key-1");
   });
 
   it("returns 503 when user registration storage is unavailable", async () => {

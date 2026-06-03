@@ -180,6 +180,27 @@ export type RegisterUserResponse = AuthResponse & {
   };
 };
 
+export type RenewApiKeyResponse = {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  token: string;
+  scopes: string[];
+  expiresAt: string | null;
+  createdAt: string;
+  revokedKeyId: string;
+};
+
+export type RevokeApiKeyResponse = {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  expiresAt: string | null;
+  createdAt: string;
+  revokedAt: string;
+};
+
 export type SendEmailInput = {
   from?: string;
   to: string | string[];
@@ -277,6 +298,18 @@ export class ApiClient {
   apiKeys() {
     return this.json<{ apiKeys: DashboardApiKey[] }>(
       this.client.get("dashboard/api-keys", { searchParams: { limit: "200" } }),
+    );
+  }
+
+  revokeApiKey(id: string) {
+    return this.json<RevokeApiKeyResponse>(
+      this.client.delete(`auth/api-keys/${id}`),
+    );
+  }
+
+  renewApiKey(id: string) {
+    return this.json<RenewApiKeyResponse>(
+      this.client.post(`auth/api-keys/${id}/renew`),
     );
   }
 
