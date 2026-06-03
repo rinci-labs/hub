@@ -4,5 +4,6 @@ resources:
   - namespace.yaml
   - postgres.yaml
   - postgres-netpol.yaml
+  - postgres-route.yaml
   - dragonfly.yaml
   - stalwart.yaml
