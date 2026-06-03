@@ -105,6 +105,38 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
     },
   )
   .get(
+    "/api-keys",
+    async ({ auth, query }) => {
+      AuthManager.requireManager(auth);
+      const apiKeys = await AuthRepository.safe(
+        AuthRepository.listApiKeys(query.limit),
+        [],
+      );
+      return {
+        apiKeys: apiKeys.map((apiKey) => ({
+          ...apiKey,
+          createdAt: toIsoString(apiKey.createdAt),
+          lastUsedAt: toNullableIsoString(apiKey.lastUsedAt),
+          expiresAt: toNullableIsoString(apiKey.expiresAt),
+          revokedAt: toNullableIsoString(apiKey.revokedAt),
+        })),
+      };
+    },
+    {
+      auth: true,
+      query: DashboardModel.query.pick({ limit: true }),
+      response: {
+        200: DashboardModel.apiKeysResponse,
+        400: ErrorModel.badRequest,
+        401: ErrorModel.unauthorized,
+        403: ErrorModel.forbidden,
+        429: ErrorModel.badRequest,
+        500: ErrorModel.internal,
+      },
+      detail: { tags: ["Dashboard"], summary: "Dashboard API keys" },
+    },
+  )
+  .get(
     "/analytics",
     async ({ auth, query }) => {
       const userId = resolveScopeUserId(auth, query.scope);

@@ -48,6 +48,7 @@ type ListUsageItem = Awaited<
 >[number];
 type ListLogItem = Awaited<ReturnType<typeof AuthRepository.listLogs>>[number];
 type ListUserItem = Awaited<ReturnType<typeof AuthRepository.listUsers>>[number];
+type ListApiKeyItem = Awaited<ReturnType<typeof AuthRepository.listApiKeys>>[number];
 type EmailEventRecord = {
   id: string;
   userId: string | null;
@@ -284,6 +285,23 @@ AuthRepository.listUsers = async (): Promise<ListUserItem[]> => [
     emailCount: 0,
     lastSeenAt: now,
     createdAt: now,
+  },
+];
+
+AuthRepository.listApiKeys = async (): Promise<ListApiKeyItem[]> => [
+  {
+    id: "key-1",
+    userId: user.id,
+    userEmail: user.email,
+    userName: user.name,
+    userRole: user.role,
+    name: "Default key",
+    keyPrefix: "hub_test_pre",
+    scopes: ["user", "emails:send"],
+    createdAt: now,
+    lastUsedAt: now,
+    expiresAt: null,
+    revokedAt: null,
   },
 ];
 
@@ -745,6 +763,33 @@ describe("protected routes", () => {
       emailCount: 2,
       lastSeenAt: now.toISOString(),
     });
+  });
+
+  it("returns safe dashboard API key inventory for service access", async () => {
+    const res = await client.api.dashboard["api-keys"].get({
+      $query: { limit: 10 },
+      $headers: authHeaders(),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.data?.apiKeys[0]).toMatchObject({
+      id: "key-1",
+      userEmail: user.email,
+      keyPrefix: "hub_test_pre",
+      lastUsedAt: now.toISOString(),
+    });
+    expect(res.data?.apiKeys[0]).not.toHaveProperty("token");
+    expect(res.data?.apiKeys[0]).not.toHaveProperty("keyHash");
+  });
+
+  it("blocks dashboard API key inventory for normal users", async () => {
+    const res = await client.api.dashboard["api-keys"].get({
+      $query: { limit: 10 },
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.error?.value).toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("blocks all-scope dashboard data for normal users", async () => {

@@ -1,7 +1,9 @@
 import ky, { HTTPError, type KyInstance } from "ky";
 
-const defaultApiBase = import.meta.env.VITE_API_BASE_URL
-  ?? (import.meta.env.DEV ? "http://localhost:8080" : "https://hub.rin.ci");
+const defaultApiBase =
+  process.env.NODE_ENV === "production"
+    ? "https://hub.rin.ci"
+    : process.env.API_BASE_URL || "http://localhost:8080";
 
 export type UserRole = "admin" | "manager" | "user" | "service";
 export type AuthMethod = "service_key" | "api_key" | "sso_header";
@@ -146,6 +148,21 @@ export type DashboardUser = {
   createdAt: string;
 };
 
+export type DashboardApiKey = {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string | null;
+  userRole: UserRole;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+};
+
 export type RegisterUserInput = {
   email: string;
   name?: string;
@@ -194,15 +211,19 @@ export class ApiClient {
   private async json<T>(request: Promise<Response>): Promise<T> {
     try {
       const response = await request;
-      return await response.json() as T;
+      return (await response.json()) as T;
     } catch (error) {
       if (error instanceof HTTPError) {
-        const body = await error.response.json<{
-          error?: { message?: string };
-          message?: string;
-        }>().catch(() => null);
+        const body = await error.response
+          .json<{
+            error?: { message?: string };
+            message?: string;
+          }>()
+          .catch(() => null);
         throw new Error(
-          body?.error?.message ?? body?.message ?? `Request failed with status ${error.response.status}`,
+          body?.error?.message ??
+            body?.message ??
+            `Request failed with status ${error.response.status}`,
         );
       }
       throw error;
@@ -254,26 +275,32 @@ export class ApiClient {
     );
   }
 
-  usage(scope: DashboardScope = "mine") {
+  apiKeys() {
+    return this.json<{ apiKeys: DashboardApiKey[] }>(
+      this.client.get("dashboard/api-keys", { searchParams: { limit: "200" } }),
+    );
+  }
+
+  usage(scope: DashboardScope = "mine", limit = 50) {
     return this.json<{ usage: UsageEvent[] }>(
       this.client.get("dashboard/usage", {
-        searchParams: { scope, limit: "50" },
+        searchParams: { scope, limit: String(limit) },
       }),
     );
   }
 
-  emailEvents(scope: DashboardScope = "mine") {
+  emailEvents(scope: DashboardScope = "mine", limit = 50) {
     return this.json<{ emailEvents: EmailEvent[] }>(
       this.client.get("dashboard/email-events", {
-        searchParams: { scope, limit: "25" },
+        searchParams: { scope, limit: String(limit) },
       }),
     );
   }
 
-  logs(scope: DashboardScope = "mine") {
+  logs(scope: DashboardScope = "mine", limit = 50) {
     return this.json<{ logs: AppLog[] }>(
       this.client.get("dashboard/logs", {
-        searchParams: { scope, limit: "25" },
+        searchParams: { scope, limit: String(limit) },
       }),
     );
   }

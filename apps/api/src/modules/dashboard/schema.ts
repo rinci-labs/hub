@@ -56,6 +56,21 @@ const DashboardUser = z.object({
   createdAt: z.string().datetime(),
 });
 
+const DashboardApiKey = z.object({
+  id: z.string(),
+  userId: z.string(),
+  userEmail: z.string().email(),
+  userName: z.string().nullable(),
+  userRole: z.enum(["admin", "manager", "user", "service"]),
+  name: z.string(),
+  keyPrefix: z.string(),
+  scopes: z.array(z.string()),
+  createdAt: z.string().datetime(),
+  lastUsedAt: z.string().datetime().nullable(),
+  expiresAt: z.string().datetime().nullable(),
+  revokedAt: z.string().datetime().nullable(),
+});
+
 const CountBucket = z.object({
   name: z.string(),
   count: z.number(),
@@ -110,6 +125,7 @@ export const DashboardModel = {
   }),
   logsResponse: z.object({ logs: z.array(AppLog) }),
   emailEventsResponse: z.object({ emailEvents: z.array(EmailEvent) }),
+  apiKeysResponse: z.object({ apiKeys: z.array(DashboardApiKey) }),
   resendEmailEventResponse: z.object({
     queued: z.literal(true),
     sourceEventId: z.string(),
@@ -124,6 +140,7 @@ export type DashboardModel = {
   analyticsResponse: z.infer<typeof DashboardModel.analyticsResponse>;
   logsResponse: z.infer<typeof DashboardModel.logsResponse>;
   emailEventsResponse: z.infer<typeof DashboardModel.emailEventsResponse>;
+  apiKeysResponse: z.infer<typeof DashboardModel.apiKeysResponse>;
   resendEmailEventResponse: z.infer<typeof DashboardModel.resendEmailEventResponse>;
   usersResponse: z.infer<typeof DashboardModel.usersResponse>;
 };

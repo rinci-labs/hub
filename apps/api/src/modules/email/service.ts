@@ -3,6 +3,7 @@ import { logger } from "../../libs/logger";
 import { ErrorResponses } from "../../libs/errors";
 import { getEmailProviderConfig } from "../../config/email-providers";
 import type { AuthContext } from "../auth/types";
+import { AuthRepository } from "../auth/repository";
 
 function looksLikeHtml(value: string): boolean {
   return /<!doctype\s+html|<html[\s>]|<body[\s>]|<\/(?:table|div|p|h[1-6]|span)>/i.test(value);
@@ -71,6 +72,7 @@ export abstract class EmailService {
     data: EmailModel["sendBody"],
     opts?: {
       requestId?: string;
+      jobId?: string;
       idempotencyKey?: string | null;
       auth?: AuthContext;
     },
@@ -85,7 +87,7 @@ export abstract class EmailService {
     const dedupeInput = opts?.idempotencyKey?.trim()
       ? `${opts.idempotencyKey.trim()}::${payload.to}::${payload.subject}`
       : undefined;
-    const jobId = dedupeInput ? await this.sha256(dedupeInput) : undefined;
+    const jobId = opts?.jobId ?? (dedupeInput ? await this.sha256(dedupeInput) : undefined);
 
     try {
       const { getEmailQueue } = await import("../../libs/queue");
@@ -108,6 +110,41 @@ export abstract class EmailService {
           stack: err instanceof Error ? err.stack : undefined,
         },
         "Failed to queue email",
+      );
+      await AuthRepository.safe(
+        AuthRepository.recordEmailEvent({
+          auth: opts?.auth,
+          requestId: opts?.requestId,
+          jobId,
+          to: payload.to,
+          subject: payload.subject,
+          status: "failed",
+          provider: null,
+          messageId: null,
+          error: errorMsg,
+          metadata: {
+            from: payload.from ?? null,
+            queue: "email",
+            phase: "queue",
+          },
+        }),
+        undefined,
+      );
+      await AuthRepository.safe(
+        AuthRepository.recordLog({
+          level: "error",
+          message: "Failed to queue email",
+          requestId: opts?.requestId,
+          userId: opts?.auth?.user.id,
+          path: "/api/emails",
+          metadata: {
+            error: errorMsg,
+            jobId: jobId ?? null,
+            to: payload.to,
+            subject: payload.subject,
+          },
+        }),
+        undefined,
       );
       throw ErrorResponses.queueError(errorMsg);
     }

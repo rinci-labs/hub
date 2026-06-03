@@ -38,6 +38,7 @@ export const emailController = new Elysia({ prefix: "/emails" })
 
       await EmailService.send(payload, {
         requestId,
+        jobId: id,
         idempotencyKey,
         auth,
       });

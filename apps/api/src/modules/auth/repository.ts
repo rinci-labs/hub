@@ -491,6 +491,32 @@ export class AuthRepository {
     );
   }
 
+  static async listApiKeys(limit: number) {
+    const db = getDatabase();
+    if (!db) return [];
+    const { apiKeys, users } = getTables();
+
+    return await db
+      .select({
+        id: apiKeys.id,
+        userId: apiKeys.userId,
+        userEmail: users.email,
+        userName: users.name,
+        userRole: users.role,
+        name: apiKeys.name,
+        keyPrefix: apiKeys.keyPrefix,
+        scopes: apiKeys.scopes,
+        createdAt: apiKeys.createdAt,
+        lastUsedAt: apiKeys.lastUsedAt,
+        expiresAt: apiKeys.expiresAt,
+        revokedAt: apiKeys.revokedAt,
+      })
+      .from(apiKeys)
+      .innerJoin(users, eq(apiKeys.userId, users.id))
+      .orderBy(desc(apiKeys.createdAt))
+      .limit(limit);
+  }
+
   static async safe<T>(operation: Promise<T>, fallback: T): Promise<T> {
     try {
       return await operation;
