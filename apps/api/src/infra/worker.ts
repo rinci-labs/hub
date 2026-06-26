@@ -11,17 +11,24 @@ import {
 } from "../libs/queue";
 import { getBullMqConnectionOptions } from "../libs/redis";
 import { AuthRepository } from "../modules/auth/repository";
+import { env } from "../config/env";
 
 // Initialize BullMQ queue events logging
 getEmailQueueEvents();
 getTaskQueueEvents();
+
+const emailRatePerSecond = env.EMAIL_RATE_LIMIT_PER_SECOND;
 
 const emailWorker = new Worker<EmailSendJob>(
   EMAIL_QUEUE_NAME,
   (job) => processEmail(job.data, job.id),
   {
     connection: getBullMqConnectionOptions(),
-    concurrency: 5,
+    concurrency: emailRatePerSecond,
+    limiter: {
+      max: emailRatePerSecond,
+      duration: 1000,
+    },
   },
 );
 

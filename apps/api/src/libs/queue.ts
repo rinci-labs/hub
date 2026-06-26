@@ -13,8 +13,8 @@ const connection = getBullMqConnectionOptions();
 const defaultJobOptions = {
   attempts: 3,
   backoff: { type: "exponential" as const, delay: 1000 },
-  removeOnComplete: true,
-  removeOnFail: { age: 24 * 3600 },
+  removeOnComplete: { count: 100 },
+  removeOnFail: { age: 24 * 3600, count: 500 },
 };
 
 function attachQueueEvents(queueName: string, queueEvents: QueueEvents) {

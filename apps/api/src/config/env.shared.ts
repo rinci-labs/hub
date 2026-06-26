@@ -37,6 +37,7 @@ export const EnvSchema = z.object({
   ZOHO_SMTP_PASS: z.string().min(1).optional(),
   ZOHO_SMTP_FROM: z.string().optional(),
   EMAIL_PROVIDER_ORDER: z.string().min(1).default("smtp,zoho,resend"),
+  EMAIL_RATE_LIMIT_PER_SECOND: z.coerce.number().int().min(1).max(1000).default(5),
   RESEND_API_KEY: z.string().min(1).optional(),
   RESEND_DEFAULT_FROM: z.string().min(1).default("noreply@send.rin.ci"),
   RESEND_ENDPOINT: z.string().url().default("https://api.resend.com/emails"),
