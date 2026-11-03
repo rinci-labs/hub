@@ -114,6 +114,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { Landing, signInPath } from "./landing";
 import "./styles.css";
 
 const sessionKey = "rinci-hub-token";
@@ -270,10 +271,15 @@ function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
         <div className="ascii-backdrop absolute inset-0 -z-10">
           <AsciiField />
         </div>
-        <div className="brand-in flex items-center gap-3" style={brandDelay(60)}>
+        <a
+          aria-label="Rinci Hub home"
+          className="brand-in flex w-fit items-center gap-3"
+          href="#/"
+          style={brandDelay(60)}
+        >
           <PixelLogo label="Rinci" width={82} />
           <span className="pixel-type text-[11px] text-signal">Hub</span>
-        </div>
+        </a>
         <div className="brand-in max-w-xl" style={brandDelay(160)}>
           <p className="pixel-type mb-4 text-[11px] text-faint">
             Transactional email API
@@ -300,10 +306,14 @@ function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
       </section>
       <section className="flex items-center justify-center px-4 py-10 sm:p-8">
         <div className="brand-in w-full max-w-sm" style={brandDelay(120)}>
-          <div className="mb-10 flex items-center gap-3 lg:hidden">
+          <a
+            aria-label="Rinci Hub home"
+            className="mb-10 flex w-fit items-center gap-3 lg:hidden"
+            href="#/"
+          >
             <PixelLogo label="Rinci" width={72} />
             <span className="pixel-type text-[11px] text-signal">Hub</span>
-          </div>
+          </a>
           <p className="pixel-type text-[11px] text-faint">Sign in</p>
           <h2 className="mt-3 text-[28px] leading-tight font-medium tracking-tight">
             Rinci Hub
@@ -2920,9 +2930,33 @@ function Dashboard({
   );
 }
 
+// Signed out, the sign-in path and dashboard links show the sign-in form;
+// anything else (the root, in-page anchors) shows the landing page.
+function wantsSignIn(hash: string) {
+  return (
+    hash === signInPath ||
+    dashboardPages.some((page) => hash === dashboardPagePath(page.id))
+  );
+}
+
 function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [booting, setBooting] = useState(true);
+  const [hash, setHash] = useState(() => window.location.hash);
+
+  useEffect(() => {
+    function syncHash() {
+      setHash(window.location.hash);
+    }
+
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+
+  // The dashboard titles each page; signed out, go back to the plain name.
+  useEffect(() => {
+    if (!session) document.title = "Rinci Hub";
+  }, [session]);
 
   useEffect(() => {
     const token = sessionStorage.getItem(sessionKey);
@@ -2955,13 +2989,27 @@ function App() {
     );
   }
 
-  if (!session) return <LoginPanel onLogin={setSession} />;
+  if (!session) {
+    if (!wantsSignIn(hash)) return <Landing />;
+    return (
+      <LoginPanel
+        onLogin={(nextSession) => {
+          if (window.location.hash === signInPath) {
+            window.history.replaceState(null, "", dashboardPagePath("overview"));
+          }
+          setSession(nextSession);
+        }}
+      />
+    );
+  }
 
   return (
     <Dashboard
       session={session}
       onLogout={() => {
         sessionStorage.removeItem(sessionKey);
+        window.history.replaceState(null, "", signInPath);
+        setHash(signInPath);
         setSession(null);
       }}
     />
