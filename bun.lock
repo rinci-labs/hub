@@ -39,8 +39,8 @@
       "name": "@rinci/hub-dashboard",
       "dependencies": {
         "@elysia/eden": "1.4.10",
-        "@fontsource-variable/geist": "^5.2.9",
         "@rinci/api-client": "workspace:*",
+        "@rinci/brand": "^0.1.0",
         "@tailwindcss/vite": "^4.1.17",
         "@tanstack/react-form": "^1.33.0",
         "@tanstack/react-query": "^5.100.14",
@@ -245,8 +245,6 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.8", "", { "dependencies": { "@floating-ui/dom": "^1.7.6" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-cC52bHwM/n/CxS87FH0yWdngEZrjdtLW/qVruo68qg+prK7ZQ4YGdut2GyDVpoGeAYe/h899rVeOVm6Oi40k2A=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.11", "", {}, "sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg=="],
-
-    "@fontsource-variable/geist": ["@fontsource-variable/geist@5.2.9", "", {}, "sha512-TP+QSBG3wxKGPE33CbMy/L0Nu3qvJ6Fy81Yc4LnQ95xH+i+cfEp8fyU8/kfV14YwszxIFPhnoMTbjL71waVpyQ=="],
 
     "@hono/node-server": ["@hono/node-server@1.19.14", "", { "peerDependencies": { "hono": "^4" } }, "sha512-GwtvgtXxnWsucXvbQXkRgqksiH2Qed37H9xHZocE5sA3N8O8O8/8FA3uclQXxXVzc9XBZuEOMK7+r02FmSpHtw=="],
 
@@ -523,6 +521,8 @@
     "@radix-ui/rect": ["@radix-ui/rect@1.1.1", "", {}, "sha512-HPwpGIzkl28mWyZqG52jiqDJ12waP11Pa1lGoiyUkIEuMLBP0oeK/C89esbXrxsky5we7dfd8U58nm0SgAWpVw=="],
 
     "@rinci/api-client": ["@rinci/api-client@workspace:packages/api-client"],
+
+    "@rinci/brand": ["@rinci/brand@0.1.0", "", { "peerDependencies": { "astro": ">=5", "react": ">=18", "tailwindcss": ">=4" }, "optionalPeers": ["astro", "react", "tailwindcss"] }, "sha512-umjt8mR30QfFnOeY5VyDZvLvh5IZYZuRB7B83ulhQ9KzMlhezHjW7fcanv76g9scRYzBJefvgQBaOhupPs7A6g=="],
 
     "@rinci/hub-api": ["@rinci/hub-api@workspace:apps/api"],
 
