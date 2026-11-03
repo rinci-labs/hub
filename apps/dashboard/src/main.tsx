@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AsciiField, PixelLogo, ScrambleText } from "@rinci/brand/react";
 import { useForm } from "@tanstack/react-form";
 import {
   QueryClient,
@@ -53,7 +54,7 @@ import {
   type UsageEvent,
 } from "./api";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -160,6 +161,13 @@ function statusVariant(
   return "outline";
 }
 
+const statusToneClass: Record<"good" | "warn" | "neutral" | "bad", string> = {
+  good: "border-signal/40 text-signal",
+  warn: "border-paper/30 text-paper",
+  neutral: "text-dim",
+  bad: "",
+};
+
 function StatusBadge({
   tone,
   children,
@@ -168,25 +176,25 @@ function StatusBadge({
   children: React.ReactNode;
 }) {
   return (
-    <Badge className="shrink-0 uppercase" variant={statusVariant(tone)}>
+    <Badge
+      className={cn("shrink-0", statusToneClass[tone])}
+      variant={statusVariant(tone)}
+    >
       {children}
     </Badge>
   );
 }
 
-function BrandLogo({ className = "size-8" }: { className?: string }) {
+function BrandLogo() {
   return (
-    <Avatar className={cn("rounded-lg", className)}>
-      <AvatarImage
-        alt="Rinci Hub"
-        className="rounded-lg object-contain p-1"
-        src="/logo.svg"
-      />
-      <AvatarFallback className="rounded-lg bg-primary text-primary-foreground">
-        RH
-      </AvatarFallback>
-    </Avatar>
+    <span className="flex size-8 shrink-0 items-center justify-center">
+      <PixelLogo label="Rinci Hub" mark width={22} />
+    </span>
   );
+}
+
+function brandDelay(ms: number) {
+  return { "--brand-delay": `${ms}ms` } as React.CSSProperties;
 }
 
 function TableFrame({ children, className }: React.ComponentProps<"div">) {
@@ -257,51 +265,53 @@ function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
   });
 
   return (
-    <main className="grid min-h-[100dvh] bg-background lg:grid-cols-[minmax(0,1fr)_480px]">
-      <section className="hidden border-r bg-muted/20 p-10 lg:flex lg:flex-col lg:justify-between">
-        <div className="flex items-center gap-3">
-          <BrandLogo className="size-11" />
-          <div>
-            <p className="text-sm text-muted-foreground">mail.rin.ci</p>
-            <p className="font-semibold">Rinci Hub</p>
-          </div>
+    <main className="grid min-h-[100dvh] bg-ink lg:grid-cols-[minmax(0,1fr)_480px]">
+      <section className="relative isolate hidden overflow-hidden border-r border-line p-10 lg:flex lg:flex-col lg:justify-between">
+        <div className="ascii-backdrop absolute inset-0 -z-10">
+          <AsciiField />
         </div>
-        <div className="max-w-xl">
-          <p className="mb-4 text-sm text-muted-foreground">
-            Operational console
+        <div className="brand-in flex items-center gap-3" style={brandDelay(60)}>
+          <PixelLogo label="Rinci" width={82} />
+          <span className="pixel-type text-[11px] text-signal">Hub</span>
+        </div>
+        <div className="brand-in max-w-xl" style={brandDelay(160)}>
+          <p className="pixel-type mb-4 text-[11px] text-faint">
+            Transactional email API
           </p>
-          <h1 className="text-5xl font-semibold tracking-tight">
-            Mail, API usage, and delivery failures in one clean view.
+          <h1 className="max-w-[18ch] text-[40px] leading-[1.08] font-medium tracking-tight text-balance">
+            Sends, API usage and failed deliveries in one place.
           </h1>
         </div>
-        <div className="grid max-w-xl gap-3">
+        <dl className="brand-in grid max-w-xl" style={brandDelay(260)}>
           {[
             ["Email API", "Queue requests and inspect delivery state"],
             ["Provider routing", "Manage SMTP, Zoho, and Resend failover"],
             ["Audit logs", "Track API errors and failed sends"],
           ].map(([label, value]) => (
             <div
-              className="flex items-center justify-between gap-4 border-t py-3 text-sm"
+              className="flex items-center justify-between gap-4 border-t border-line py-3"
               key={label}
             >
-              <span className="font-medium">{label}</span>
-              <span className="text-right text-muted-foreground">{value}</span>
+              <dt className="pixel-type text-[11px] text-paper">{label}</dt>
+              <dd className="text-right text-sm text-dim">{value}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       </section>
-      <section className="flex items-center justify-center p-4 sm:p-8">
-        <Card className="w-full max-w-md shadow-none">
-          <CardHeader className="gap-4">
-            <BrandLogo className="size-11 lg:hidden" />
-            <div>
-              <CardTitle className="text-3xl">Rinci Hub</CardTitle>
-              <CardDescription>
-                Sign in with a service key or generated Hub API key.
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
+      <section className="flex items-center justify-center px-4 py-10 sm:p-8">
+        <div className="brand-in w-full max-w-sm" style={brandDelay(120)}>
+          <div className="mb-10 flex items-center gap-3 lg:hidden">
+            <PixelLogo label="Rinci" width={72} />
+            <span className="pixel-type text-[11px] text-signal">Hub</span>
+          </div>
+          <p className="pixel-type text-[11px] text-faint">Sign in</p>
+          <h2 className="mt-3 text-[28px] leading-tight font-medium tracking-tight">
+            Rinci Hub
+          </h2>
+          <p className="mt-2 text-sm text-dim">
+            Sign in with a service key or generated Hub API key.
+          </p>
+          <div className="mt-8">
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -323,6 +333,7 @@ function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
                     <Field data-invalid={field.state.meta.errors.length > 0}>
                       <FieldLabel htmlFor={field.name}>API token</FieldLabel>
                       <Input
+                        className="h-10 font-mono text-sm"
                         id={field.name}
                         type="password"
                         value={field.state.value}
@@ -354,6 +365,7 @@ function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
                     const tokenValue = String(token);
                     return (
                       <Button
+                        className="pixel-type h-10 text-[12px]"
                         type="submit"
                         disabled={
                           !canSubmit ||
@@ -369,8 +381,8 @@ function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
                 </form.Subscribe>
               </FieldGroup>
             </form>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </section>
     </main>
   );
@@ -391,17 +403,17 @@ function MetricCard({
     <Card size="sm" className="shadow-none">
       <CardHeader className="grid-cols-[1fr_auto]">
         <div className="min-w-0">
-          <CardDescription>{label}</CardDescription>
-          <CardTitle className="mt-2 text-3xl tabular-nums tracking-tight">
+          <CardDescription className="pixel-type text-[10.5px] text-faint">
+            {label}
+          </CardDescription>
+          <CardTitle className="mt-3 text-3xl font-medium tabular-nums tracking-tight group-data-[size=sm]/card:text-3xl">
             {value}
           </CardTitle>
         </div>
-        <div className="flex size-9 items-center justify-center rounded-md border bg-muted/60">
-          <Icon data-icon="inline-start" />
-        </div>
+        <Icon aria-hidden="true" className="size-4 text-faint" />
       </CardHeader>
       <CardContent>
-        <p className="text-sm text-muted-foreground">{hint}</p>
+        <p className="text-sm text-dim">{hint}</p>
       </CardContent>
     </Card>
   );
@@ -430,9 +442,9 @@ function BucketList({
                 {formatCount(item.count)}
               </span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-muted">
+            <div className="h-1.5 overflow-hidden bg-line">
               <div
-                className="h-full rounded-full bg-primary"
+                className="h-full bg-signal"
                 style={{ width: `${Math.max(6, (item.count / max) * 100)}%` }}
               />
             </div>
@@ -1596,7 +1608,7 @@ function DetailField({
     value === null || value === undefined || value === "" ? "None" : value;
   return (
     <div className="grid gap-1 rounded-lg border bg-background p-3">
-      <span className="text-xs font-medium uppercase text-muted-foreground">
+      <span className="pixel-type text-[10.5px] text-faint">
         {label}
       </span>
       <span
@@ -1796,7 +1808,7 @@ function EmailDetailDialog({
               <DetailField label="Error" value={event.error ?? "None"} />
             </div>
             <div className="grid gap-2">
-              <span className="text-xs font-medium uppercase text-muted-foreground">
+              <span className="pixel-type text-[10.5px] text-faint">
                 Metadata
               </span>
               <MetadataBlock value={event.metadata} />
@@ -1840,7 +1852,7 @@ function LogDetailDialog({
               <DetailField label="User ID" mono value={log.userId ?? "None"} />
             </div>
             <div className="grid gap-2">
-              <span className="text-xs font-medium uppercase text-muted-foreground">
+              <span className="pixel-type text-[10.5px] text-faint">
                 Metadata
               </span>
               <MetadataBlock value={log.metadata} />
@@ -2397,10 +2409,10 @@ function DashboardSidebar({
             <SidebarMenuButton asChild size="lg" tooltip="Rinci Hub">
               <a href={dashboardPagePath("overview")}>
                 <BrandLogo />
-                <span className="grid text-left">
-                  <span className="truncate font-semibold">Rinci Hub</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    mail.rin.ci
+                <span className="grid gap-1 text-left">
+                  <span className="truncate font-medium">Rinci Hub</span>
+                  <span className="pixel-type truncate text-[10px] text-faint">
+                    Email API
                   </span>
                 </span>
               </a>
@@ -2410,7 +2422,9 @@ function DashboardSidebar({
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>Dashboard</SidebarGroupLabel>
+          <SidebarGroupLabel className="pixel-type text-[10px] text-faint">
+            Dashboard
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {pages.map((page) => {
@@ -2445,8 +2459,8 @@ function DashboardSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" tooltip={session.user.email}>
               <>
-                <Avatar className="size-8">
-                  <AvatarFallback>
+                <Avatar className="size-8 rounded-none after:rounded-none">
+                  <AvatarFallback className="rounded-none font-mono text-xs">
                     {session.user.email.slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
@@ -2454,7 +2468,7 @@ function DashboardSidebar({
                   <span className="truncate text-sm font-medium">
                     {session.user.email}
                   </span>
-                  <span className="truncate text-xs text-muted-foreground">
+                  <span className="pixel-type truncate text-[10px] text-faint">
                     {session.user.role}
                   </span>
                 </span>
@@ -2642,14 +2656,18 @@ function Dashboard({
       if (!summary || !analytics) return null;
       return (
         <>
-          <Card className="overflow-hidden shadow-none">
+          <Card className="pixel-grid overflow-hidden shadow-none">
             <CardHeader className="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
               <div>
-                <CardDescription>
+                <CardDescription className="pixel-type text-[10.5px] text-faint">
                   {scope === "all" ? "All workspace data" : "Current account"}
                 </CardDescription>
-                <CardTitle className="mt-2 text-3xl tracking-tight">
-                  Delivery operations are running from the same event stream.
+                <CardTitle className="mt-3 max-w-[28ch] text-[28px] leading-tight font-medium tracking-tight text-balance">
+                  {summary.totals.failedEmails24h > 0
+                    ? `${formatCount(summary.totals.failedEmails24h)} failed ${
+                        summary.totals.failedEmails24h === 1 ? "email" : "emails"
+                      } in the last 24 hours.`
+                    : "No failed emails in the last 24 hours."}
                 </CardTitle>
               </div>
               <StatusBadge
@@ -2659,28 +2677,28 @@ function Dashboard({
               </StatusBadge>
             </CardHeader>
             <CardContent>
-              <div className="grid gap-3 border-t pt-4 md:grid-cols-3">
+              <div className="grid gap-4 border-t border-line pt-4 md:grid-cols-3">
                 <div className="grid gap-1">
-                  <span className="text-sm text-muted-foreground">
+                  <span className="pixel-type text-[10.5px] text-faint">
                     Request volume
                   </span>
-                  <span className="text-lg font-medium">
+                  <span className="text-lg font-medium tabular-nums">
                     {formatCount(summary.totals.requests24h)} in 24h
                   </span>
                 </div>
                 <div className="grid gap-1">
-                  <span className="text-sm text-muted-foreground">
+                  <span className="pixel-type text-[10.5px] text-faint">
                     Email creation
                   </span>
-                  <span className="text-lg font-medium">
+                  <span className="text-lg font-medium tabular-nums">
                     {formatCount(summary.totals.emails24h)} in 24h
                   </span>
                 </div>
                 <div className="grid gap-1">
-                  <span className="text-sm text-muted-foreground">
+                  <span className="pixel-type text-[10.5px] text-faint">
                     Failure rate
                   </span>
-                  <span className="text-lg font-medium">
+                  <span className="text-lg font-medium tabular-nums">
                     {formatPercent(analytics.totals.failureRate)}
                   </span>
                 </div>
@@ -2841,15 +2859,18 @@ function Dashboard({
         session={session}
       />
       <SidebarInset>
-        <header className="sticky top-0 z-10 border-b bg-background/90 px-3 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5 lg:px-6">
+        <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-3 backdrop-blur-md sm:px-5 lg:px-6">
           <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <SidebarTrigger className="shrink-0" />
               <div className="min-w-0">
-                <h1 className="truncate text-lg font-semibold leading-6 tracking-tight sm:text-xl">
-                  {activePageMeta.label}
-                </h1>
-                <p className="hidden truncate text-xs text-muted-foreground md:block">
+                <ScrambleText
+                  as="h1"
+                  className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]"
+                  key={activePageMeta.id}
+                  text={activePageMeta.label}
+                />
+                <p className="hidden truncate text-xs text-dim md:block">
                   {activePageMeta.description}
                 </p>
               </div>
@@ -2881,7 +2902,11 @@ function Dashboard({
           </div>
         </header>
 
-        <section className="flex min-w-0 flex-col gap-4 p-3 sm:gap-5 sm:p-6 lg:p-8">
+        <section
+          className="brand-in flex min-w-0 flex-col gap-4 p-3 sm:gap-5 sm:p-6 lg:p-8"
+          key={activePage}
+          style={brandDelay(40)}
+        >
           {error ? (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -2921,16 +2946,11 @@ function App() {
 
   if (booting) {
     return (
-      <main className="flex min-h-[100dvh] items-center justify-center bg-muted/40 p-6">
-        <Card className="w-full max-w-md shadow-none">
-          <CardHeader>
-            <CardTitle>Starting Rinci Hub</CardTitle>
-            <CardDescription>Loading your saved session.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Skeleton className="h-10" />
-          </CardContent>
-        </Card>
+      <main className="flex min-h-[100dvh] flex-col items-center justify-center gap-5 bg-ink p-6">
+        <PixelLogo label="Rinci Hub" mark width={36} />
+        <p className="pixel-type text-[11px] text-faint" role="status">
+          Loading your saved session
+        </p>
       </main>
     );
   }
