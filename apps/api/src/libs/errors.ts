@@ -1,4 +1,4 @@
-import { getContext } from "./context";
+import { getContext, requestIdFor } from "./context";
 import { z } from "zod";
 
 export enum ErrorCode {
@@ -51,11 +51,13 @@ function toPath(pathOrUrl?: string): string | undefined {
  */
 export const createErrorResponse = (
   error: unknown,
-  pathOrUrl?: string,
+  pathOrRequest?: string | Request,
 ): StandardErrorResponse => {
   const timestamp = new Date().toISOString();
-  const path = toPath(pathOrUrl);
-  const requestId = getContext()?.requestId;
+  const isRequest = typeof pathOrRequest === "object";
+  const path = toPath(isRequest ? pathOrRequest.url : pathOrRequest);
+  // With the Request we can use its stable id even outside a request context.
+  const requestId = isRequest ? requestIdFor(pathOrRequest) : getContext()?.requestId;
 
   if (error instanceof AppError) {
     return {

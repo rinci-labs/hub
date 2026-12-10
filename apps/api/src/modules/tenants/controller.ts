@@ -194,6 +194,50 @@ export const tenantController = new Elysia({ prefix: "/tenants" })
       detail: { tags, summary: "Remove a sender domain" },
     },
   )
+  // --------------------------------------------------------- invitations
+  .get(
+    "/current/invitations",
+    async ({ auth }) => {
+      AuthManager.requireScope(auth, "user");
+      return { invitations: await TenantService.listInvitations(auth) };
+    },
+    {
+      auth: true,
+      response: { 200: TenantModel.invitationsResponse, ...errors },
+      detail: { tags, summary: "Pending invitations" },
+    },
+  )
+  .post(
+    "/current/invitations",
+    ({ auth, body, request }) => {
+      AuthManager.requireScope(auth, "user");
+      return TenantService.invite(auth, request, body);
+    },
+    {
+      auth: true,
+      body: TenantModel.inviteBody,
+      response: { 200: TenantModel.invitation, ...errors },
+      detail: {
+        tags,
+        summary: "Invite someone by email",
+        description: "Sends an accept link. Needs a signed-in tenant admin (dashboard session).",
+      },
+    },
+  )
+  .delete(
+    "/current/invitations/:id",
+    async ({ auth, params, request }) => {
+      AuthManager.requireScope(auth, "user");
+      await TenantService.cancelInvitation(auth, request, params.id);
+      return { deleted: true as const };
+    },
+    {
+      auth: true,
+      params: TenantModel.idParams,
+      response: { 200: TenantModel.deletedResponse, ...errors },
+      detail: { tags, summary: "Cancel an invitation" },
+    },
+  )
   // ----------------------------------------------------- email providers
   .get(
     "/current/email-providers",

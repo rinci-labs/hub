@@ -40,17 +40,26 @@ export const EnvSchema = z.object({
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   DATABASE_URL: z.string().url().optional(),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(5),
-  AUTH_SSO_EMAIL_HEADERS: z
+  // ------------------------------------------------------- Better Auth
+  /** Public URL of this API; OAuth callbacks are {BETTER_AUTH_URL}/api/identity/callback/{provider}. */
+  BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),
+  /** Signs sessions and tokens. Required in production; keep it stable. */
+  BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters").optional(),
+  /** Where the dashboard runs (links in verification and invitation emails). */
+  DASHBOARD_URL: z.string().url().default("http://localhost:5173"),
+  /** Origins allowed to call the auth routes with cookies (comma separated). */
+  AUTH_TRUSTED_ORIGINS: z
     .string()
-    .default("cf-access-authenticated-user-email,x-auth-user-email,x-forwarded-user"),
-  AUTH_SSO_NAME_HEADERS: z.string().default("cf-access-authenticated-user-name,x-auth-user-name"),
-  AUTH_AUTO_PROVISION_SSO_USERS: EnvBoolean.default(true),
-  /**
-   * Trust identity headers (AUTH_SSO_EMAIL_HEADERS) set by an upstream proxy
-   * such as Cloudflare Access. Only enable when the API is not reachable
-   * without going through that proxy.
-   */
-  AUTH_TRUST_SSO_HEADERS: EnvBoolean.default(true),
+    .default("http://localhost:5173,http://127.0.0.1:5173")
+    .transform((value) => value.split(",").map((origin) => origin.trim()).filter(Boolean)),
+  /** Share the session cookie across subdomains, e.g. "rin.ci" for in.rin.ci + hub.rin.ci. */
+  AUTH_COOKIE_DOMAIN: z.string().min(1).optional(),
+  /** Turn off self sign-up with email + password (invitations and social sign-in still work). */
+  AUTH_DISABLE_SIGNUP: EnvBoolean.default(false),
+  GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+  GITHUB_CLIENT_ID: z.string().min(1).optional(),
+  GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
   AUTH_SYSTEM_EMAIL: z.string().email().default("service@rinci.local"),
   SMTP_HOST: z.string().min(1).default("mail.rin.ci"),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),

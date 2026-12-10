@@ -65,7 +65,7 @@ export function normalizeTaskSchedule(
   return normalized;
 }
 
-async function buildScheduleJobId(input: {
+export async function buildScheduleJobId(input: {
   tenantId: string;
   kind: TaskQueueJob["kind"];
   name: string;

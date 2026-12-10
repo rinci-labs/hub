@@ -164,5 +164,5 @@ the current 24h AI token window. The dashboard shows it on the AI gateway page.
 
 ## Migration
 
-`drizzle/0005_ai_hub_orchestration.sql` only adds tables and enums (`tenant_ai_providers`,
-`usage_records`, `workflows`, `workflow_runs`). It needs `0004_multi_tenancy` first.
+`drizzle/0006_ai_hub_orchestration.sql` only adds tables and enums (`tenant_ai_providers`,
+`usage_records`, `workflows`, `workflow_runs`). It needs `0004_multi_tenancy` and `0005_better_auth` first.

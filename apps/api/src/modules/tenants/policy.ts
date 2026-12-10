@@ -103,12 +103,12 @@ export function verificationRecordValue(token: string): string {
 }
 
 /**
- * API keys need `scope`; dashboard (SSO) sessions, which only carry the "user"
+ * API keys need `scope`; signed-in dashboard sessions, which only carry the "user"
  * scope, may act when they are tenant admins.
  */
 export function requireScopeOrTenantAdmin(auth: AuthContext, scope: AuthScope): AuthTenant {
   const tenant = requireTenant(auth);
   if (auth.scopes.includes("*") || auth.scopes.includes(scope)) return tenant;
-  if (auth.method === "sso_header") return requireTenantRole(auth, "admin");
+  if (auth.method === "session") return requireTenantRole(auth, "admin");
   throw ErrorResponses.forbidden(`Missing required scope: ${scope}`);
 }

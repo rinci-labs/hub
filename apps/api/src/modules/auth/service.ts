@@ -1,5 +1,7 @@
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { env } from "../../config/env";
-import { getContext, newRequestId, sanitizeRequestId, setContext } from "../../libs/context";
+import { getAuth } from "../../libs/auth";
+import { requestIdFor, setContext } from "../../libs/context";
 import { ErrorResponses } from "../../libs/errors";
 import { logger } from "../../libs/logger";
 import { emailDomain, roleAtLeast } from "../tenants/policy";
@@ -11,14 +13,7 @@ import { isPlatformAdmin } from "./types";
 
 export const TENANT_HEADER = "x-tenant-id";
 
-const API_KEY_PREFIX = "hub";
-
-function splitHeaderNames(value: string): string[] {
-  return value
-    .split(",")
-    .map((header) => header.trim().toLowerCase())
-    .filter(Boolean);
-}
+const API_KEY_PREFIX = "hub_";
 
 function getBearerToken(request: Request): string | null {
   const authHeader = request.headers.get("authorization");
@@ -64,6 +59,30 @@ function randomToken(): string {
     .join("");
 }
 
+/**
+ * Better Auth's session lookup. A database or configuration problem is
+ * logged and treated as "no session" rather than failing the request.
+ */
+async function findSession(request: Request) {
+  try {
+    return await getAuth().api.getSession({ headers: request.headers });
+  } catch (error) {
+    logger.error({ err: error }, "Session lookup failed");
+    return null;
+  }
+}
+
+/** Better Auth's API-key check (hash lookup, enabled, expiry); returns the key id. */
+async function verifyKey(token: string): Promise<string | null> {
+  try {
+    const result = await getAuth().api.verifyApiKey({ body: { key: token } });
+    return result.valid && result.key ? result.key.id : null;
+  } catch (error) {
+    logger.debug({ err: error }, "API key verification failed");
+    return null;
+  }
+}
+
 function canManageApiKey(auth: AuthContext, userId: string): boolean {
   if (auth.user.id === userId || isPlatformAdmin(auth.user)) return true;
   return Boolean(auth.tenant && roleAtLeast(auth.tenant.role, "admin"));
@@ -92,12 +111,17 @@ async function findRequestedTenant(request: Request): Promise<DbTenant | null | 
 }
 
 /**
- * Pick the tenant for a user-level caller (SSO or service key):
+ * Pick the tenant for a user-level caller (signed-in session or service key):
  * the x-tenant-id header if given (membership required unless platform
- * admin), otherwise the user's first membership, otherwise — for SSO users —
- * a tenant that has verified the user's email domain (auto-join as member).
+ * admin), otherwise the user's first membership, otherwise — for signed-in users
+ * with a verified email — a tenant that has verified the user's email
+ * domain (auto-join as member).
  */
-async function resolveUserTenant(request: Request, user: AuthUser): Promise<AuthTenant | null> {
+async function resolveUserTenant(
+  request: Request,
+  user: AuthUser,
+  emailVerified = false,
+): Promise<AuthTenant | null> {
   const requested = await findRequestedTenant(request);
   const platformAdmin = isPlatformAdmin(user);
 
@@ -118,10 +142,10 @@ async function resolveUserTenant(request: Request, user: AuthUser): Promise<Auth
   const active = memberships.find((row) => row.tenant.status === "active");
   if (active) return toAuthTenant(active.tenant, active.role);
 
-  const domain = emailDomain(user.email);
+  const domain = emailVerified ? emailDomain(user.email) : undefined;
   if (domain) {
-    const claimed = await AuthRepository.safe(TenantRepository.findDomainByName(domain), null);
-    if (claimed?.status === "verified") {
+    const claimed = await AuthRepository.safe(TenantRepository.findVerifiedDomain(domain), null);
+    if (claimed) {
       const tenant = await AuthRepository.safe(TenantRepository.findById(claimed.tenantId), null);
       if (tenant?.status === "active") {
         await AuthRepository.safe(TenantRepository.addMemberIfAbsent(tenant.id, user.id, "member"), undefined);
@@ -157,11 +181,7 @@ export class AuthManager {
    * x-request-id header, else a fresh id.
    */
   static getRequestId(request: Request): string {
-    return (
-      getContext()?.requestId ??
-      sanitizeRequestId(request.headers.get("x-request-id")) ??
-      newRequestId()
-    );
+    return requestIdFor(request);
   }
 
   static getRequestMeta(request: Request) {
@@ -225,11 +245,9 @@ export class AuthManager {
       };
     }
 
-    if (token) {
-      const apiKey = await AuthRepository.safe(
-        AuthRepository.findApiKeyByHash(await sha256(token)),
-        null,
-      );
+    const keyId = token ? await verifyKey(token) : null;
+    if (keyId) {
+      const apiKey = await AuthRepository.safe(AuthRepository.findApiKeyWithOwner(keyId), null);
 
       if (apiKey) {
         const user: AuthUser = {
@@ -265,52 +283,20 @@ export class AuthManager {
       }
     }
 
-    const ssoEmail = env.AUTH_TRUST_SSO_HEADERS
-      ? splitHeaderNames(env.AUTH_SSO_EMAIL_HEADERS)
-          .map((header) => request.headers.get(header))
-          .find((value): value is string => Boolean(value))
-      : undefined;
-
-    if (ssoEmail && env.AUTH_AUTO_PROVISION_SSO_USERS) {
-      const ssoName = splitHeaderNames(env.AUTH_SSO_NAME_HEADERS)
-        .map((header) => request.headers.get(header))
-        .find((value): value is string => Boolean(value));
-      const dbUser = await AuthRepository.safe(
-        AuthRepository.upsertUser({
-          email: ssoEmail,
-          name: ssoName,
-          role: "user",
-        }),
-        null,
-      );
-
-      if (dbUser) {
-        const user: AuthUser = {
-          id: dbUser.id,
-          email: dbUser.email,
-          name: dbUser.name,
-          role: dbUser.role,
-        };
-        const tenant = await resolveUserTenant(request, user);
-
-        await AuthRepository.safe(
-          AuthRepository.recordAuthEvent({
-            tenantId: tenant?.id ?? null,
-            userId: user.id,
-            type: "login",
-            method: "sso_header",
-            ...meta,
-          }),
-          undefined,
-        );
-
+    // Signed-in dashboard users (Better Auth session cookie).
+    const session = token ? null : await findSession(request);
+    if (session) {
+      // Role and status are hub columns Better Auth doesn't manage.
+      const dbUser = await AuthRepository.safe(AuthRepository.findUserById(session.user.id), null);
+      if (dbUser && dbUser.status === "active") {
+        const user: AuthUser = { id: dbUser.id, email: dbUser.email, name: dbUser.name, role: dbUser.role };
         return {
           user,
-          method: "sso_header",
-          provider: "sso",
-          providerId: ssoEmail.toLowerCase(),
+          method: "session",
+          provider: "better-auth",
+          providerId: session.session.id,
           scopes: ["user"],
-          tenant,
+          tenant: await resolveUserTenant(request, user, session.user.emailVerified),
         };
       }
     }
@@ -377,6 +363,15 @@ export class AuthManager {
     input: AuthModel["registerBody"],
   ): Promise<AuthModel["registerResponse"]> {
     const tenant = this.requireManager(caller);
+    // Issuing a key for someone who already exists would let a tenant admin
+    // act as that user (and as a platform admin, if they are one).
+    // Not wrapped in safe(): a failed lookup must not read as "no such user".
+    const existing = await TenantRepository.findUserByEmail(input.email);
+    if (existing && (isPlatformAdmin(existing) || !isPlatformAdmin(caller.user))) {
+      throw ErrorResponses.conflict(
+        "This user already exists. Add them as a member; they can create their own API keys.",
+      );
+    }
     const user = await AuthRepository.safe(
       AuthRepository.upsertUser({
         email: input.email,
@@ -442,8 +437,9 @@ export class AuthManager {
       throw ErrorResponses.forbidden("Only tenant admins can create keys with the * scope");
     }
 
-    const token = `${API_KEY_PREFIX}_${randomToken()}`;
-    const keyHash = await sha256(token);
+    // Same format Better Auth's api-key plugin generates and verifies.
+    const token = `${API_KEY_PREFIX}${randomToken()}`;
+    const keyHash = await defaultKeyHasher(token);
     const keyPrefix = token.slice(0, 12);
     const apiKey = await AuthRepository.safe(
       AuthRepository.createApiKey({
@@ -494,7 +490,7 @@ export class AuthManager {
       null,
     );
 
-    if (!existing || !canManageApiKey(auth, existing.userId)) {
+    if (!existing || !canManageApiKey(auth, existing.userId ?? "")) {
       throw ErrorResponses.notFound("API key");
     }
 
@@ -541,7 +537,7 @@ export class AuthManager {
       null,
     );
 
-    if (!existing || !canManageApiKey(auth, existing.userId)) {
+    if (!existing || !canManageApiKey(auth, existing.userId ?? "")) {
       throw ErrorResponses.notFound("API key");
     }
 

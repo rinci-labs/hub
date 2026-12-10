@@ -36,10 +36,10 @@ export function isTenantAdmin(session: AuthSession): boolean {
   return session.platformAdmin || session.tenant?.role === "owner" || session.tenant?.role === "admin";
 }
 
-/** Mirrors the API: keys need the scope; dashboard (SSO) sessions need tenant admin. */
+/** Mirrors the API: keys need the scope; signed-in sessions need tenant admin. */
 export function canUseScope(session: AuthSession, scope: string): boolean {
   if (session.scopes.includes("*") || session.scopes.includes(scope)) return true;
-  return session.method === "sso_header" && isTenantAdmin(session);
+  return session.method === "session" && isTenantAdmin(session);
 }
 
 const number = new Intl.NumberFormat();

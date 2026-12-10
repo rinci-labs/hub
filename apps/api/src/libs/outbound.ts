@@ -68,3 +68,22 @@ export async function assertPublicUrl(rawUrl: string): Promise<void> {
     throw new BlockedDestinationError(`Destination host "${host}" resolves to a private address`);
   }
 }
+
+/** Same check for a bare host name (SMTP servers have no URL). */
+export function assertPublicHost(host: string): Promise<void> {
+  return assertPublicUrl(`https://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}/`);
+}
+
+/**
+ * Tenant-supplied provider destinations (SMTP host, Resend endpoint) must be
+ * public. The default tenant keeps its in-cluster providers.
+ */
+export async function assertProviderDestination(
+  tenantId: string,
+  defaultTenantId: string,
+  config: { host?: string; endpoint?: string },
+): Promise<void> {
+  if (tenantId === defaultTenantId) return;
+  if (config.host) await assertPublicHost(config.host);
+  if (config.endpoint) await assertPublicUrl(config.endpoint);
+}

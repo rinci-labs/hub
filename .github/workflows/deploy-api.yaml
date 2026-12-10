@@ -129,10 +129,12 @@ jobs:
           TAG=${{ needs.build.outputs.image_tag }}
           kubectl set image deployment/${{ env.DEPLOYMENT_SERVER }} \
             api=${{ env.IMAGE }}:${TAG} \
+            migrate=${{ env.IMAGE }}:${TAG} \
             -n ${{ env.NAMESPACE }}
           kubectl set image deployment/${{ env.DEPLOYMENT_WORKER }} \
             worker=${{ env.IMAGE }}:${TAG} \
-              -n ${{ env.NAMESPACE }}
+            migrate=${{ env.IMAGE }}:${TAG} \
+            -n ${{ env.NAMESPACE }}
 
       - name: Wait for rollout
         if: steps.kubeconfig.outputs.configured == 'true'

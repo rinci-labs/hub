@@ -1,3 +1,4 @@
+import { SERVICE_TOKEN } from "./support/eden-env";
 import {
   afterAll,
   beforeAll,
@@ -6,6 +7,7 @@ import {
   expect,
   it,
 } from "bun:test";
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { edenTreaty } from "@elysia/eden";
 
 import { app, type App } from "../src/app";
@@ -16,6 +18,7 @@ import { TenantRepository } from "../src/modules/tenants/repository";
 import { DEFAULT_TENANT_ID } from "../src/db/schema";
 import { EmailService } from "../src/modules/email/service";
 import { TaskService } from "../src/modules/tasks/service";
+import { useAuthForTests } from "../src/libs/auth";
 import { logger } from "../src/libs/logger";
 import { useRedisClientForTests } from "../src/libs/redis";
 import type { AuthMethod } from "../src/modules/auth/types";
@@ -24,7 +27,6 @@ import type { UserRole } from "../src/modules/auth/types";
 const BASE_URL = "http://localhost:18080";
 const API_TOKEN = "hub_test_token_abcdefghijklmnopqrstuvwxyz123456";
 const INVALID_API_TOKEN = "hub_test_token_invalid_abcdefghijklmnopqrstuvwxyz";
-const SERVICE_TOKEN = "change-this-to-a-long-random-secret";
 
 const now = new Date("2026-05-26T00:00:00.000Z");
 
@@ -33,9 +35,10 @@ type CreateApiKeyInput = Parameters<typeof AuthRepository.createApiKey>[0];
 type DbUser = NonNullable<
   Awaited<ReturnType<typeof AuthRepository.upsertUser>>
 >;
-type ApiKeyWithUser = NonNullable<
-  Awaited<ReturnType<typeof AuthRepository.findApiKeyByHash>>
+type ApiKeyWithOwner = NonNullable<
+  Awaited<ReturnType<typeof AuthRepository.findApiKeyWithOwner>>
 >;
+type ApiKeyWithUser = Omit<ApiKeyWithOwner, "tenant" | "memberRole">;
 type ApiKeyRecord = NonNullable<
   Awaited<ReturnType<typeof AuthRepository.createApiKey>>
 >;
@@ -75,13 +78,12 @@ const authHeaders = (token: string = SERVICE_TOKEN) => ({
   authorization: `Bearer ${token}`,
 });
 
-async function sha256(value: string): Promise<string> {
-  const encoded = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest("SHA-256", encoded);
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
+/** Cookie the Better Auth stub accepts as a signed-in dashboard session. */
+const SESSION_COOKIE = "better-auth.session_token=test-session";
+const sessionHeaders = (extra: Record<string, string> = {}) => ({
+  cookie: SESSION_COOKIE,
+  ...extra,
+});
 
 const baseUser = {
   id: "user-1",
@@ -126,6 +128,16 @@ const apiKeyRecord = (input?: Partial<ApiKeyRecord>): ApiKeyRecord => ({
 });
 
 let validApiKeyHash = "";
+let currentMemberRole: "owner" | "admin" | "member" | null = "member";
+let existingUserByEmail: DbUser | null = null;
+let sessionUser: { id: string; email: string; emailVerified: boolean } | null = null;
+let dbUsers = new Map<string, DbUser>();
+let userMemberships: Array<{ tenant: typeof defaultTenant; role: "owner" | "admin" | "member" }> = [];
+let membershipRoles = new Map<string, "owner" | "admin" | "member">();
+let verifiedDomainClaim: { tenantId: string; domain: string } | null = null;
+let addedMembers: Array<{ tenantId: string; userId: string; role: string }> = [];
+let authCalls: Array<{ name: string; headers?: Headers; body?: unknown }> = [];
+let identityHandlerPaths: string[] = [];
 let allowUserUpsert = true;
 let allowApiKeyCreation = true;
 let currentApiKeyScopes = ["user", "emails:send"];
@@ -184,11 +196,65 @@ TenantRepository.findByIdOrSlug = async (value) =>
   value === "default" || value === DEFAULT_TENANT_ID ? defaultTenant : null;
 TenantRepository.findById = async (id) => (id === DEFAULT_TENANT_ID ? defaultTenant : null);
 TenantRepository.findDefault = async () => defaultTenant;
-TenantRepository.listForUser = async () => [{ tenant: defaultTenant, role: "member" as const }];
-TenantRepository.getMembership = async () => "member";
-TenantRepository.addMemberIfAbsent = async () => {};
+TenantRepository.listForUser = async () => userMemberships as never;
+TenantRepository.getMembership = async (tenantId, userId) =>
+  membershipRoles.get(`${tenantId}:${userId}`) ?? null;
+TenantRepository.addMemberIfAbsent = async (tenantId, userId, role) => {
+  addedMembers.push({ tenantId, userId, role });
+};
 TenantRepository.listVerifiedDomainNames = async () => [];
-TenantRepository.findDomainByName = async () => null;
+// Invitations: any id is treated as belonging to the requested tenant.
+TenantRepository.findInvitation = async (tenantId, id) => ({ id, tenantId }) as never;
+TenantRepository.findVerifiedDomain = async (domain) =>
+  verifiedDomainClaim && verifiedDomainClaim.domain === domain ? (verifiedDomainClaim as never) : null;
+TenantRepository.findUserByEmail = async (email) =>
+  (existingUserByEmail && existingUserByEmail.email === email.toLowerCase()
+    ? existingUserByEmail
+    : null) as never;
+
+/**
+ * Better Auth stand-in: verifies API keys the way the api-key plugin does
+ * (defaultKeyHasher of the presented token against the stored hash), reads
+ * the session from the stub cookie, and records invitation calls.
+ */
+const betterAuthStub = {
+  api: {
+    verifyApiKey: async ({ body }: { body: { key: string } }) => {
+      authCalls.push({ name: "verifyApiKey" });
+      const hash = await defaultKeyHasher(body.key);
+      return hash === validApiKeyHash
+        ? { valid: true, error: null, key: { id: "key-1" } }
+        : { valid: false, error: { message: "Invalid API key", code: "INVALID_API_KEY" }, key: null };
+    },
+    getSession: async ({ headers }: { headers: Headers }) => {
+      authCalls.push({ name: "getSession", headers });
+      if (!sessionUser || !headers.get("cookie")?.includes(SESSION_COOKIE)) return null;
+      return {
+        user: { ...sessionUser, name: "Session User", createdAt: now, updatedAt: now },
+        session: { id: "session-1", userId: sessionUser.id, token: "test-session", expiresAt: now },
+      };
+    },
+    createInvitation: async ({ headers, body }: { headers: Headers; body: { email: string; role: string } }) => {
+      authCalls.push({ name: "createInvitation", headers, body });
+      return {
+        id: "invite-1",
+        email: body.email,
+        role: body.role,
+        status: "pending",
+        expiresAt: now,
+        createdAt: now,
+      };
+    },
+    cancelInvitation: async ({ headers, body }: { headers: Headers; body: unknown }) => {
+      authCalls.push({ name: "cancelInvitation", headers, body });
+      return null;
+    },
+  },
+  handler: async (request: Request) => {
+    identityHandlerPaths.push(new URL(request.url).pathname);
+    return Response.json({ handledBy: "better-auth" });
+  },
+};
 
 AuthRepository.upsertUser = async (
   input: UpsertUserInput,
@@ -206,19 +272,22 @@ AuthRepository.upsertUser = async (
   };
 };
 
-AuthRepository.findApiKeyByHash = async (
-  keyHash: string,
-): Promise<ApiKeyWithUser | null> => {
-  if (keyHash !== validApiKeyHash) return null;
+AuthRepository.findApiKeyWithOwner = async (
+  id: string,
+): Promise<ApiKeyWithOwner | null> => {
+  if (id !== "key-1") return null;
 
   return {
-    ...apiKeyRecord({ keyHash }),
+    ...apiKeyRecord({ keyHash: validApiKeyHash }),
     scopes: currentApiKeyScopes,
     user,
     tenant: defaultTenant,
-    memberRole: "member",
-  };
+    memberRole: currentMemberRole,
+  } as ApiKeyWithOwner;
 };
+
+AuthRepository.findUserById = async (id: string): Promise<DbUser | null> =>
+  dbUsers.get(id) ?? null;
 
 AuthRepository.createApiKey = async (
   input: CreateApiKeyInput,
@@ -516,7 +585,8 @@ beforeAll(async () => {
   process.env.SERVICE_KEY = SERVICE_TOKEN;
   delete process.env.DATABASE_URL;
   resetEnvForTests();
-  validApiKeyHash = await sha256(API_TOKEN);
+  validApiKeyHash = await defaultKeyHasher(API_TOKEN);
+  useAuthForTests(betterAuthStub as never);
   useRedisClientForTests(createRedisTestClient());
   EmailProviderConfigStore.useRedisClientForTests({
     get: async (key: string) => redisStore.get(key) ?? null,
@@ -538,6 +608,16 @@ beforeEach(() => {
   createdApiKeyInput = undefined;
   revokedApiKeyId = undefined;
   recordedEmailEvents = [];
+  currentMemberRole = "member";
+  existingUserByEmail = null;
+  sessionUser = null;
+  dbUsers = new Map([[user.id, user]]);
+  userMemberships = [{ tenant: defaultTenant, role: "member" }];
+  membershipRoles = new Map([[`${DEFAULT_TENANT_ID}:${user.id}`, "member"]]);
+  verifiedDomainClaim = null;
+  addedMembers = [];
+  authCalls = [];
+  identityHandlerPaths = [];
   redisStore.clear();
   EmailService.send = originalEmailSend;
   TaskService.enqueueWebhookTask = originalTaskEnqueue;
@@ -547,6 +627,7 @@ beforeEach(() => {
 
 afterAll(() => {
   server?.stop(true);
+  useAuthForTests(undefined);
   EmailProviderConfigStore.useRedisClientForTests(null);
   useRedisClientForTests(undefined);
   EmailService.send = originalEmailSend;
@@ -1417,5 +1498,307 @@ describe("tenant resolution", () => {
   it("echoes a safe caller request id", async () => {
     const res = await fetch(`${BASE_URL}/live`, { headers: { "x-request-id": "trace-abc-1" } });
     expect(res.headers.get("x-request-id")).toBe("trace-abc-1");
+  });
+});
+
+describe("api key verification through Better Auth", () => {
+  it("rejects a valid key whose owner is no longer a tenant member", async () => {
+    currentMemberRole = null;
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: authHeaders(API_TOKEN) });
+
+    expect(res.status).toBe(401);
+  });
+
+  it("never falls back to a session when a bearer token is sent", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, {
+      headers: { ...authHeaders(INVALID_API_TOKEN), ...sessionHeaders() },
+    });
+
+    expect(res.status).toBe(401);
+    expect(authCalls.some((call) => call.name === "getSession")).toBe(false);
+  });
+
+  it("stores new keys as Better Auth's defaultKeyHasher(token)", async () => {
+    const res = await client.api.auth.register.post({
+      email: "hashed@rin.ci",
+      name: "Hashed",
+      $headers: authHeaders(),
+    });
+
+    expect(res.status).toBe(200);
+    const token = res.data?.apiKey.token ?? "";
+    expect(token).toMatch(/^hub_[0-9a-f]{64}$/);
+    expect(createdApiKeyInput?.keyHash).toBe(await defaultKeyHasher(token));
+    expect(createdApiKeyInput?.keyHash).not.toContain(token);
+    expect(createdApiKeyInput?.keyPrefix).toBe(token.slice(0, 12));
+  });
+});
+
+describe("sso headers", () => {
+  const ssoHeaders = {
+    "cf-access-authenticated-user-email": "team@rin.ci",
+    "x-auth-request-email": "team@rin.ci",
+    "x-forwarded-email": "team@rin.ci",
+    "x-forwarded-user": "team@rin.ci",
+  };
+
+  it("no longer authenticate anything on their own", async () => {
+    sessionUser = null;
+
+    const me = await fetch(`${BASE_URL}/api/auth/me`, { headers: ssoHeaders });
+    expect(me.status).toBe(401);
+    expect(await me.json()).toMatchObject({ code: "UNAUTHORIZED" });
+
+    const dashboard = await fetch(`${BASE_URL}/api/dashboard?scope=mine&limit=10`, {
+      headers: { ...ssoHeaders, "x-tenant-id": "default" },
+    });
+    expect(dashboard.status).toBe(401);
+  });
+
+  it("do not impersonate another user next to a real session", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, {
+      headers: sessionHeaders({ "cf-access-authenticated-user-email": "admin@rin.ci" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).user.email).toBe(user.email);
+  });
+});
+
+describe("better auth sessions", () => {
+  const acmeTenant = { ...defaultTenant, id: "tenant-acme", slug: "acme", name: "Acme" };
+  const newcomer: DbUser = { ...user, id: "user-new", email: "new.person@acme.test" };
+  const originalFindByIdOrSlug = TenantRepository.findByIdOrSlug;
+  const originalFindById = TenantRepository.findById;
+
+  beforeEach(() => {
+    TenantRepository.findByIdOrSlug = async (value) =>
+      (value === "acme" || value === acmeTenant.id ? acmeTenant : originalFindByIdOrSlug(value)) as never;
+    TenantRepository.findById = async (id) =>
+      (id === acmeTenant.id ? acmeTenant : originalFindById(id)) as never;
+  });
+
+  afterAll(() => {
+    TenantRepository.findByIdOrSlug = originalFindByIdOrSlug;
+    TenantRepository.findById = originalFindById;
+  });
+
+  it("resolves the session user, their role from the hub and their first tenant", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: sessionHeaders() });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      user: { id: user.id, email: user.email, role: "user" },
+      auth: { method: "session", provider: "better-auth", providerId: "session-1", scopes: ["user"] },
+      tenant: { id: DEFAULT_TENANT_ID, role: "member" },
+      platformAdmin: false,
+    });
+    const sessionCall = authCalls.find((call) => call.name === "getSession");
+    expect(sessionCall?.headers?.get("cookie")).toBe(SESSION_COOKIE);
+  });
+
+  it("selects the tenant named by x-tenant-id when the user is a member", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+    membershipRoles.set(`${acmeTenant.id}:${user.id}`, "admin");
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: sessionHeaders({ "x-tenant-id": "acme" }) });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).tenant).toMatchObject({ id: acmeTenant.id, slug: "acme", role: "admin" });
+  });
+
+  it("rejects x-tenant-id for a tenant the session user does not belong to", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: sessionHeaders({ "x-tenant-id": "acme" }) });
+
+    expect(res.status).toBe(403);
+  });
+
+  it("rejects sessions of users the hub has disabled", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+    dbUsers.set(user.id, { ...user, status: "disabled" } as DbUser);
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: sessionHeaders() });
+
+    expect(res.status).toBe(401);
+  });
+
+  it("does not auto-join a tenant by email domain while the email is unverified", async () => {
+    sessionUser = { id: newcomer.id, email: newcomer.email, emailVerified: false };
+    dbUsers.set(newcomer.id, newcomer);
+    userMemberships = [];
+    verifiedDomainClaim = { tenantId: acmeTenant.id, domain: "acme.test" };
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: sessionHeaders() });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).tenant).toBeNull();
+    expect(addedMembers).toEqual([]);
+  });
+
+  it("auto-joins the tenant that verified the email domain once the email is verified", async () => {
+    sessionUser = { id: newcomer.id, email: newcomer.email, emailVerified: true };
+    dbUsers.set(newcomer.id, newcomer);
+    userMemberships = [];
+    verifiedDomainClaim = { tenantId: acmeTenant.id, domain: "acme.test" };
+
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: sessionHeaders() });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).tenant).toMatchObject({ id: acmeTenant.id, role: "member" });
+    expect(addedMembers).toEqual([{ tenantId: acmeTenant.id, userId: newcomer.id, role: "member" }]);
+  });
+
+  it("does not let a session log in for an API key", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+
+    const res = await fetch(`${BASE_URL}/api/auth/login`, { method: "POST", headers: sessionHeaders() });
+
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("identity routes", () => {
+  it("forwards allowed identity routes to Better Auth", async () => {
+    const res = await fetch(`${BASE_URL}/api/identity/get-session`);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ handledBy: "better-auth" });
+    expect(identityHandlerPaths).toEqual(["/api/identity/get-session"]);
+  });
+
+  it("hides organization and api-key management routes", async () => {
+    for (const path of ["organization/create", "organization/update-member-role", "api-key/create", "api-key/list"]) {
+      const res = await fetch(`${BASE_URL}/api/identity/${path}`, { method: "POST", headers: sessionHeaders() });
+      expect(res.status).toBe(404);
+    }
+    expect(identityHandlerPaths).toEqual([]);
+  });
+});
+
+describe("register safeguards", () => {
+  it("refuses to issue a key for an existing user when the caller is a tenant owner, not a platform admin", async () => {
+    currentMemberRole = "owner";
+    existingUserByEmail = { ...user, id: "user-existing", email: "existing@rin.ci" };
+
+    const res = await client.api.auth.register.post({
+      email: "existing@rin.ci",
+      name: "Existing",
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(409);
+    expect(res.error?.value).toMatchObject({ code: "CONFLICT" });
+    expect(createdApiKeyInput).toBeUndefined();
+  });
+
+  it("refuses to issue a key for an existing platform admin even to the service key", async () => {
+    existingUserByEmail = { ...user, id: "user-admin", email: "admin@rin.ci", role: "admin" };
+
+    const res = await client.api.auth.register.post({
+      email: "admin@rin.ci",
+      name: "Admin",
+      $headers: authHeaders(),
+    });
+
+    expect(res.status).toBe(409);
+    expect(createdApiKeyInput).toBeUndefined();
+  });
+
+  // A failed existing-user lookup must not read as "no such user": upsertUser
+  // (ON CONFLICT DO UPDATE) would hand back the existing account with a new key.
+  it("fails closed when the existing-user lookup errors", async () => {
+    currentMemberRole = "owner";
+    const originalFindUserByEmail = TenantRepository.findUserByEmail;
+    TenantRepository.findUserByEmail = async () => {
+      throw new Error("connection reset");
+    };
+
+    try {
+      const res = await client.api.auth.register.post({
+        email: user.email,
+        name: "Takeover",
+        $headers: authHeaders(API_TOKEN),
+      });
+
+      expect(res.status).not.toBe(200);
+      expect(createdApiKeyInput).toBeUndefined();
+    } finally {
+      TenantRepository.findUserByEmail = originalFindUserByEmail;
+    }
+  });
+
+  it("lets a tenant owner register a new user", async () => {
+    currentMemberRole = "owner";
+
+    const res = await client.api.auth.register.post({
+      email: "fresh@rin.ci",
+      name: "Fresh",
+      $headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("tenant invitations", () => {
+  it("refuses to invite with an API key, even for a tenant owner", async () => {
+    currentMemberRole = "owner";
+
+    const res = await fetch(`${BASE_URL}/api/tenants/current/invitations`, {
+      method: "POST",
+      headers: { ...authHeaders(API_TOKEN), "content-type": "application/json" },
+      body: JSON.stringify({ email: "invitee@rin.ci", role: "member" }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(authCalls.some((call) => call.name === "createInvitation")).toBe(false);
+  });
+
+  it("refuses to cancel an invitation with an API key", async () => {
+    currentMemberRole = "owner";
+
+    const res = await fetch(`${BASE_URL}/api/tenants/current/invitations/invite-1`, {
+      method: "DELETE",
+      headers: authHeaders(API_TOKEN),
+    });
+
+    expect(res.status).toBe(403);
+    expect(authCalls.some((call) => call.name === "cancelInvitation")).toBe(false);
+  });
+
+  it("invites and cancels through Better Auth with the session's headers", async () => {
+    sessionUser = { id: user.id, email: user.email, emailVerified: true };
+    membershipRoles.set(`${DEFAULT_TENANT_ID}:${user.id}`, "admin");
+
+    const invited = await fetch(`${BASE_URL}/api/tenants/current/invitations`, {
+      method: "POST",
+      headers: sessionHeaders({ "x-tenant-id": "default", "content-type": "application/json" }),
+      body: JSON.stringify({ email: "invitee@rin.ci", role: "member" }),
+    });
+
+    expect(invited.status).toBe(200);
+    expect(await invited.json()).toMatchObject({ id: "invite-1", email: "invitee@rin.ci", role: "member" });
+    const create = authCalls.find((call) => call.name === "createInvitation");
+    expect(create?.body).toEqual({ email: "invitee@rin.ci", role: "member", organizationId: DEFAULT_TENANT_ID });
+    expect(create?.headers?.get("cookie")).toBe(SESSION_COOKIE);
+
+    const cancelled = await fetch(`${BASE_URL}/api/tenants/current/invitations/invite-1`, {
+      method: "DELETE",
+      headers: sessionHeaders({ "x-tenant-id": "default" }),
+    });
+
+    expect(cancelled.status).toBe(200);
+    const cancel = authCalls.find((call) => call.name === "cancelInvitation");
+    expect(cancel?.body).toEqual({ invitationId: "invite-1" });
+    expect(cancel?.headers?.get("cookie")).toBe(SESSION_COOKIE);
   });
 });

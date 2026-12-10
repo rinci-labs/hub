@@ -12,8 +12,8 @@ const UserSchema = z.object({
 });
 
 const AuthStateSchema = z.object({
-  method: z.enum(["service_key", "api_key", "sso_header"]),
-  provider: z.enum(["internal", "sso", "oauth"]),
+  method: z.enum(["service_key", "api_key", "session"]),
+  provider: z.enum(["internal", "better-auth"]),
   providerId: z.string().nullable().optional(),
   scopes: AuthScopesSchema,
 });

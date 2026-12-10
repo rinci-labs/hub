@@ -5,7 +5,7 @@ const UsageEvent = z.object({
   tenantId: z.string().nullable(),
   userId: z.string().nullable(),
   apiKeyId: z.string().nullable(),
-  authMethod: z.enum(["service_key", "api_key", "sso_header"]).nullable(),
+  authMethod: z.enum(["service_key", "api_key", "sso_header", "session"]).nullable(),
   requestId: z.string(),
   method: z.string(),
   path: z.string(),

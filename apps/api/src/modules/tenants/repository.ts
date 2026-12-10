@@ -5,6 +5,7 @@ import {
   apiKeys,
   tenantDomains,
   tenantEmailProviders,
+  tenantInvitations,
   tenantMembers,
   tenants,
   users,
@@ -215,6 +216,27 @@ export class TenantRepository {
     });
   }
 
+  // ------------------------------------------------------------ invitations
+
+  static async findInvitation(tenantId: string, id: string) {
+    const db = requireDb();
+    const [row] = await db
+      .select()
+      .from(tenantInvitations)
+      .where(and(eq(tenantInvitations.tenantId, tenantId), eq(tenantInvitations.id, id)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  static async listPendingInvitations(tenantId: string) {
+    const db = requireDb();
+    return db
+      .select()
+      .from(tenantInvitations)
+      .where(and(eq(tenantInvitations.tenantId, tenantId), eq(tenantInvitations.status, "pending")))
+      .orderBy(asc(tenantInvitations.createdAt));
+  }
+
   // ---------------------------------------------------------------- domains
 
   static async listDomains(tenantId: string) {
@@ -236,12 +258,13 @@ export class TenantRepository {
     return domain ?? null;
   }
 
-  static async findDomainByName(domain: string): Promise<DbTenantDomain | null> {
+  /** The verified claim on a domain, if any tenant holds one (pending claims are ignored). */
+  static async findVerifiedDomain(domain: string): Promise<DbTenantDomain | null> {
     const db = requireDb();
     const [row] = await db
       .select()
       .from(tenantDomains)
-      .where(eq(tenantDomains.domain, domain.toLowerCase()))
+      .where(and(eq(tenantDomains.domain, domain.toLowerCase()), eq(tenantDomains.status, "verified")))
       .limit(1);
     return row ?? null;
   }

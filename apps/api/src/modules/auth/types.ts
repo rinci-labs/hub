@@ -1,8 +1,8 @@
 import type { TenantSettings } from "../../db/schema";
 
-export type AuthMethod = "service_key" | "api_key" | "sso_header";
+export type AuthMethod = "service_key" | "api_key" | "session";
 export type UserRole = "admin" | "manager" | "user" | "service";
-export type AuthProvider = "internal" | "sso" | "oauth";
+export type AuthProvider = "internal" | "better-auth";
 export type TenantRole = "owner" | "admin" | "member";
 export const AUTH_SCOPES = [
   "*",

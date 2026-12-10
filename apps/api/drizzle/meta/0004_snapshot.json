@@ -1016,9 +1016,31 @@
         }
       },
       "indexes": {
-        "tenant_domains_domain_idx": {
-          "name": "tenant_domains_domain_idx",
+        "tenant_domains_verified_domain_idx": {
+          "name": "tenant_domains_verified_domain_idx",
           "columns": [
+            {
+              "expression": "domain",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tenant_domains\".\"status\" = 'verified'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tenant_domains_tenant_domain_idx": {
+          "name": "tenant_domains_tenant_domain_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "domain",
               "isExpression": false,

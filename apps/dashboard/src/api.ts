@@ -1,11 +1,11 @@
 import ky, { HTTPError, type KyInstance } from "ky";
 
-const defaultApiBase =
+export const defaultApiBase =
   import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.PROD ? "https://hub.rin.ci" : "http://localhost:8080");
 
 export type UserRole = "admin" | "manager" | "user" | "service";
-export type AuthMethod = "service_key" | "api_key" | "sso_header";
+export type AuthMethod = "service_key" | "api_key" | "session";
 export type DashboardScope = "mine" | "all";
 
 export type AuthUser = {
@@ -25,6 +25,7 @@ export type TenantSummary = {
 };
 
 export type AuthSession = {
+  /** Bearer token (API key or service key); empty for a signed-in (cookie) session. */
   token: string;
   user: AuthUser;
   scopes: string[];
@@ -37,7 +38,7 @@ export type AuthResponse = {
   user: AuthUser;
   auth: {
     method: AuthMethod;
-    provider: "internal" | "sso" | "oauth";
+    provider: "internal" | "better-auth";
     providerId?: string | null;
     scopes: string[];
   };
@@ -110,6 +111,23 @@ export type CreateTenantProviderInput = {
   config: TenantProvider["config"];
   secret: string;
 };
+
+export type TenantInvitation = {
+  id: string;
+  email: string;
+  role: TenantRole;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+};
+
+/**
+ * Identifies whose data is cached: the token, or the user for a cookie session.
+ * Query keys include it so another sign-in never sees stale rows.
+ */
+export function sessionCacheId(session: AuthSession): string {
+  return session.token || `session:${session.user.id}`;
+}
 
 /** Build the session object the dashboard keeps from an /auth/me response. */
 export function toSession(token: string, response: AuthResponse): AuthSession {
@@ -443,13 +461,18 @@ export class ApiClient {
     this.client = ky.create({
       prefix: `${apiBase.replace(/\/$/, "")}/api`,
       headers,
+      // Signed-in dashboard users authenticate with the Better Auth session cookie.
+      credentials: "include",
       timeout: 20_000,
     });
   }
 
-  /** A client for `token`, acting on `tenant` (id or slug) when given. */
-  withToken(token: string, tenant?: string | null) {
-    return new ApiClient(defaultApiBase, token, tenant ?? undefined);
+  /**
+   * A client for `token`, acting on `tenant` (id or slug) when given. Without a
+   * token, requests rely on the Better Auth session cookie.
+   */
+  withToken(token: string | null | undefined, tenant?: string | null) {
+    return new ApiClient(defaultApiBase, token || undefined, tenant ?? undefined);
   }
 
   private async json<T>(request: Promise<Response>): Promise<T> {
@@ -604,6 +627,25 @@ export class ApiClient {
 
   removeTenantMember(userId: string) {
     return this.json<{ deleted: true }>(this.client.delete(`tenants/current/members/${userId}`));
+  }
+
+  tenantInvitations() {
+    return this.json<{ invitations: TenantInvitation[] }>(
+      this.client.get("tenants/current/invitations"),
+    );
+  }
+
+  /** Needs a signed-in tenant admin (cookie session); API keys are refused. */
+  inviteTenantMember(input: { email: string; role: TenantRole }) {
+    return this.json<TenantInvitation>(
+      this.client.post("tenants/current/invitations", { json: input }),
+    );
+  }
+
+  cancelTenantInvitation(id: string) {
+    return this.json<{ deleted: true }>(
+      this.client.delete(`tenants/current/invitations/${id}`),
+    );
   }
 
   tenantDomains() {
