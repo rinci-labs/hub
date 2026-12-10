@@ -1,0 +1,29 @@
+{
+  "name": "Acme Hub",
+  "tagline": "Email, AI and workflows",
+  "markUrl": "/branding/mark.svg",
+  "logoUrl": "/branding/logo.svg",
+  "scheme": "dark",
+  "colors": {
+    "ink": "#0b1020",
+    "ink2": "#111830",
+    "paper": "#f2f4fa",
+    "dim": "#a3abc2",
+    "faint": "#7c86a3",
+    "line": "#232b47",
+    "signal": "#7aa2ff"
+  },
+  "corners": "soft",
+  "asciiArt": false,
+  "landing": {
+    "enabled": true,
+    "headline": "Messaging and AI for",
+    "headlineAccent": "Acme teams.",
+    "subtext": "One key for email, AI models and workflows, run by the Acme platform team."
+  },
+  "footer": {
+    "label": "Acme",
+    "url": "https://example.com",
+    "sourceUrl": null
+  }
+}

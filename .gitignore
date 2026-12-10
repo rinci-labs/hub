@@ -25,3 +25,7 @@ bun-debug.log*
 .DS_Store
 Thumbs.db
 .mail-build/
+
+# Self-host branding: your own branding.json and logos stay out of git.
+branding/*
+!branding/branding.example.json

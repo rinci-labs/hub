@@ -57,7 +57,7 @@ function createAuth() {
   }
 
   return betterAuth({
-    appName: "Rinci Hub",
+    appName: env.APP_NAME,
     baseURL: env.BETTER_AUTH_URL,
     basePath: AUTH_BASE_PATH,
     secret: env.BETTER_AUTH_SECRET,
@@ -111,14 +111,14 @@ function createAuth() {
       minPasswordLength: 10,
       // Not awaited, as Better Auth recommends: response timing must not reveal whether a user exists.
       sendResetPassword: async ({ user, url }) => {
-        void sendAuthEmail(user.email, "Reset your Rinci Hub password", `Reset your password: ${url}\n\nIf you didn't ask for this, ignore this email.`);
+        void sendAuthEmail(user.email, `Reset your ${env.APP_NAME} password`, `Reset your password: ${url}\n\nIf you didn't ask for this, ignore this email.`);
       },
     },
     emailVerification: {
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
-        void sendAuthEmail(user.email, "Verify your Rinci Hub email", `Confirm your email address: ${url}`);
+        void sendAuthEmail(user.email, `Verify your ${env.APP_NAME} email`, `Confirm your email address: ${url}`);
       },
     },
     socialProviders: socialProviders(),
@@ -131,7 +131,7 @@ function createAuth() {
         sendInvitationEmail: async ({ id, email, organization: tenant, inviter }) => {
           void sendAuthEmail(
             email,
-            `You're invited to ${tenant.name} on Rinci Hub`,
+            `You're invited to ${tenant.name} on ${env.APP_NAME}`,
             `${inviter.user.name || inviter.user.email} invited you to ${tenant.name}.\n\nAccept: ${dashboardUrl(`#/invite/${id}`)}`,
           );
         },

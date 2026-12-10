@@ -12,6 +12,8 @@ RUN bun install --frozen-lockfile
 COPY packages ./packages
 COPY apps/api/src ./apps/api/src
 COPY apps/dashboard ./apps/dashboard
+# Rendered by the docs pages.
+COPY docs ./docs
 # "same-origin": the dashboard calls the API on its own origin, through Caddy.
 ARG VITE_API_BASE_URL=same-origin
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL

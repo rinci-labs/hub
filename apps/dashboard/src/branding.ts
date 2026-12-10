@@ -1,0 +1,198 @@
+/**
+ * Runtime branding for self-hosted installs.
+ *
+ * Drop a `branding.json` (and any logo files) into the `branding/` folder next
+ * to compose.yaml; it is served at /branding/ and read once before the app
+ * renders. No rebuild is needed. Every field is optional: anything missing or
+ * invalid keeps the default. See branding/branding.example.json.
+ */
+
+export type BrandColor = "ink" | "ink2" | "paper" | "dim" | "faint" | "line" | "signal";
+
+export interface Branding {
+  /** Product name: page titles, sidebar, sign-in page. */
+  name: string;
+  /** Short line under the name in the sidebar. */
+  tagline: string;
+  /** Wide logo image shown on the sign-in page instead of the wordmark. */
+  logoUrl: string | null;
+  /** Square mark for the header, sidebar and browser tab. */
+  markUrl: string | null;
+  /** "dark" or "light": tells the browser which form controls and scrollbars to draw. */
+  scheme: "dark" | "light";
+  colors: Partial<Record<BrandColor, string>>;
+  /** Corner style: none, the default soft scale, or rounder. */
+  corners: "sharp" | "soft" | "round";
+  /** The animated ASCII mark behind the hero and sign-in page. */
+  asciiArt: boolean;
+  landing: {
+    /** false sends signed-out visitors straight to the sign-in page. */
+    enabled: boolean;
+    headline: string;
+    /** Last words of the headline, drawn in the accent colour. */
+    headlineAccent: string;
+    subtext: string;
+  };
+  footer: {
+    /** Small link at the bottom left of the landing page; null hides it. */
+    label: string | null;
+    url: string | null;
+    /** "Source" link; null hides it. */
+    sourceUrl: string | null;
+  };
+}
+
+export const defaultBranding: Branding = {
+  name: "Rinci Hub",
+  tagline: "Email, AI and workflows",
+  logoUrl: null,
+  markUrl: null,
+  scheme: "dark",
+  colors: {},
+  corners: "soft",
+  asciiArt: true,
+  landing: {
+    enabled: true,
+    headline: "One API for email, AI and",
+    headlineAccent: "workflows.",
+    subtext:
+      "Send email, call AI models and run multi-step workflows through one key. Every tenant isolated, every call metered.",
+  },
+  footer: {
+    label: "RINCI",
+    url: "https://rin.ci",
+    sourceUrl: "https://github.com/rinci-labs/hub",
+  },
+};
+
+/** The active branding. Replaced once by loadBranding() before the first render. */
+export let branding: Branding = defaultBranding;
+
+/** True while the install uses the stock RINCI identity (pixel logo, wordmark). */
+export function isDefaultBrand(): boolean {
+  return branding.name === defaultBranding.name && !branding.logoUrl && !branding.markUrl;
+}
+
+const COLOR_VARS: Record<BrandColor, string> = {
+  ink: "--rinci-ink",
+  ink2: "--rinci-ink-2",
+  paper: "--rinci-paper",
+  dim: "--rinci-dim",
+  faint: "--rinci-faint",
+  line: "--rinci-line",
+  signal: "--rinci-signal",
+};
+
+const CORNERS: Record<Branding["corners"], Record<string, string>> = {
+  sharp: { xs: "0px", sm: "0px", md: "0px", lg: "0px", xl: "0px", "2xl": "0px", pill: "0px" },
+  soft: {},
+  round: { xs: "6px", sm: "10px", md: "12px", lg: "16px", xl: "20px", "2xl": "26px", pill: "999px" },
+};
+
+// Values come from a file the operator controls, but they end up in CSS and in
+// src/href attributes, so only plain colours and http(s) or same-site URLs pass.
+const COLOR_PATTERN = /^(#[0-9a-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([0-9a-z\s.,%/+-]+\))$/i;
+
+function asColor(value: unknown): string | undefined {
+  return typeof value === "string" && COLOR_PATTERN.test(value.trim()) ? value.trim() : undefined;
+}
+
+function asUrl(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (/^\/(?!\/)/.test(trimmed) || /^https?:\/\//i.test(trimmed)) return trimmed;
+  return undefined;
+}
+
+function asText(value: unknown, max: number): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Merge an untrusted JSON value over the defaults, dropping anything invalid. */
+export function parseBranding(raw: unknown): Branding {
+  const input = asObject(raw);
+  const landing = asObject(input.landing);
+  const footer = asObject(input.footer);
+  const rawColors = asObject(input.colors);
+  const colors: Branding["colors"] = {};
+  for (const key of Object.keys(COLOR_VARS) as BrandColor[]) {
+    const color = asColor(rawColors[key]);
+    if (color) colors[key] = color;
+  }
+  const pick = <T,>(value: T | undefined, fallback: T): T => (value === undefined ? fallback : value);
+  const footerLabel = footer.label === null ? null : asText(footer.label, 40);
+
+  return {
+    name: asText(input.name, 60) ?? defaultBranding.name,
+    tagline: asText(input.tagline, 80) ?? defaultBranding.tagline,
+    logoUrl: pick(asUrl(input.logoUrl), defaultBranding.logoUrl),
+    markUrl: pick(asUrl(input.markUrl), defaultBranding.markUrl),
+    scheme: input.scheme === "light" ? "light" : "dark",
+    colors,
+    corners: input.corners === "sharp" || input.corners === "round" ? input.corners : "soft",
+    asciiArt: typeof input.asciiArt === "boolean" ? input.asciiArt : defaultBranding.asciiArt,
+    landing: {
+      enabled: typeof landing.enabled === "boolean" ? landing.enabled : true,
+      headline: asText(landing.headline, 80) ?? defaultBranding.landing.headline,
+      headlineAccent:
+        typeof landing.headlineAccent === "string"
+          ? landing.headlineAccent.trim().slice(0, 40)
+          : landing.headline === undefined
+            ? defaultBranding.landing.headlineAccent
+            : "",
+      subtext: asText(landing.subtext, 240) ?? defaultBranding.landing.subtext,
+    },
+    footer: {
+      label: pick(footerLabel, defaultBranding.footer.label),
+      url: pick(asUrl(footer.url), defaultBranding.footer.url),
+      sourceUrl: pick(asUrl(footer.sourceUrl), defaultBranding.footer.sourceUrl),
+    },
+  };
+}
+
+/** Write the branding into CSS variables, the tab title and the favicon. */
+export function applyBranding(next: Branding, root: HTMLElement = document.documentElement): void {
+  branding = next;
+  for (const [key, variable] of Object.entries(COLOR_VARS) as Array<[BrandColor, string]>) {
+    const color = next.colors[key];
+    if (color) root.style.setProperty(variable, color);
+  }
+  for (const [size, value] of Object.entries(CORNERS[next.corners])) {
+    root.style.setProperty(`--rinci-radius-${size}`, value);
+  }
+  root.style.colorScheme = next.scheme;
+  document.title = next.name;
+  if (next.markUrl) {
+    for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]')) {
+      link.href = next.markUrl;
+      link.removeAttribute("type");
+    }
+  }
+}
+
+/**
+ * Fetch /branding/branding.json. A missing file, an HTML fallback page, bad
+ * JSON or a slow answer all mean "use the defaults": branding must never stop
+ * the app from starting.
+ */
+export async function loadBranding(timeoutMs = 1500): Promise<Branding> {
+  try {
+    const response = await fetch("/branding/branding.json", {
+      cache: "no-cache",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) {
+      return defaultBranding;
+    }
+    return parseBranding(await response.json());
+  } catch {
+    return defaultBranding;
+  }
+}

@@ -12,6 +12,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // The docs pages import Markdown from the repository's docs/ folder.
+    fs: { allow: ["../.."] },
   },
   build: {
     sourcemap: true,

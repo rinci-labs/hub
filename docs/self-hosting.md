@@ -279,6 +279,51 @@ platform admin sets `allowPlatformAi`. Tenants can add their own keys. See
 | `TENANT_MAX_OWNED_PER_USER` | `5` | Tenants a non-admin user may own. |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`. |
 
+## Branding
+
+Change the name, logo, colours and landing copy without rebuilding. Put a
+`branding.json` (and any image files) in the `branding/` folder next to
+`compose.yaml`; the `web` service serves that folder at `/branding/` and the
+dashboard reads it on every page load.
+
+```bash
+cp branding/branding.example.json branding/branding.json
+# edit it, add branding/logo.svg and branding/mark.svg, then reload the page
+```
+
+Every field is optional. Anything missing or invalid keeps the default, and a
+missing file means the stock look.
+
+| Field | What it changes |
+| --- | --- |
+| `name` | Product name: tab titles, sidebar, sign-in page, test emails. |
+| `tagline` | The short line under the name in the sidebar. |
+| `logoUrl` | Wide logo on the sign-in page (a path under `/branding/` or an `https://` URL). |
+| `markUrl` | Square mark in the header and sidebar, also used as the browser tab icon. Without one, a renamed install shows the name's first letter. |
+| `colors` | `ink` (page background), `ink2` (raised background), `paper` (text), `dim` and `faint` (secondary text), `line` (borders), `signal` (accent). Hex, `rgb()`, `hsl()` or `oklch()`. |
+| `scheme` | `dark` or `light`. Set `light` when `ink` is a light colour, so form controls and scrollbars match. |
+| `corners` | `sharp`, `soft` (default) or `round`. |
+| `asciiArt` | `false` hides the animated ASCII mark behind the hero and sign-in page. |
+| `landing.enabled` | `false` skips the landing page: signed-out visitors go straight to sign-in. |
+| `landing.headline`, `landing.headlineAccent`, `landing.subtext` | The hero text. The accent is the end of the headline, drawn in the accent colour. |
+| `footer.label`, `footer.url`, `footer.sourceUrl` | The footer's left link and its "Source" link. `null` hides either. |
+
+Keep text readable when you pick colours: `paper` and `dim` on `ink` should
+have a contrast ratio of at least 4.5:1.
+
+Two things are set elsewhere:
+
+- `APP_NAME` in `.env` is the name used in emails the hub sends (verification,
+  password reset, invitations) and in the API reference. Restart `api` and
+  `worker` after changing it.
+- The page title and description that search engines and link previews read
+  come from `apps/dashboard/index.html` and are fixed when the image is built.
+  Edit that file and rebuild (`docker compose up -d --build web`) to change
+  them.
+
+The docs pages (`/#/docs`) are built from the repository's `docs/` folder, so
+editing those files and rebuilding `web` changes what your install shows.
+
 ## First steps after install
 
 Everything below can be done on the dashboard (tenant switcher in the header,
