@@ -20,7 +20,7 @@ import {
   dashboardUrl,
   readCallbackParam,
 } from "../auth-client";
-import { signInPath } from "../landing";
+import { invitePathPrefix, resetPasswordPath, signInPath } from "../paths";
 import { loadSession, rememberTenant, tokenKey } from "../session";
 import { dashboardPagePath } from "./routes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -36,16 +36,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export const resetPasswordPath = "#/reset-password";
-export const invitePathPrefix = "#/invite/";
 const minPasswordLength = 10;
-
-/** Invitation id from `#/invite/<id>`, or null for other routes. */
-export function inviteIdFromHash(hash: string): string | null {
-  if (!hash.startsWith(invitePathPrefix)) return null;
-  const id = hash.slice(invitePathPrefix.length).split(/[?/]/)[0];
-  return id ? decodeURIComponent(id) : null;
-}
 
 function brandDelay(ms: number) {
   return { "--brand-delay": `${ms}ms` } as React.CSSProperties;

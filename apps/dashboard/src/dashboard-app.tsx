@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { PixelLogo, ScrambleText } from "@rinci/brand/react";
 import { useForm } from "@tanstack/react-form";
 import {
-  QueryClient,
-  QueryClientProvider,
   useMutation,
   useQuery,
   useQueryClient,
@@ -32,6 +29,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  dashboardGroups,
   dashboardPageFromPath,
   dashboardPagePath,
   dashboardPages,
@@ -40,14 +38,7 @@ import {
 import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
 import { AiPage } from "./dashboard/ai-page";
 import { WorkflowsPage } from "./dashboard/workflows-page";
-import {
-  InvitePage,
-  inviteIdFromHash,
-  ResetPasswordPage,
-  resetPasswordPath,
-  SignInPage,
-} from "./dashboard/auth-pages";
-import { loadSession, rememberTenant, restoreSession, signOut } from "./session";
+import { loadSession, rememberTenant } from "./session";
 import {
   api,
   sessionCacheId,
@@ -123,17 +114,13 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { Landing, signInPath } from "./landing";
-import "./styles.css";
 
 const numberFormatter = new Intl.NumberFormat("en");
 const percentFormatter = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,
   style: "percent",
 });
-const queryClient = new QueryClient();
 const tablePageSize = 50;
 const maxTableLimit = 200;
 
@@ -268,7 +255,7 @@ function MetricCard({
     <Card size="sm" className="shadow-none">
       <CardHeader className="grid-cols-[1fr_auto]">
         <div className="min-w-0">
-          <CardDescription className="pixel-type text-[10.5px] text-faint">
+          <CardDescription className="text-[12px] font-medium text-dim">
             {label}
           </CardDescription>
           <CardTitle className="mt-3 text-3xl font-medium tabular-nums tracking-tight group-data-[size=sm]/card:text-3xl">
@@ -340,7 +327,7 @@ function TopRoutesCard({
       </CardHeader>
       <CardContent className="grid gap-3">
         <TableFrame className="hidden md:block">
-          <Table className="table-fixed">
+          <Table className="min-w-[760px] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[55%]">Route</TableHead>
@@ -1034,7 +1021,7 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
       </CardHeader>
       <CardContent className="grid gap-3">
         <TableFrame className="hidden md:block">
-          <Table className="table-fixed">
+          <Table className="min-w-[760px] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[34%]">User</TableHead>
@@ -1308,7 +1295,7 @@ function ApiKeysTable({
       </CardHeader>
       <CardContent className="grid gap-3">
         <TableFrame className="hidden md:block">
-          <Table className="table-fixed">
+          <Table className="min-w-[760px] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[25%]">Owner</TableHead>
@@ -1515,7 +1502,7 @@ function DetailField({
     value === null || value === undefined || value === "" ? "None" : value;
   return (
     <div className="grid gap-1 rounded-lg border bg-background p-3">
-      <span className="pixel-type text-[10.5px] text-faint">
+      <span className="text-[12px] font-medium text-dim">
         {label}
       </span>
       <span
@@ -1715,7 +1702,7 @@ function EmailDetailDialog({
               <DetailField label="Error" value={event.error ?? "None"} />
             </div>
             <div className="grid gap-2">
-              <span className="pixel-type text-[10.5px] text-faint">
+              <span className="text-[12px] font-medium text-dim">
                 Metadata
               </span>
               <MetadataBlock value={event.metadata} />
@@ -1759,7 +1746,7 @@ function LogDetailDialog({
               <DetailField label="User ID" mono value={log.userId ?? "None"} />
             </div>
             <div className="grid gap-2">
-              <span className="pixel-type text-[10.5px] text-faint">
+              <span className="text-[12px] font-medium text-dim">
                 Metadata
               </span>
               <MetadataBlock value={log.metadata} />
@@ -1844,7 +1831,7 @@ function UsageTable({
       </CardHeader>
       <CardContent className="grid gap-3">
         <TableFrame className="hidden md:block">
-          <Table className="table-fixed">
+          <Table className="min-w-[760px] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[42%]">Request</TableHead>
@@ -2005,7 +1992,7 @@ function ActivityTable({
       </CardHeader>
       <CardContent className="grid gap-3">
         <TableFrame className="hidden lg:block">
-          <Table className="table-fixed">
+          <Table className="min-w-[760px] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[28%]">Message</TableHead>
@@ -2197,7 +2184,7 @@ function LogsPanel({
       </CardHeader>
       <CardContent className="grid gap-3">
         <TableFrame className="hidden md:block">
-          <Table className="table-fixed">
+          <Table className="min-w-[760px] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[50%]">Signal</TableHead>
@@ -2318,8 +2305,8 @@ function DashboardSidebar({
                 <BrandLogo />
                 <span className="grid gap-1 text-left">
                   <span className="truncate font-medium">Rinci Hub</span>
-                  <span className="pixel-type truncate text-[10px] text-faint">
-                    Email API
+                  <span className="truncate text-[11.5px] text-faint">
+                    Email, AI and workflows
                   </span>
                 </span>
               </a>
@@ -2328,38 +2315,42 @@ function DashboardSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel className="pixel-type text-[10px] text-faint">
-            Dashboard
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {pages.map((page) => {
-                const Icon = page.icon;
-                return (
-                  <SidebarMenuItem key={page.id}>
-                    <SidebarMenuButton
-                      asChild
-                      isActive={activePage === page.id}
-                      tooltip={page.label}
-                    >
-                      <a
-                        aria-current={
-                          activePage === page.id ? "page" : undefined
-                        }
-                        href={dashboardPagePath(page.id)}
-                        onClick={() => setOpenMobile(false)}
-                      >
-                        <Icon />
-                        <span>{page.label}</span>
-                      </a>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {dashboardGroups.map((group) => {
+          const groupPages = pages.filter((page) => page.group === group);
+          if (groupPages.length === 0) return null;
+          return (
+            <SidebarGroup key={group}>
+              <SidebarGroupLabel className="text-[11.5px] font-medium text-faint">
+                {group}
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {groupPages.map((page) => {
+                    const Icon = page.icon;
+                    return (
+                      <SidebarMenuItem key={page.id}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={activePage === page.id}
+                          tooltip={page.label}
+                        >
+                          <a
+                            aria-current={activePage === page.id ? "page" : undefined}
+                            href={dashboardPagePath(page.id)}
+                            onClick={() => setOpenMobile(false)}
+                          >
+                            <Icon />
+                            <span>{page.label}</span>
+                          </a>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          );
+        })}
       </SidebarContent>
       <SidebarFooter className="p-3">
         <SidebarMenu>
@@ -2375,7 +2366,7 @@ function DashboardSidebar({
                   <span className="truncate text-sm font-medium">
                     {session.user.email}
                   </span>
-                  <span className="pixel-type truncate text-[10px] text-faint">
+                  <span className="truncate text-[11.5px] text-faint">
                     {session.user.role}
                   </span>
                 </span>
@@ -2389,7 +2380,7 @@ function DashboardSidebar({
   );
 }
 
-function Dashboard({
+export function Dashboard({
   session,
   onLogout,
   onSessionChange,
@@ -2592,7 +2583,7 @@ function Dashboard({
           <Card className="pixel-grid overflow-hidden shadow-none">
             <CardHeader className="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
               <div>
-                <CardDescription className="pixel-type text-[10.5px] text-faint">
+                <CardDescription className="text-[12px] font-medium text-dim">
                   {scope === "all" ? "All workspace data" : "Current account"}
                 </CardDescription>
                 <CardTitle className="mt-3 max-w-[28ch] text-[28px] leading-tight font-medium tracking-tight text-balance">
@@ -2609,64 +2600,40 @@ function Dashboard({
                 {summary.totals.failedEmails24h > 0 ? "attention" : "stable"}
               </StatusBadge>
             </CardHeader>
-            <CardContent>
-              <div className="grid gap-4 border-t border-line pt-4 md:grid-cols-3">
-                <div className="grid gap-1">
-                  <span className="pixel-type text-[10.5px] text-faint">
-                    Request volume
-                  </span>
-                  <span className="text-lg font-medium tabular-nums">
-                    {formatCount(summary.totals.requests24h)} in 24h
-                  </span>
-                </div>
-                <div className="grid gap-1">
-                  <span className="pixel-type text-[10.5px] text-faint">
-                    Email creation
-                  </span>
-                  <span className="text-lg font-medium tabular-nums">
-                    {formatCount(summary.totals.emails24h)} in 24h
-                  </span>
-                </div>
-                <div className="grid gap-1">
-                  <span className="pixel-type text-[10.5px] text-faint">
-                    Failure rate
-                  </span>
-                  <span className="text-lg font-medium tabular-nums">
-                    {formatPercent(analytics.totals.failureRate)}
-                  </span>
-                </div>
-              </div>
-            </CardContent>
           </Card>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
-              label="Requests"
-              value={formatCount(summary.totals.requests)}
-              hint={`${scope === "all" ? "All users" : "Your account"} all time`}
+              label="Requests, 24h"
+              value={formatCount(summary.totals.requests24h)}
+              hint={`${formatCount(summary.totals.requests)} all time`}
               icon={ActivityIcon}
             />
             <MetricCard
-              label="24h requests"
-              value={formatCount(summary.totals.requests24h)}
-              hint="Recent protected API traffic"
-              icon={Clock3Icon}
-            />
-            <MetricCard
-              label="Emails"
-              value={formatCount(summary.totals.emails)}
-              hint={`${formatCount(summary.totals.emails24h)} created in 24h`}
+              label="Emails, 24h"
+              value={formatCount(summary.totals.emails24h)}
+              hint={`${formatCount(summary.totals.emails)} all time`}
               icon={MailIcon}
             />
             <MetricCard
-              label="24h failures"
-              value={formatCount(
-                summary.totals.errors24h + summary.totals.failedEmails24h,
-              )}
-              hint="API errors and failed emails"
+              label="Failure rate"
+              value={formatPercent(analytics.totals.failureRate)}
+              hint={`${formatCount(summary.totals.errors24h)} API errors in 24h`}
               icon={AlertTriangleIcon}
             />
+            <MetricCard
+              label="Average latency"
+              value={`${formatCount(analytics.totals.averageDurationMs)}ms`}
+              hint="Across authenticated API routes"
+              icon={Clock3Icon}
+            />
           </section>
-          <AnalyticsPanel analytics={analytics} />
+          <p className="text-sm text-muted-foreground">
+            Breakdowns by status, provider and route are on{" "}
+            <a className="text-foreground underline underline-offset-4 hover:text-signal" href={dashboardPagePath("analytics")}>
+              Analytics
+            </a>
+            .
+          </p>
         </>
       );
     }
@@ -2778,7 +2745,7 @@ function Dashboard({
                 <span>
                   {session.method === "session"
                     ? "Signed in with your account (session cookie)."
-                    : "Tokens remain in session storage only."}
+                    : "API-key sign-ins are kept for this browser tab only."}
                 </span>
               </div>
             </CardContent>
@@ -2814,11 +2781,13 @@ function Dashboard({
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
-              <ScopeSwitch
-                scope={scope}
-                disabled={!manager}
-                onChange={updateScope}
-              />
+              {activePageMeta.scoped ? (
+                <ScopeSwitch
+                  scope={scope}
+                  disabled={!manager}
+                  onChange={updateScope}
+                />
+              ) : null}
               <Button
                 aria-label="Refresh dashboard"
                 disabled={isFetching}
@@ -2857,120 +2826,3 @@ function Dashboard({
     </SidebarProvider>
   );
 }
-
-// Signed out, the sign-in path and dashboard links show the sign-in form;
-// anything else (the root, in-page anchors) shows the landing page.
-function wantsSignIn(hash: string) {
-  return (
-    hash === signInPath ||
-    dashboardPages.some((page) => hash === dashboardPagePath(page.id))
-  );
-}
-
-function App() {
-  const [session, setSession] = useState<AuthSession | null>(null);
-  const [booting, setBooting] = useState(true);
-  const [hash, setHash] = useState(() => window.location.hash);
-
-  useEffect(() => {
-    function syncHash() {
-      setHash(window.location.hash);
-    }
-
-    window.addEventListener("hashchange", syncHash);
-    return () => window.removeEventListener("hashchange", syncHash);
-  }, []);
-
-  // The dashboard titles each page; signed out, go back to the plain name.
-  useEffect(() => {
-    if (!session) document.title = "Rinci Hub";
-  }, [session]);
-
-  // A stored API/service key wins; otherwise use the Better Auth session cookie.
-  useEffect(() => {
-    let cancelled = false;
-    restoreSession()
-      .then((restored) => {
-        if (!cancelled && restored) setSession(restored);
-      })
-      .finally(() => {
-        if (!cancelled) setBooting(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function logout() {
-    await signOut();
-    queryClient.clear();
-    window.history.replaceState(null, "", signInPath);
-    setHash(signInPath);
-    setSession(null);
-  }
-
-  if (booting) {
-    return (
-      <main className="flex min-h-[100dvh] flex-col items-center justify-center gap-5 bg-ink p-6">
-        <PixelLogo label="Rinci Hub" mark width={36} />
-        <p className="pixel-type text-[11px] text-faint" role="status">
-          Loading your saved session
-        </p>
-      </main>
-    );
-  }
-
-  if (hash.startsWith(resetPasswordPath)) return <ResetPasswordPage />;
-
-  const invitationId = inviteIdFromHash(hash);
-  if (invitationId) {
-    return (
-      <InvitePage
-        invitationId={invitationId}
-        onSession={(nextSession) => {
-          setHash(window.location.hash);
-          setSession(nextSession);
-        }}
-        onSignOut={() => {
-          void signOut().then(() => {
-            queryClient.clear();
-            setSession(null);
-          });
-        }}
-        session={session}
-      />
-    );
-  }
-
-  if (!session) {
-    if (!wantsSignIn(hash)) return <Landing />;
-    return (
-      <SignInPage
-        onLogin={(nextSession) => {
-          if (window.location.hash === signInPath) {
-            window.history.replaceState(null, "", dashboardPagePath("overview"));
-          }
-          setSession(nextSession);
-        }}
-      />
-    );
-  }
-
-  return (
-    <Dashboard
-      onLogout={() => void logout()}
-      onSessionChange={setSession}
-      session={session}
-    />
-  );
-}
-
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <TooltipProvider>
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
-    </TooltipProvider>
-  </React.StrictMode>,
-);
