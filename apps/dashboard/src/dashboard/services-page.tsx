@@ -404,6 +404,9 @@ function AccountModal({
         </FormField>
       ) : null}
 
+      {/* A custom service's own settings sit with its slug. */}
+      {preset ? null : overrides}
+
       <FormRow>
         <FormField error={shown.name} htmlFor="service-name" label="Name" required>
           <Input
@@ -454,11 +457,6 @@ function AccountModal({
         />
       </FormField>
 
-      <label className="flex items-center gap-2 text-sm">
-        <Checkbox aria-label="Enabled" checked={form.enabled} onCheckedChange={(value) => set("enabled", value)} />
-        Enabled
-      </label>
-
       {preset ? (
         <div className="grid gap-4">
           <Button
@@ -473,9 +471,12 @@ function AccountModal({
           </Button>
           {showAdvanced ? overrides : null}
         </div>
-      ) : (
-        overrides
-      )}
+      ) : null}
+
+      <label className="flex items-center gap-2 border-t pt-4 text-sm">
+        <Checkbox aria-label="Enabled" checked={form.enabled} onCheckedChange={(value) => set("enabled", value)} />
+        Enabled
+      </label>
     </FormModal>
   );
 }

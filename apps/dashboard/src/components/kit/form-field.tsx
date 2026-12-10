@@ -24,7 +24,7 @@ export function FormField({
   children: ReactNode;
 }) {
   return (
-    <div className={cn("grid min-w-0 gap-1.5", className)}>
+    <div className={cn("grid min-w-0 content-start gap-1.5", className)}>
       <label className="text-sm font-medium text-paper" htmlFor={htmlFor}>
         {label}
         {required ? (
@@ -47,5 +47,5 @@ export function FormField({
 
 /** Two fields side by side on wide screens, stacked on phones. */
 export function FormRow({ children }: { children: ReactNode }) {
-  return <div className="grid gap-4 sm:grid-cols-2">{children}</div>;
+  return <div className="grid items-start gap-4 sm:grid-cols-2">{children}</div>;
 }
