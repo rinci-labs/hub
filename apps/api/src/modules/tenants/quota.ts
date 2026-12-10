@@ -15,6 +15,7 @@ const limiters = {
   emails: new RateLimiter({ keyPrefix: "tenant-emails", limit: 120, windowMs: 60_000 }),
   aiRequests: new RateLimiter({ keyPrefix: "tenant-ai-requests", limit: 60, windowMs: 60_000 }),
   aiTokens: new RateLimiter({ keyPrefix: "tenant-ai-tokens", limit: 1_000_000, windowMs: 24 * 3600_000 }),
+  services: new RateLimiter({ keyPrefix: "tenant-service-requests", limit: 120, windowMs: 60_000 }),
 };
 
 export function emailsPerMinute(settings: TenantSettings): number {
@@ -30,7 +31,22 @@ export function aiTokensPerDay(settings: TenantSettings): number {
   return settings.aiTokensPerDay ?? env.TENANT_DEFAULT_AI_TOKENS_PER_DAY;
 }
 
+export function serviceRequestsPerMinute(settings: TenantSettings): number {
+  return settings.serviceRequestsPerMinute ?? env.TENANT_DEFAULT_SERVICE_REQUESTS_PER_MINUTE;
+}
+
 export const TenantQuota = {
+  /** Count one service gateway call; throws 429 once the per-minute budget is spent. */
+  async consumeServiceRequest(tenant: TenantRef): Promise<void> {
+    const rate = await limiters.services.increment(tenant.id, serviceRequestsPerMinute(tenant.settings));
+    if (rate.exceeded) {
+      logger.warn({ limit: rate.limit }, "Tenant service gateway rate limit exceeded");
+      throw ErrorResponses.tooManyRequests(
+        `Tenant service gateway limit of ${rate.limit} calls/minute exceeded; retry in ${rate.retryAfterSec}s`,
+      );
+    }
+  },
+
   /** Count one email; throws 429 once the per-minute budget is spent. */
   async consumeEmail(tenant: TenantRef): Promise<void> {
     const rate = await limiters.emails.increment(tenant.id, emailsPerMinute(tenant.settings));

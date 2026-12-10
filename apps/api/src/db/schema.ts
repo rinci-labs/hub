@@ -35,7 +35,7 @@ export const tenantStatus = pgEnum("tenant_status", ["active", "suspended"]);
 export const tenantRole = pgEnum("tenant_role", ["owner", "admin", "member"]);
 export const domainStatus = pgEnum("domain_status", ["pending", "verified"]);
 export const aiProvider = pgEnum("ai_provider", ["anthropic", "openai", "gemini"]);
-export const usageKind = pgEnum("usage_kind", ["email", "ai", "task", "workflow"]);
+export const usageKind = pgEnum("usage_kind", ["email", "ai", "task", "workflow", "service"]);
 export const workflowRunStatus = pgEnum("workflow_run_status", [
   "queued",
   "running",
@@ -64,6 +64,8 @@ export interface TenantSettings {
   aiRequestsPerMinute?: number;
   /** Input + output tokens per rolling 24h window; 0 = unlimited. */
   aiTokensPerDay?: number;
+  /** Calls through the service gateway (/api/services/...) per minute. */
+  serviceRequestsPerMinute?: number;
 }
 
 export const tenants = pgTable(
@@ -267,6 +269,53 @@ export const tenantAiProviders = pgTable(
       table.priority,
     ),
     tenantNameIdx: uniqueIndex("tenant_ai_providers_tenant_name_idx").on(table.tenantId, table.name),
+  }),
+);
+
+export interface TenantServiceAccountConfig {
+  /** API base URL; required when the service has no preset. */
+  baseUrl?: string;
+  /** How the key is sent: Authorization bearer, a named header, a query parameter, or HTTP basic. */
+  authType?: "bearer" | "header" | "query" | "basic";
+  /** Header or query parameter name for "header" and "query". */
+  authName?: string;
+}
+
+/** An account for an outside API (Firecrawl, Tavily, a custom service...). */
+export const tenantServiceAccounts = pgTable(
+  "tenant_service_accounts",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Slug in the proxy path: /api/services/<service>/... */
+    service: text("service").notNull(),
+    name: text("name").notNull(),
+    priority: integer("priority").notNull().default(0),
+    enabled: boolean("enabled").notNull().default(true),
+    config: jsonb("config").$type<TenantServiceAccountConfig>().notNull().default({}),
+    /** AES-256-GCM encrypted API key (see libs/secrets). */
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantServiceIdx: index("tenant_service_accounts_tenant_service_idx").on(
+      table.tenantId,
+      table.service,
+      table.priority,
+    ),
+    tenantNameIdx: uniqueIndex("tenant_service_accounts_tenant_name_idx").on(table.tenantId, table.name),
   }),
 );
 
@@ -708,6 +757,7 @@ export const schema = {
   tenantDomains,
   tenantEmailProviders,
   tenantAiProviders,
+  tenantServiceAccounts,
   usageRecords,
   workflows,
   workflowRuns,

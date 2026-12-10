@@ -275,6 +275,9 @@ platform admin sets `allowPlatformAi`. Tenants can add their own keys. See
 | `TENANT_DEFAULT_REQUESTS_PER_MINUTE` | `600` | Per tenant, unless the tenant has its own setting. |
 | `TENANT_DEFAULT_EMAILS_PER_MINUTE` | `120` | Emails accepted per tenant per minute. |
 | `TENANT_DEFAULT_AI_REQUESTS_PER_MINUTE` | `60` | AI calls per tenant per minute. |
+| `TENANT_DEFAULT_SERVICE_REQUESTS_PER_MINUTE` | `120` | Service gateway calls per tenant per minute. |
+| `SERVICE_REQUEST_TIMEOUT_MS` | `120000` | Time limit for one call to an outside service. |
+| `SERVICE_MAX_BODY_BYTES` | `10485760` | Largest request body the service gateway accepts. |
 | `TENANT_DEFAULT_AI_TOKENS_PER_DAY` | `1000000` | Input + output tokens per rolling 24 hours; `0` disables the cap. |
 | `TENANT_MAX_OWNED_PER_USER` | `5` | Tenants a non-admin user may own. |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`. |
