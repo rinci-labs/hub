@@ -17,6 +17,7 @@ import {
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
+  KeyRoundIcon,
   LogOutIcon,
   MailIcon,
   PowerIcon,
@@ -38,6 +39,7 @@ import {
 } from "./dashboard/routes";
 import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
 import { AiPage } from "./dashboard/ai-page";
+import { ServicesPage } from "./dashboard/services-page";
 import { WorkflowsPage } from "./dashboard/workflows-page";
 import { loadSession, rememberTenant } from "./session";
 import {
@@ -71,8 +73,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
   FieldDescription,
-  FieldError,
-  FieldGroup,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -80,6 +80,7 @@ import {
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -110,6 +111,14 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  FormField,
+  FormModal,
+  FormRow,
+  ResourceTable,
+  SectionCard,
+  useConfirm,
+} from "@/components/kit";
 import { cn } from "@/lib/utils";
 
 const numberFormatter = new Intl.NumberFormat("en");
@@ -217,7 +226,7 @@ function DetailDialogContent({
   children: React.ReactNode;
 }) {
   return (
-    <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+    <DialogContent size="lg">
       {children}
     </DialogContent>
   );
@@ -467,15 +476,26 @@ function ProviderRail({
   pending: boolean;
   onUpdate: (config: ProvidersConfigInput) => void;
 }) {
+  const confirm = useConfirm();
   // Render in routing order; disabled providers sort last.
   const ordered = [...providers].sort((a, b) => a.order - b.order);
   const enabledNames = ordered
     .filter((provider) => provider.role !== "disabled")
     .map((provider) => provider.name);
 
-  function toggle(provider: ProviderStatus) {
-    const enabled = provider.role === "disabled";
-    onUpdate({ enabled: { [provider.name]: enabled } });
+  async function toggle(provider: ProviderStatus) {
+    const enable = provider.role === "disabled";
+    if (!enable) {
+      const confirmed = await confirm({
+        title: `Disable ${provider.name}?`,
+        description:
+          "Nothing is routed to this provider until it is enabled again. The remaining providers keep their order.",
+        confirmLabel: "Disable provider",
+        destructive: true,
+      });
+      if (!confirmed) return;
+    }
+    onUpdate({ enabled: { [provider.name]: enable } });
   }
 
   function move(provider: ProviderStatus, direction: -1 | 1) {
@@ -488,89 +508,186 @@ function ProviderRail({
   }
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Providers</CardTitle>
-        <CardDescription>
-          {manager
-            ? "Toggle providers and set routing order"
-            : "Routing order and readiness"}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {ordered.map((provider) => {
-          const isEnabled = provider.role !== "disabled";
-          const enabledIndex = enabledNames.indexOf(provider.name);
-          return (
-            <div
-              className="flex items-center justify-between gap-3 rounded-lg border p-3"
-              key={provider.name}
-            >
-              <div className="min-w-0">
-                <p className="font-semibold uppercase">{provider.name}</p>
-                <p className="truncate text-sm text-muted-foreground">
-                  {provider.host ?? provider.endpoint ?? "Not configured"}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <StatusBadge
-                  tone={
-                    !isEnabled
-                      ? "neutral"
-                      : provider.configured
-                        ? "good"
-                        : "warn"
-                  }
-                >
-                  {provider.role}
-                </StatusBadge>
+    <SectionCard
+      description={
+        manager
+          ? "Enable providers and set the routing order"
+          : "Routing order and readiness"
+      }
+      title="Providers"
+    >
+      {ordered.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No providers configured.</p>
+      ) : (
+        <ul className="grid gap-2">
+          {ordered.map((provider) => {
+            const isEnabled = provider.role !== "disabled";
+            const enabledIndex = enabledNames.indexOf(provider.name);
+            return (
+              <li
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border p-3"
+                key={provider.name}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate font-medium uppercase">{provider.name}</p>
+                    <StatusBadge
+                      tone={
+                        !isEnabled
+                          ? "neutral"
+                          : provider.configured
+                            ? "good"
+                            : "warn"
+                      }
+                    >
+                      {provider.role}
+                    </StatusBadge>
+                  </div>
+                  <p className="truncate text-sm text-muted-foreground">
+                    {provider.host ?? provider.endpoint ?? "Not configured"}
+                  </p>
+                </div>
                 {manager ? (
-                  <>
+                  <div className="flex shrink-0 items-center gap-1">
                     {isEnabled ? (
-                      <div className="flex flex-col">
+                      <>
                         <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-5 w-6"
                           aria-label={`Move ${provider.name} up`}
                           disabled={pending || enabledIndex <= 0}
                           onClick={() => move(provider, -1)}
+                          size="icon-sm"
+                          variant="outline"
                         >
-                          <ChevronUpIcon className="h-4 w-4" />
+                          <ChevronUpIcon />
                         </Button>
                         <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-5 w-6"
                           aria-label={`Move ${provider.name} down`}
                           disabled={
                             pending || enabledIndex >= enabledNames.length - 1
                           }
                           onClick={() => move(provider, 1)}
+                          size="icon-sm"
+                          variant="outline"
                         >
-                          <ChevronDownIcon className="h-4 w-4" />
+                          <ChevronDownIcon />
                         </Button>
-                      </div>
+                      </>
                     ) : null}
                     <Button
-                      size="icon"
-                      variant={isEnabled ? "secondary" : "ghost"}
                       aria-label={`${isEnabled ? "Disable" : "Enable"} ${provider.name}`}
+                      className="min-w-[5.5rem]"
                       disabled={pending}
-                      onClick={() => toggle(provider)}
+                      onClick={() => void toggle(provider)}
+                      size="sm"
+                      variant="outline"
                     >
-                      <PowerIcon className="h-4 w-4" />
+                      <PowerIcon data-icon="inline-start" />
+                      {isEnabled ? "Disable" : "Enable"}
                     </Button>
-                  </>
+                  </div>
                 ) : null}
-              </div>
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </SectionCard>
   );
 }
+
+/** First validation message of a TanStack Form field, or null. */
+function firstError(errors: readonly unknown[]): string | null {
+  const error = errors.find(Boolean);
+  return error ? String(error) : null;
+}
+
+/**
+ * Shows a secret that the API returns only once (a new or renewed API key),
+ * with a copy button. Keeps the last value while the modal animates closed.
+ */
+function OneTimeKeyDialog({
+  title,
+  secret,
+  onClose,
+}: {
+  title: string;
+  secret: { token: string; description: string } | null;
+  onClose: () => void;
+}) {
+  const [shown, setShown] = useState(secret);
+  if (secret && secret.token !== shown?.token) setShown(secret);
+
+  return (
+    <Dialog
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      open={Boolean(secret)}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{shown?.description}</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <Alert>
+            <KeyRoundIcon />
+            <AlertDescription>
+              This is the only time the full key is shown. Copy it now and
+              store it somewhere safe.
+            </AlertDescription>
+          </Alert>
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+            <code className="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 font-mono text-xs break-all select-all">
+              {shown?.token}
+            </code>
+            <CopyButton
+              className="shrink-0"
+              label="Copy API key"
+              size="sm"
+              value={shown?.token ?? ""}
+              variant="outline"
+            >
+              <CopyIcon data-icon="inline-start" />
+              Copy key
+            </CopyButton>
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button onClick={onClose}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const registerScopeOptions = [
+  {
+    name: "sendScope",
+    label: "Email sending",
+    description: "Allow POST /api/emails.",
+  },
+  {
+    name: "taskScope",
+    label: "Task enqueue",
+    description: "Allow scheduled task creation.",
+  },
+  {
+    name: "aiScope",
+    label: "AI gateway",
+    description: "Allow POST /api/ai/chat (uses the tenant AI budget).",
+  },
+  {
+    name: "workflowScope",
+    label: "Workflow runs",
+    description: "Allow starting and reading workflow runs.",
+  },
+  {
+    name: "servicesScope",
+    label: "Service gateway",
+    description: "Allow calls to outside APIs through /api/services.",
+  },
+] as const;
 
 function RegisterUserPanel({
   client,
@@ -581,9 +698,10 @@ function RegisterUserPanel({
   disabled: boolean;
   onRegistered: () => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{
-    email: string;
     token: string;
+    description: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
@@ -594,6 +712,7 @@ function RegisterUserPanel({
       taskScope: false,
       aiScope: false,
       workflowScope: false,
+      servicesScope: false,
     },
     onSubmit: async ({ value, formApi }) => {
       setResult(null);
@@ -603,43 +722,66 @@ function RegisterUserPanel({
       if (value.taskScope) scopes.push("tasks:enqueue");
       if (value.aiScope) scopes.push("ai:invoke");
       if (value.workflowScope) scopes.push("workflows:run");
+      if (value.servicesScope) scopes.push("services:invoke");
       const response = await client.registerUser({
         email: value.email.trim(),
         name: value.name.trim() || undefined,
         scopes,
       });
       setResult({
-        email: response.user.email,
         token: response.apiKey.token.trim(),
+        description: `Created ${response.user.email} with a new API key.`,
       });
       formApi.reset();
+      setOpen(false);
       await onRegistered();
     },
   });
 
+  function openForm() {
+    form.reset();
+    setError(null);
+    setOpen(true);
+  }
+
+  function submit() {
+    setError(null);
+    void form.handleSubmit().catch((err) => {
+      setError(err instanceof Error ? err.message : "Registration failed");
+    });
+  }
+
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Register user</CardTitle>
-        <CardDescription>
-          Service-key and manager-only API issuance
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            void form.handleSubmit().catch((err) => {
-              setResult(null);
-              setError(
-                err instanceof Error ? err.message : "Registration failed",
-              );
-            });
-          }}
-        >
-          <FieldGroup>
-            <div className="grid gap-3 sm:grid-cols-2">
+    <>
+      <SectionCard
+        action={
+          <Button disabled={disabled} onClick={openForm}>
+            <UserPlusIcon data-icon="inline-start" />
+            Register user
+          </Button>
+        }
+        description="Create a user and issue their first API key. The key is shown once."
+        title="Register user"
+      />
+      <form.Subscribe
+        selector={(state) =>
+          [state.canSubmit, state.isSubmitting, state.values.email] as const
+        }
+      >
+        {([canSubmit, isSubmitting, email]) => (
+          <FormModal
+            canSubmit={!disabled && canSubmit && email.trim().length > 0}
+            description="The user gets the scopes you choose. Their API key is shown once after creation."
+            error={error}
+            onOpenChange={setOpen}
+            onSubmit={submit}
+            open={open}
+            pending={isSubmitting}
+            pendingLabel="Creating..."
+            submitLabel="Create user and key"
+            title="Register user"
+          >
+            <FormRow>
               <form.Field
                 name="email"
                 validators={{
@@ -650,178 +792,77 @@ function RegisterUserPanel({
                 }}
               >
                 {(field) => (
-                  <Field data-invalid={field.state.meta.errors.length > 0}>
-                    <FieldLabel htmlFor={field.name}>Email</FieldLabel>
+                  <FormField
+                    error={firstError(field.state.meta.errors)}
+                    htmlFor="register-email"
+                    label="Email"
+                    required
+                  >
                     <Input
-                      id={field.name}
-                      disabled={disabled}
-                      value={field.state.value}
-                      onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
-                      placeholder="name@example.com"
                       aria-invalid={field.state.meta.errors.length > 0}
+                      disabled={disabled}
+                      id="register-email"
+                      onBlur={field.handleBlur}
+                      onChange={(event) => field.handleChange(event.target.value)}
+                      placeholder="name@example.com"
+                      type="email"
+                      value={field.state.value}
                     />
-                    <FieldError errors={field.state.meta.errors} />
-                  </Field>
+                  </FormField>
                 )}
               </form.Field>
               <form.Field name="name">
                 {(field) => (
-                  <Field>
-                    <FieldLabel htmlFor={field.name}>Name</FieldLabel>
+                  <FormField htmlFor="register-name" label="Name">
                     <Input
-                      id={field.name}
                       disabled={disabled}
-                      value={field.state.value}
+                      id="register-name"
                       onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
+                      onChange={(event) => field.handleChange(event.target.value)}
                       placeholder="Optional"
+                      value={field.state.value}
                     />
-                  </Field>
+                  </FormField>
                 )}
               </form.Field>
-            </div>
+            </FormRow>
             <FieldSet>
               <FieldLegend variant="label">Scopes</FieldLegend>
               <div className="grid gap-3 sm:grid-cols-2">
-                <form.Field name="sendScope">
-                  {(field) => (
-                    <Field orientation="horizontal">
-                      <Checkbox
-                        checked={field.state.value}
-                        disabled={disabled}
-                        onCheckedChange={(checked) =>
-                          field.handleChange(checked === true)
-                        }
-                      />
-                      <div>
-                        <FieldLabel>Email sending</FieldLabel>
-                        <FieldDescription>
-                          Allow POST /api/emails.
-                        </FieldDescription>
-                      </div>
-                    </Field>
-                  )}
-                </form.Field>
-                <form.Field name="taskScope">
-                  {(field) => (
-                    <Field orientation="horizontal">
-                      <Checkbox
-                        checked={field.state.value}
-                        disabled={disabled}
-                        onCheckedChange={(checked) =>
-                          field.handleChange(checked === true)
-                        }
-                      />
-                      <div>
-                        <FieldLabel>Task enqueue</FieldLabel>
-                        <FieldDescription>
-                          Allow scheduled task creation.
-                        </FieldDescription>
-                      </div>
-                    </Field>
-                  )}
-                </form.Field>
-                <form.Field name="aiScope">
-                  {(field) => (
-                    <Field orientation="horizontal">
-                      <Checkbox
-                        checked={field.state.value}
-                        disabled={disabled}
-                        onCheckedChange={(checked) =>
-                          field.handleChange(checked === true)
-                        }
-                      />
-                      <div>
-                        <FieldLabel>AI gateway</FieldLabel>
-                        <FieldDescription>
-                          Allow POST /api/ai/chat (uses the tenant AI budget).
-                        </FieldDescription>
-                      </div>
-                    </Field>
-                  )}
-                </form.Field>
-                <form.Field name="workflowScope">
-                  {(field) => (
-                    <Field orientation="horizontal">
-                      <Checkbox
-                        checked={field.state.value}
-                        disabled={disabled}
-                        onCheckedChange={(checked) =>
-                          field.handleChange(checked === true)
-                        }
-                      />
-                      <div>
-                        <FieldLabel>Workflow runs</FieldLabel>
-                        <FieldDescription>
-                          Allow starting and reading workflow runs.
-                        </FieldDescription>
-                      </div>
-                    </Field>
-                  )}
-                </form.Field>
+                {registerScopeOptions.map((option) => (
+                  <form.Field key={option.name} name={option.name}>
+                    {(field) => (
+                      <Field
+                        className="rounded-lg border p-3"
+                        orientation="horizontal"
+                      >
+                        <Checkbox
+                          aria-label={option.label}
+                          checked={field.state.value}
+                          disabled={disabled}
+                          onCheckedChange={(checked) =>
+                            field.handleChange(checked === true)
+                          }
+                        />
+                        <div className="min-w-0">
+                          <FieldLabel>{option.label}</FieldLabel>
+                          <FieldDescription>{option.description}</FieldDescription>
+                        </div>
+                      </Field>
+                    )}
+                  </form.Field>
+                ))}
               </div>
             </FieldSet>
-            <form.Subscribe
-              selector={(state) => [
-                state.canSubmit,
-                state.isSubmitting,
-                state.values.email,
-              ]}
-            >
-              {([canSubmit, isSubmitting, email]) => {
-                const emailValue = String(email);
-                return (
-                  <Button
-                    type="submit"
-                    disabled={
-                      disabled ||
-                      !canSubmit ||
-                      Boolean(isSubmitting) ||
-                      !emailValue.trim()
-                    }
-                    className="w-full sm:w-fit"
-                  >
-                    <UserPlusIcon data-icon="inline-start" />
-                    {isSubmitting ? "Creating..." : "Create user and key"}
-                  </Button>
-                );
-              }}
-            </form.Subscribe>
-            {result ? (
-              <Alert>
-                <AlertDescription className="grid gap-2">
-                  <span>Created {result.email}.</span>
-                  <div className="flex min-w-0 items-center gap-2">
-                    <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
-                      {result.token}
-                    </code>
-                    <CopyButton
-                      value={result.token}
-                      label="Copy API key"
-                      size="sm"
-                      variant="outline"
-                    >
-                      <CopyIcon data-icon="inline-start" />
-                      Copy API key
-                    </CopyButton>
-                  </div>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {error ? (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-          </FieldGroup>
-        </form>
-      </CardContent>
-    </Card>
+          </FormModal>
+        )}
+      </form.Subscribe>
+      <OneTimeKeyDialog
+        onClose={() => setResult(null)}
+        secret={result}
+        title="User registered"
+      />
+    </>
   );
 }
 
@@ -832,7 +873,10 @@ function SendEmailPanel({
   client: ApiClient;
   onSent: () => Promise<void>;
 }) {
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
   const form = useForm({
     defaultValues: {
       to: "",
@@ -847,248 +891,266 @@ function SendEmailPanel({
         subject: value.subject,
         ...(value.html ? { html: value.body } : { text: value.body }),
       });
-      setStatus(`Queued ${result.id}`);
+      setStatus({ tone: "success", message: `Queued ${result.id}` });
       await onSent();
     },
   });
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Send email</CardTitle>
-        <CardDescription>Resend-compatible POST /api/emails</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            void form.handleSubmit().catch((err) => {
-              setStatus(err instanceof Error ? err.message : "Send failed");
+    <SectionCard
+      description="Queue a message through the Resend-compatible POST /api/emails"
+      title="Send test email"
+    >
+      <form
+        className="grid gap-4"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void form.handleSubmit().catch((err) => {
+            setStatus({
+              tone: "error",
+              message: err instanceof Error ? err.message : "Send failed",
             });
+          });
+        }}
+      >
+        <FormRow>
+          <form.Field
+            name="to"
+            validators={{
+              onChange: ({ value }) =>
+                /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+                  ? undefined
+                  : "Use a valid recipient email.",
+            }}
+          >
+            {(field) => (
+              <FormField
+                error={firstError(field.state.meta.errors)}
+                htmlFor="send-email-to"
+                label="Recipient"
+                required
+              >
+                <Input
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  id="send-email-to"
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  placeholder="name@example.com"
+                  type="email"
+                  value={field.state.value}
+                />
+              </FormField>
+            )}
+          </form.Field>
+          <form.Field
+            name="subject"
+            validators={{
+              onChange: ({ value }) =>
+                value.trim() ? undefined : "Subject is required.",
+            }}
+          >
+            {(field) => (
+              <FormField
+                error={firstError(field.state.meta.errors)}
+                htmlFor="send-email-subject"
+                label="Subject"
+                required
+              >
+                <Input
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  id="send-email-subject"
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  value={field.state.value}
+                />
+              </FormField>
+            )}
+          </form.Field>
+        </FormRow>
+        <form.Field
+          name="body"
+          validators={{
+            onChange: ({ value }) =>
+              value.trim() ? undefined : "Body is required.",
           }}
         >
-          <FieldGroup>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <form.Field
-                name="to"
-                validators={{
-                  onChange: ({ value }) =>
-                    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-                      ? undefined
-                      : "Use a valid recipient email.",
-                }}
-              >
-                {(field) => (
-                  <Field data-invalid={field.state.meta.errors.length > 0}>
-                    <FieldLabel htmlFor={field.name}>Recipient</FieldLabel>
-                    <Input
-                      id={field.name}
-                      value={field.state.value}
-                      onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
-                      placeholder="name@example.com"
-                      aria-invalid={field.state.meta.errors.length > 0}
-                    />
-                    <FieldError errors={field.state.meta.errors} />
-                  </Field>
-                )}
-              </form.Field>
-              <form.Field
-                name="subject"
-                validators={{
-                  onChange: ({ value }) =>
-                    value.trim() ? undefined : "Subject is required.",
-                }}
-              >
-                {(field) => (
-                  <Field data-invalid={field.state.meta.errors.length > 0}>
-                    <FieldLabel htmlFor={field.name}>Subject</FieldLabel>
-                    <Input
-                      id={field.name}
-                      value={field.state.value}
-                      onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
-                      aria-invalid={field.state.meta.errors.length > 0}
-                    />
-                    <FieldError errors={field.state.meta.errors} />
-                  </Field>
-                )}
-              </form.Field>
-            </div>
-            <form.Field
-              name="body"
-              validators={{
-                onChange: ({ value }) =>
-                  value.trim() ? undefined : "Body is required.",
-              }}
+          {(field) => (
+            <FormField
+              error={firstError(field.state.meta.errors)}
+              htmlFor="send-email-body"
+              label="Body"
+              required
             >
-              {(field) => (
-                <Field data-invalid={field.state.meta.errors.length > 0}>
-                  <FieldLabel htmlFor={field.name}>Body</FieldLabel>
-                  <Textarea
-                    id={field.name}
-                    value={field.state.value}
-                    onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                    rows={6}
-                    aria-invalid={field.state.meta.errors.length > 0}
-                  />
-                  <FieldError errors={field.state.meta.errors} />
-                </Field>
-              )}
-            </form.Field>
-            <form.Field name="html">
-              {(field) => (
-                <Field orientation="horizontal">
-                  <Checkbox
-                    checked={field.state.value}
-                    onCheckedChange={(checked) =>
-                      field.handleChange(checked === true)
-                    }
-                  />
-                  <FieldLabel>Send body as HTML</FieldLabel>
-                </Field>
-              )}
-            </form.Field>
-            <form.Subscribe
-              selector={(state) => [
+              <Textarea
+                aria-invalid={field.state.meta.errors.length > 0}
+                id="send-email-body"
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+                rows={6}
+                value={field.state.value}
+              />
+            </FormField>
+          )}
+        </form.Field>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <form.Field name="html">
+            {(field) => (
+              <Field className="w-auto" orientation="horizontal">
+                <Checkbox
+                  aria-label="Send body as HTML"
+                  checked={field.state.value}
+                  onCheckedChange={(checked) =>
+                    field.handleChange(checked === true)
+                  }
+                />
+                <FieldLabel>Send body as HTML</FieldLabel>
+              </Field>
+            )}
+          </form.Field>
+          <form.Subscribe
+            selector={(state) =>
+              [
                 state.canSubmit,
                 state.isSubmitting,
                 state.values.to,
                 state.values.subject,
                 state.values.body,
-              ]}
-            >
-              {([canSubmit, isSubmitting, to, subject, body]) => {
-                const toValue = String(to);
-                const subjectValue = String(subject);
-                const bodyValue = String(body);
-                return (
-                  <Button
-                    type="submit"
-                    disabled={
-                      !canSubmit ||
-                      Boolean(isSubmitting) ||
-                      !toValue.trim() ||
-                      !subjectValue.trim() ||
-                      !bodyValue.trim()
-                    }
-                  >
-                    <SendIcon data-icon="inline-start" />
-                    {isSubmitting ? "Queueing..." : "Send test"}
-                  </Button>
-                );
-              }}
-            </form.Subscribe>
-            {status ? (
-              <Alert>
-                <AlertDescription>{status}</AlertDescription>
-              </Alert>
-            ) : null}
-          </FieldGroup>
-        </form>
-      </CardContent>
-    </Card>
+              ] as const
+            }
+          >
+            {([canSubmit, isSubmitting, to, subject, body]) => (
+              <Button
+                className="w-full sm:w-auto"
+                disabled={
+                  !canSubmit ||
+                  isSubmitting ||
+                  !to.trim() ||
+                  !subject.trim() ||
+                  !body.trim()
+                }
+                loading={isSubmitting}
+                type="submit"
+              >
+                {isSubmitting ? null : <SendIcon data-icon="inline-start" />}
+                {isSubmitting ? "Queueing..." : "Send test"}
+              </Button>
+            )}
+          </form.Subscribe>
+        </div>
+        {status ? (
+          <Alert variant={status.tone === "error" ? "destructive" : "default"}>
+            <AlertDescription>{status.message}</AlertDescription>
+          </Alert>
+        ) : null}
+      </form>
+    </SectionCard>
+  );
+}
+
+/** Search on the left, filters on the right; wraps onto two lines on phones. */
+function TableToolbar({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
   );
 }
 
 function UsersTable({ users }: { users: DashboardUser[] }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | DashboardUser["status"]>("all");
+  const filtered = users.filter(
+    (user) =>
+      (filter === "all" || user.status === filter) &&
+      matchesSearch([user.email, user.name, user.role, user.tenantRole], query),
+  );
+
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Users</CardTitle>
-        <CardDescription>Accounts, keys, and recorded activity</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-3">
-        <TableFrame className="hidden @3xl/page:block">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[34%]">User</TableHead>
-                <TableHead className="w-[16%]">Role</TableHead>
-                <TableHead className="w-[10%]">Keys</TableHead>
-                <TableHead className="w-[14%]">Requests</TableHead>
-                <TableHead className="w-[12%]">Emails</TableHead>
-                <TableHead className="w-[14%]">Last seen</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {users.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell className="min-w-0">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{user.email}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {user.name ?? "Unnamed"}
-                      </p>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge
-                      tone={user.status === "active" ? "good" : "bad"}
-                    >
-                      {user.role}
-                    </StatusBadge>
-                  </TableCell>
-                  <TableCell>{formatCount(user.apiKeyCount)}</TableCell>
-                  <TableCell>{formatCount(user.requestCount)}</TableCell>
-                  <TableCell>{formatCount(user.emailCount)}</TableCell>
-                  <TableCell>{formatDate(user.lastSeenAt)}</TableCell>
-                </TableRow>
-              ))}
-              {users.length === 0 ? (
-                <EmptyTableRow colSpan={6}>No users recorded.</EmptyTableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-        </TableFrame>
-        <div className="grid gap-2 @3xl/page:hidden">
-          {users.map((user) => (
-            <div
-              className="grid gap-3 rounded-lg border bg-background p-3"
-              key={user.id}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{user.email}</p>
-                  <p className="truncate text-sm text-muted-foreground">
-                    {user.name ?? "Unnamed"}
-                  </p>
-                </div>
-                <StatusBadge tone={user.status === "active" ? "good" : "bad"}>
-                  {user.role}
-                </StatusBadge>
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-sm">
-                <div>
-                  <p className="text-xs text-muted-foreground">Keys</p>
-                  <p className="font-medium">{formatCount(user.apiKeyCount)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Requests</p>
-                  <p className="font-medium">{formatCount(user.requestCount)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Emails</p>
-                  <p className="font-medium">{formatCount(user.emailCount)}</p>
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Last seen {formatDate(user.lastSeenAt)}
+    <SectionCard
+      description={`${filtered.length} of ${users.length} accounts, with keys and recorded activity`}
+      title="Users"
+    >
+      <TableToolbar>
+        <TableSearch
+          onChange={setQuery}
+          placeholder="Search email, name, or role"
+          value={query}
+        />
+        <ToggleGroup
+          aria-label="User status filter"
+          className="max-w-full overflow-x-auto"
+          onValueChange={(value) => {
+            if (value) setFilter(value as typeof filter);
+          }}
+          value={filter}
+        >
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="active">Active</ToggleGroupItem>
+          <ToggleGroupItem value="disabled">Disabled</ToggleGroupItem>
+        </ToggleGroup>
+      </TableToolbar>
+      <ResourceTable
+        aria-label="Users"
+        columns={[
+          {
+            id: "role",
+            header: "Role",
+            className: "w-[16%]",
+            cell: (user) => (
+              <StatusBadge tone={user.status === "active" ? "good" : "bad"}>
+                {user.role}
+              </StatusBadge>
+            ),
+          },
+          {
+            id: "keys",
+            header: "Keys",
+            className: "w-[10%]",
+            cell: (user) => formatCount(user.apiKeyCount),
+          },
+          {
+            id: "requests",
+            header: "Requests",
+            className: "w-[13%]",
+            cell: (user) => formatCount(user.requestCount),
+          },
+          {
+            id: "emails",
+            header: "Emails",
+            className: "w-[11%]",
+            cell: (user) => formatCount(user.emailCount),
+          },
+          {
+            id: "last-seen",
+            header: "Last seen",
+            className: "w-[16%]",
+            cell: (user) => formatDate(user.lastSeenAt),
+          },
+        ]}
+        empty={{
+          title: users.length === 0 ? "No users yet" : "No users match",
+          description:
+            users.length === 0
+              ? "Registered users appear here."
+              : "Try a different search or status.",
+        }}
+        primary={{
+          id: "user",
+          header: "User",
+          className: "w-[34%]",
+          cell: (user) => (
+            <div className="min-w-0">
+              <p className="truncate">{user.email}</p>
+              <p className="truncate text-sm font-normal text-muted-foreground">
+                {user.name ?? "Unnamed"}
               </p>
             </div>
-          ))}
-          {users.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No users recorded.</p>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
+          ),
+        }}
+        rowKey={(user) => user.id}
+        rows={filtered}
+      />
+    </SectionCard>
   );
 }
 
@@ -1109,8 +1171,7 @@ function CopyButton({
 }) {
   const [copied, setCopied] = useState(false);
 
-  async function copy(event: React.MouseEvent) {
-    event.stopPropagation();
+  async function copy() {
     await navigator.clipboard.writeText(value);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1200);
@@ -1121,7 +1182,7 @@ function CopyButton({
       aria-label={label}
       disabled={!value}
       className={className}
-      onClick={copy}
+      onClick={() => void copy()}
       size={size}
       variant={variant}
     >
@@ -1149,13 +1210,16 @@ function ApiKeysTable({
   pendingKeyActionId,
   onRevoke,
   onRenew,
+  onDismissRenewed,
 }: {
   apiKeys: DashboardApiKey[];
   renewedKey: RenewApiKeyResponse | null;
   pendingKeyActionId?: string;
   onRevoke: (apiKey: DashboardApiKey) => void;
   onRenew: (apiKey: DashboardApiKey) => void;
+  onDismissRenewed: () => void;
 }) {
+  const confirm = useConfirm();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "revoked" | "expired">(
     "all",
@@ -1211,243 +1275,188 @@ function ApiKeysTable({
     ].join("\t");
   }
 
+  async function renew(apiKey: DashboardApiKey) {
+    const confirmed = await confirm({
+      title: `Renew ${apiKey.name}?`,
+      description:
+        "A new secret is issued and the current key is revoked. Anything still using the old key stops working.",
+      confirmLabel: "Renew key",
+      destructive: false,
+    });
+    if (confirmed) onRenew(apiKey);
+  }
+
+  async function revoke(apiKey: DashboardApiKey) {
+    const confirmed = await confirm({
+      title: `Revoke ${apiKey.name}?`,
+      description: `Requests made with this key for ${apiKey.userEmail} will be rejected. This cannot be undone.`,
+      confirmLabel: "Revoke key",
+      destructive: true,
+    });
+    if (confirmed) onRevoke(apiKey);
+  }
+
   const visibleExport = filtered.map(exportLine).join("\n");
 
   return (
-    <Card className="shadow-none">
-      <CardHeader className="gap-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex flex-col gap-1">
-            <CardTitle>API keys</CardTitle>
-            <CardDescription>
-              Safe key inventory for service/admin review. Full secrets are only shown once at creation.
-            </CardDescription>
-          </div>
-          <CopyButton
-            value={visibleExport}
-            label="Copy visible API keys"
-            size="sm"
-            variant="outline"
-          >
-            <CopyIcon data-icon="inline-start" />
-            Copy visible
-          </CopyButton>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center">
-          <TableSearch
-            value={query}
-            onChange={setQuery}
-            placeholder="Search owner, key name, prefix, ID, or scope"
-          />
-          <ToggleGroup
-            aria-label="API key filter"
-            className="max-w-full overflow-x-auto"
-            onValueChange={(value) => {
-              if (value) setFilter(value as typeof filter);
-            }}
-            value={filter}
-          >
-            <ToggleGroupItem value="all">All</ToggleGroupItem>
-            <ToggleGroupItem value="active">Active</ToggleGroupItem>
-            <ToggleGroupItem value="revoked">Revoked</ToggleGroupItem>
-            <ToggleGroupItem value="expired">Expired</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-        {renewedKey ? (
-          <Alert>
-            <AlertDescription className="grid gap-2">
-              <span>Renewed {renewedKey.name}. Copy the new API key now.</span>
-              <div className="flex min-w-0 items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
-                  {renewedKey.token}
-                </code>
-                <CopyButton
-                  value={renewedKey.token.trim()}
-                  label="Copy renewed API key"
-                  size="sm"
-                  variant="outline"
-                >
-                  <CopyIcon data-icon="inline-start" />
-                  Copy API key
-                </CopyButton>
+    <SectionCard
+      action={
+        <CopyButton
+          value={visibleExport}
+          label="Copy visible API keys"
+          size="sm"
+          variant="outline"
+        >
+          <CopyIcon data-icon="inline-start" />
+          Copy visible
+        </CopyButton>
+      }
+      description="Key inventory for review. Full secrets are only shown once, at creation or renewal."
+      title="API keys"
+    >
+      <TableToolbar>
+        <TableSearch
+          value={query}
+          onChange={setQuery}
+          placeholder="Search owner, key name, prefix, ID, or scope"
+        />
+        <ToggleGroup
+          aria-label="API key filter"
+          className="max-w-full overflow-x-auto"
+          onValueChange={(value) => {
+            if (value) setFilter(value as typeof filter);
+          }}
+          value={filter}
+        >
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="active">Active</ToggleGroupItem>
+          <ToggleGroupItem value="revoked">Revoked</ToggleGroupItem>
+          <ToggleGroupItem value="expired">Expired</ToggleGroupItem>
+        </ToggleGroup>
+      </TableToolbar>
+      <ResourceTable
+        actions={(apiKey) => {
+          const locked =
+            Boolean(apiKey.revokedAt) || pendingKeyActionId === apiKey.id;
+          return [
+            {
+              label: "Renew",
+              icon: <RefreshCwIcon />,
+              disabled: locked,
+              onSelect: () => void renew(apiKey),
+            },
+            {
+              label: "Copy ID",
+              icon: <CopyIcon />,
+              onSelect: () => void navigator.clipboard.writeText(apiKey.id),
+            },
+            {
+              label: "Copy details",
+              icon: <CopyIcon />,
+              onSelect: () =>
+                void navigator.clipboard.writeText(exportLine(apiKey)),
+            },
+            {
+              label: "Revoke",
+              icon: <PowerIcon />,
+              destructive: true,
+              disabled: locked,
+              onSelect: () => void revoke(apiKey),
+            },
+          ];
+        }}
+        aria-label="API keys"
+        columns={[
+          {
+            id: "owner",
+            header: "Owner",
+            className: "w-[26%]",
+            cell: (apiKey) => (
+              <div className="min-w-0">
+                <p className="truncate">{apiKey.userEmail}</p>
+                <p className="truncate text-sm text-muted-foreground">
+                  {apiKey.userName ?? apiKey.userRole}
+                </p>
               </div>
-            </AlertDescription>
-          </Alert>
-        ) : null}
-      </CardHeader>
-      <CardContent className="grid gap-3">
-        <TableFrame className="hidden @3xl/page:block">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[25%]">Owner</TableHead>
-                <TableHead className="w-[25%]">Key</TableHead>
-                <TableHead className="w-[12%]">Status</TableHead>
-                <TableHead className="hidden w-[20%] @5xl/page:table-cell">Scopes</TableHead>
-                <TableHead className="hidden w-[10%] @4xl/page:table-cell">Last used</TableHead>
-                <TableHead className="w-[12%] text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((apiKey) => (
-                <TableRow key={apiKey.id}>
-                  <TableCell className="min-w-0">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{apiKey.userEmail}</p>
-                      <p className="truncate text-sm text-muted-foreground">
-                        {apiKey.userName ?? apiKey.userRole}
-                      </p>
-                    </div>
-                  </TableCell>
-                  <TableCell className="min-w-0">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{apiKey.name}</p>
-                      <div className="flex min-w-0 items-center gap-1">
-                        <code className="truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">
-                          {displayPrefix(apiKey)}
-                        </code>
-                        <Button
-                          aria-label={visible[apiKey.id] ? "Hide key prefix" : "Show key prefix"}
-                          onClick={() =>
-                            setVisible((current) => ({
-                              ...current,
-                              [apiKey.id]: !current[apiKey.id],
-                            }))
-                          }
-                          size="icon-sm"
-                          variant="ghost"
-                        >
-                          {visible[apiKey.id] ? <EyeOffIcon /> : <EyeIcon />}
-                        </Button>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge tone={keyTone(apiKey)}>{keyStatus(apiKey)}</StatusBadge>
-                  </TableCell>
-                  <TableCell className="hidden truncate text-muted-foreground lg:table-cell">
-                    {apiKey.scopes.join(", ")}
-                  </TableCell>
-                  <TableCell className="hidden @4xl/page:table-cell">
-                    {formatDate(apiKey.lastUsedAt)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <CopyButton value={exportLine(apiKey)} label="Copy safe key line" />
-                      <Button
-                        aria-label="Renew API key"
-                        disabled={
-                          Boolean(apiKey.revokedAt) ||
-                          pendingKeyActionId === apiKey.id
-                        }
-                        onClick={() => onRenew(apiKey)}
-                        size="icon-sm"
-                        variant="ghost"
-                      >
-                        <RefreshCwIcon />
-                      </Button>
-                      <Button
-                        aria-label="Revoke API key"
-                        disabled={
-                          Boolean(apiKey.revokedAt) ||
-                          pendingKeyActionId === apiKey.id
-                        }
-                        onClick={() => onRevoke(apiKey)}
-                        size="icon-sm"
-                        variant="ghost"
-                      >
-                        <PowerIcon />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {filtered.length === 0 ? (
-                <EmptyTableRow colSpan={6}>
-                  No API keys match this filter.
-                </EmptyTableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-        </TableFrame>
-        <div className="grid gap-2 @3xl/page:hidden">
-          {filtered.map((apiKey) => (
-            <div
-              className="grid gap-3 rounded-lg border bg-background p-3"
-              key={apiKey.id}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{apiKey.name}</p>
-                  <p className="truncate text-sm text-muted-foreground">
-                    {apiKey.userEmail}
-                  </p>
-                </div>
-                <StatusBadge tone={keyTone(apiKey)}>
-                  {keyStatus(apiKey)}
-                </StatusBadge>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <code className="min-w-0 truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">
+            ),
+          },
+          {
+            id: "status",
+            header: "Status",
+            className: "w-[12%]",
+            cell: (apiKey) => (
+              <StatusBadge tone={keyTone(apiKey)}>{keyStatus(apiKey)}</StatusBadge>
+            ),
+          },
+          {
+            id: "scopes",
+            header: "Scopes",
+            className: "w-[18%]",
+            cell: (apiKey) => (
+              <span className="text-muted-foreground">
+                {apiKey.scopes.join(", ")}
+              </span>
+            ),
+          },
+          {
+            id: "last-used",
+            header: "Last used",
+            className: "w-[14%]",
+            cell: (apiKey) => formatDate(apiKey.lastUsedAt),
+          },
+        ]}
+        empty={{
+          title: apiKeys.length === 0 ? "No API keys yet" : "No API keys match",
+          description:
+            apiKeys.length === 0
+              ? "Keys appear here once users are registered."
+              : "Try a different search or status.",
+        }}
+        primary={{
+          id: "key",
+          header: "Key",
+          className: "w-[30%]",
+          cell: (apiKey) => (
+            <div className="min-w-0">
+              <p className="truncate">{apiKey.name}</p>
+              <div className="flex min-w-0 items-center gap-1 font-normal">
+                <code className="truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">
                   {displayPrefix(apiKey)}
                 </code>
-                <div className="flex shrink-0 gap-1">
-                  <Button
-                    aria-label={
-                      visible[apiKey.id] ? "Hide key prefix" : "Show key prefix"
-                    }
-                    onClick={() =>
-                      setVisible((current) => ({
-                        ...current,
-                        [apiKey.id]: !current[apiKey.id],
-                      }))
-                    }
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    {visible[apiKey.id] ? <EyeOffIcon /> : <EyeIcon />}
-                  </Button>
-                  <CopyButton value={exportLine(apiKey)} label="Copy safe key line" />
-                  <Button
-                    aria-label="Renew API key"
-                    disabled={
-                      Boolean(apiKey.revokedAt) ||
-                      pendingKeyActionId === apiKey.id
-                    }
-                    onClick={() => onRenew(apiKey)}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <RefreshCwIcon />
-                  </Button>
-                  <Button
-                    aria-label="Revoke API key"
-                    disabled={
-                      Boolean(apiKey.revokedAt) ||
-                      pendingKeyActionId === apiKey.id
-                    }
-                    onClick={() => onRevoke(apiKey)}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <PowerIcon />
-                  </Button>
-                </div>
-              </div>
-              <div className="grid gap-1 text-xs text-muted-foreground">
-                <p className="truncate">Scopes: {apiKey.scopes.join(", ")}</p>
-                <p>Last used: {formatDate(apiKey.lastUsedAt)}</p>
+                <Button
+                  aria-label={visible[apiKey.id] ? "Hide key prefix" : "Show key prefix"}
+                  onClick={() =>
+                    setVisible((current) => ({
+                      ...current,
+                      [apiKey.id]: !current[apiKey.id],
+                    }))
+                  }
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  {visible[apiKey.id] ? <EyeOffIcon /> : <EyeIcon />}
+                </Button>
               </div>
             </div>
-          ))}
-          {filtered.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No API keys match this filter.
-            </p>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
+          ),
+        }}
+        rowKey={(apiKey) => apiKey.id}
+        rowLabel={(apiKey) => apiKey.name ?? apiKey.id}
+        rows={filtered}
+      />
+      <OneTimeKeyDialog
+        onClose={onDismissRenewed}
+        secret={
+          renewedKey
+            ? {
+                token: renewedKey.token.trim(),
+                description: `New secret for ${renewedKey.name}. The previous key has been revoked.`,
+              }
+            : null
+        }
+        title="API key renewed"
+      />
+    </SectionCard>
   );
 }
 
@@ -1517,7 +1526,7 @@ function TableSearch({
   placeholder: string;
 }) {
   return (
-    <div className="min-w-0 flex-1">
+    <div className="min-w-[min(100%,16rem)] flex-1">
       <Input
         aria-label={placeholder}
         leftElement={<SearchIcon aria-hidden="true" />}
@@ -1568,15 +1577,23 @@ function LoadMoreMarker({
   );
 }
 
+/** The last non-null value, so a closing modal keeps its content while it animates out. */
+function useRetained<T>(value: T | null): T | null {
+  const [retained, setRetained] = useState(value);
+  if (value !== null && value !== retained) setRetained(value);
+  return value ?? retained;
+}
+
 function UsageDetailDialog({
-  event,
+  event: current,
   onClose,
 }: {
   event: UsageEvent | null;
   onClose: () => void;
 }) {
+  const event = useRetained(current);
   return (
-    <Dialog open={Boolean(event)} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={Boolean(current)} onOpenChange={(open) => !open && onClose()}>
       <DetailDialogContent>
         {event ? (
           <>
@@ -1588,39 +1605,41 @@ function UsageDetailDialog({
                 Request details, API key context, and error metadata.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <DetailField label="Status" value={event.statusCode} />
-              <DetailField label="Duration" value={`${event.durationMs}ms`} />
-              <DetailField
-                label="Auth method"
-                value={event.authMethod ?? "unknown"}
-              />
-              <DetailField
-                label="Created"
-                value={formatDate(event.createdAt)}
-              />
-              <DetailField label="Request ID" mono value={event.requestId} />
-              <DetailField
-                label="API key ID"
-                mono
-                value={event.apiKeyId ?? "None"}
-              />
-              <DetailField
-                label="User ID"
-                mono
-                value={event.userId ?? "None"}
-              />
-              <DetailField
-                label="Error code"
-                mono
-                value={event.errorCode ?? "None"}
-              />
-              <DetailField label="IP" mono value={event.ip ?? "None"} />
-              <DetailField
-                label="User agent"
-                value={event.userAgent ?? "None"}
-              />
-            </div>
+            <DialogBody>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DetailField label="Status" value={event.statusCode} />
+                <DetailField label="Duration" value={`${event.durationMs}ms`} />
+                <DetailField
+                  label="Auth method"
+                  value={event.authMethod ?? "unknown"}
+                />
+                <DetailField
+                  label="Created"
+                  value={formatDate(event.createdAt)}
+                />
+                <DetailField label="Request ID" mono value={event.requestId} />
+                <DetailField
+                  label="API key ID"
+                  mono
+                  value={event.apiKeyId ?? "None"}
+                />
+                <DetailField
+                  label="User ID"
+                  mono
+                  value={event.userId ?? "None"}
+                />
+                <DetailField
+                  label="Error code"
+                  mono
+                  value={event.errorCode ?? "None"}
+                />
+                <DetailField label="IP" mono value={event.ip ?? "None"} />
+                <DetailField
+                  label="User agent"
+                  value={event.userAgent ?? "None"}
+                />
+              </div>
+            </DialogBody>
             <DialogFooter showCloseButton />
           </>
         ) : null}
@@ -1630,14 +1649,15 @@ function UsageDetailDialog({
 }
 
 function EmailDetailDialog({
-  event,
+  event: current,
   onClose,
 }: {
   event: EmailEvent | null;
   onClose: () => void;
 }) {
+  const event = useRetained(current);
   return (
-    <Dialog open={Boolean(event)} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={Boolean(current)} onOpenChange={(open) => !open && onClose()}>
       <DetailDialogContent>
         {event ? (
           <>
@@ -1647,46 +1667,48 @@ function EmailDetailDialog({
                 Email event details, provider state, and resend context.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <DetailField label="Recipient" value={event.to} />
-              <DetailField label="Status" value={event.status} />
-              <DetailField
-                label="Provider"
-                value={event.provider ?? "pending"}
-              />
-              <DetailField
-                label="Created"
-                value={formatDate(event.createdAt)}
-              />
-              <DetailField
-                label="Request ID"
-                mono
-                value={event.requestId ?? "None"}
-              />
-              <DetailField label="Job ID" mono value={event.jobId ?? "None"} />
-              <DetailField
-                label="API key ID"
-                mono
-                value={event.apiKeyId ?? "None"}
-              />
-              <DetailField
-                label="User ID"
-                mono
-                value={event.userId ?? "None"}
-              />
-              <DetailField
-                label="Message ID"
-                mono
-                value={event.messageId ?? "None"}
-              />
-              <DetailField label="Error" value={event.error ?? "None"} />
-            </div>
-            <div className="grid gap-2">
-              <span className="text-[12px] font-medium text-dim">
-                Metadata
-              </span>
-              <MetadataBlock value={event.metadata} />
-            </div>
+            <DialogBody>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DetailField label="Recipient" value={event.to} />
+                <DetailField label="Status" value={event.status} />
+                <DetailField
+                  label="Provider"
+                  value={event.provider ?? "pending"}
+                />
+                <DetailField
+                  label="Created"
+                  value={formatDate(event.createdAt)}
+                />
+                <DetailField
+                  label="Request ID"
+                  mono
+                  value={event.requestId ?? "None"}
+                />
+                <DetailField label="Job ID" mono value={event.jobId ?? "None"} />
+                <DetailField
+                  label="API key ID"
+                  mono
+                  value={event.apiKeyId ?? "None"}
+                />
+                <DetailField
+                  label="User ID"
+                  mono
+                  value={event.userId ?? "None"}
+                />
+                <DetailField
+                  label="Message ID"
+                  mono
+                  value={event.messageId ?? "None"}
+                />
+                <DetailField label="Error" value={event.error ?? "None"} />
+              </div>
+              <div className="grid gap-2">
+                <span className="text-[12px] font-medium text-dim">
+                  Metadata
+                </span>
+                <MetadataBlock value={event.metadata} />
+              </div>
+            </DialogBody>
             <DialogFooter showCloseButton />
           </>
         ) : null}
@@ -1696,41 +1718,44 @@ function EmailDetailDialog({
 }
 
 function LogDetailDialog({
-  log,
+  log: current,
   onClose,
 }: {
   log: AppLog | null;
   onClose: () => void;
 }) {
+  const log = useRetained(current);
   return (
-    <Dialog open={Boolean(log)} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={Boolean(current)} onOpenChange={(open) => !open && onClose()}>
       <DetailDialogContent>
         {log ? (
           <>
             <DialogHeader>
               <DialogTitle>{log.message}</DialogTitle>
               <DialogDescription>
-                Log details, request context, API key/user linkage where
-                available.
+                Log details, request context, and the linked API key or user
+                where available.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <DetailField label="Level" value={log.level} />
-              <DetailField label="Created" value={formatDate(log.createdAt)} />
-              <DetailField label="Path" value={log.path ?? "None"} />
-              <DetailField
-                label="Request ID"
-                mono
-                value={log.requestId ?? "None"}
-              />
-              <DetailField label="User ID" mono value={log.userId ?? "None"} />
-            </div>
-            <div className="grid gap-2">
-              <span className="text-[12px] font-medium text-dim">
-                Metadata
-              </span>
-              <MetadataBlock value={log.metadata} />
-            </div>
+            <DialogBody>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DetailField label="Level" value={log.level} />
+                <DetailField label="Created" value={formatDate(log.createdAt)} />
+                <DetailField label="Path" value={log.path ?? "None"} />
+                <DetailField
+                  label="Request ID"
+                  mono
+                  value={log.requestId ?? "None"}
+                />
+                <DetailField label="User ID" mono value={log.userId ?? "None"} />
+              </div>
+              <div className="grid gap-2">
+                <span className="text-[12px] font-medium text-dim">
+                  Metadata
+                </span>
+                <MetadataBlock value={log.metadata} />
+              </div>
+            </DialogBody>
             <DialogFooter showCloseButton />
           </>
         ) : null}
@@ -1777,15 +1802,15 @@ function UsageTable({
   });
 
   return (
-    <Card className="shadow-none">
-      <CardHeader className="gap-4">
-        <div className="flex flex-col gap-1">
-          <CardTitle>API usage</CardTitle>
-          <CardDescription>
-            {filtered.length} of {usage.length} loaded request records
-          </CardDescription>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
+    <SectionCard
+      description={
+        <>
+          {filtered.length} of {usage.length} loaded request records
+        </>
+      }
+      title="API usage"
+    >
+      <TableToolbar>
           <TableSearch
             value={query}
             onChange={setQuery}
@@ -1804,9 +1829,7 @@ function UsageTable({
             <ToggleGroupItem value="success">OK</ToggleGroupItem>
             <ToggleGroupItem value="api_key">API key</ToggleGroupItem>
           </ToggleGroup>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-3">
+      </TableToolbar>
         <TableFrame className="hidden @3xl/page:block">
           <Table className="table-fixed">
             <TableHeader>
@@ -1882,11 +1905,15 @@ function UsageTable({
               </div>
             </button>
           ))}
+          {filtered.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No usage events match this filter.
+            </p>
+          ) : null}
         </div>
         <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
         <UsageDetailDialog event={selected} onClose={() => setSelected(null)} />
-      </CardContent>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -1933,16 +1960,15 @@ function ActivityTable({
   }
 
   return (
-    <Card className="shadow-none">
-      <CardHeader className="gap-4">
-        <div className="flex flex-col gap-1">
-          <CardTitle>Email events</CardTitle>
-          <CardDescription>
-            {filtered.length} of {emailEvents.length} loaded queue and delivery
-            records
-          </CardDescription>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center">
+    <SectionCard
+      description={
+        <>
+          {filtered.length} of {emailEvents.length} loaded queue and delivery records
+        </>
+      }
+      title="Email events"
+    >
+      <TableToolbar>
           <TableSearch
             value={query}
             onChange={setQuery}
@@ -1962,9 +1988,7 @@ function ActivityTable({
             <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
             <ToggleGroupItem value="sent">Sent</ToggleGroupItem>
           </ToggleGroup>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-3">
+      </TableToolbar>
         <TableFrame className="hidden @4xl/page:block">
           <Table className="table-fixed">
             <TableHeader>
@@ -2074,7 +2098,7 @@ function ActivityTable({
                   {event.error}
                 </p>
               ) : null}
-{event.status === "failed" ? (
+              {event.status === "failed" ? (
                 <Button
                   className="justify-self-start"
                   size="sm"
@@ -2088,11 +2112,15 @@ function ActivityTable({
               ) : null}
             </div>
           ))}
+          {filtered.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No email events match this filter.
+            </p>
+          ) : null}
         </div>
         <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
         <EmailDetailDialog event={selected} onClose={() => setSelected(null)} />
-      </CardContent>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -2127,15 +2155,15 @@ function LogsPanel({
   });
 
   return (
-    <Card className="shadow-none">
-      <CardHeader className="gap-4">
-        <div className="flex flex-col gap-1">
-          <CardTitle>System logs</CardTitle>
-          <CardDescription>
-            {filtered.length} of {logs.length} loaded operational signals
-          </CardDescription>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
+    <SectionCard
+      description={
+        <>
+          {filtered.length} of {logs.length} loaded operational signals
+        </>
+      }
+      title="System logs"
+    >
+      <TableToolbar>
           <TableSearch
             value={query}
             onChange={setQuery}
@@ -2155,9 +2183,7 @@ function LogsPanel({
             <ToggleGroupItem value="info">Info</ToggleGroupItem>
             <ToggleGroupItem value="debug">Debug</ToggleGroupItem>
           </ToggleGroup>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-3">
+      </TableToolbar>
         <TableFrame className="hidden @3xl/page:block">
           <Table className="table-fixed">
             <TableHeader>
@@ -2188,7 +2214,7 @@ function LogsPanel({
                   <TableCell className="truncate text-muted-foreground">
                     {log.path ?? "None"}
                   </TableCell>
-                  <TableCell className="hidden min-w-0 lg:table-cell">
+                  <TableCell className="hidden min-w-0 @5xl/page:table-cell">
                     <p className="truncate font-mono text-xs">
                       {log.requestId ?? log.userId ?? "None"}
                     </p>
@@ -2239,8 +2265,7 @@ function LogsPanel({
         </div>
         <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
         <LogDetailDialog log={selected} onClose={() => setSelected(null)} />
-      </CardContent>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -2526,6 +2551,9 @@ export function Dashboard({
     if (activePage === "ai") {
       return <AiPage cacheKey={cacheKey} client={client} session={session} />;
     }
+    if (activePage === "services") {
+      return <ServicesPage cacheKey={cacheKey} client={client} session={session} />;
+    }
     if (activePage === "workflows") {
       return <WorkflowsPage cacheKey={cacheKey} client={client} session={session} />;
     }
@@ -2614,6 +2642,7 @@ export function Dashboard({
             }
             onRevoke={(apiKey) => revokeApiKeyMutation.mutate(apiKey)}
             onRenew={(apiKey) => renewApiKeyMutation.mutate(apiKey)}
+            onDismissRenewed={() => setRenewedKey(null)}
           />
         </div>
       );
@@ -2678,34 +2707,32 @@ export function Dashboard({
             pending={providersMutation.isPending}
             onUpdate={(config) => providersMutation.mutate(config)}
           />
-          <Card className="shadow-none">
-            <CardHeader>
-              <CardTitle>Access</CardTitle>
-              <CardDescription>Current authentication context</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Manager access</span>
-                <StatusBadge tone={manager ? "good" : "neutral"}>
-                  {manager ? "enabled" : "limited"}
-                </StatusBadge>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Scopes</span>
-                <span className="text-right font-medium">
-                  {session.scopes.join(", ")}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <ShieldCheckIcon data-icon="inline-start" />
-                <span>
-                  {session.method === "session"
-                    ? "Signed in with your account (session cookie)."
-                    : "API-key sign-ins are kept for this browser tab only."}
-                </span>
-              </div>
-            </CardContent>
-          </Card>
+          <SectionCard
+            contentClassName="gap-3 text-sm"
+            description="Current authentication context"
+            title="Access"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">Manager access</span>
+              <StatusBadge tone={manager ? "good" : "neutral"}>
+                {manager ? "enabled" : "limited"}
+              </StatusBadge>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">Scopes</span>
+              <span className="text-right font-medium">
+                {session.scopes.join(", ")}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <ShieldCheckIcon data-icon="inline-start" />
+              <span>
+                {session.method === "session"
+                  ? "Signed in with your account (session cookie)."
+                  : "API-key sign-ins are kept for this browser tab only."}
+              </span>
+            </div>
+          </SectionCard>
         </div>
       </section>
     );

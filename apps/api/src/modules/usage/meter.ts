@@ -4,7 +4,7 @@ import { usageRecords } from "../../db/schema";
 import { getContext } from "../../libs/context";
 import { logger } from "../../libs/logger";
 
-export type UsageKind = "email" | "ai" | "task" | "workflow";
+export type UsageKind = "email" | "ai" | "task" | "workflow" | "service";
 
 export interface UsageInput {
   tenantId?: string | null;
