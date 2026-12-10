@@ -134,9 +134,16 @@
   }
 }
 
-/* Login ASCII: the field frames the right edge and fades out behind the copy. */
+/* Sign-in ASCII: the mark sits behind the form, faint, fading to the edges. */
 @utility ascii-backdrop {
-  opacity: 0.45;
-  -webkit-mask-image: linear-gradient(to right, transparent 10%, #000 70%);
-  mask-image: linear-gradient(to right, transparent 10%, #000 70%);
+  opacity: 0.22;
+  -webkit-mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%);
+  mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%);
+}
+
+/* Landing hero ASCII: fills the right of the hero and fades out towards the copy. */
+@utility ascii-hero {
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, transparent 38%, #000 78%);
+  mask-image: linear-gradient(to right, transparent 0%, transparent 38%, #000 78%);
 }

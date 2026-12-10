@@ -152,7 +152,7 @@ function ApiExamples() {
   }
 
   return (
-    <div className="reveal mt-10 overflow-hidden rounded-xl border border-line bg-ink">
+    <div className="overflow-hidden rounded-2xl border border-line bg-ink/95 shadow-[0_24px_80px_-32px_rgb(0_0_0/0.9)]">
       <div
         aria-label="API examples"
         className="flex overflow-x-auto border-b border-line"
@@ -194,13 +194,11 @@ function ApiExamples() {
         <p className="border-b border-line px-5 py-4 text-[14px] leading-relaxed text-dim">
           {current.summary}
         </p>
-        <div className="grid min-w-0 md:grid-cols-[1.35fr_1fr]">
-          <div className="min-w-0">
-            <CodeLines lines={current.request} tone="request" />
-          </div>
-          <div className="min-w-0 border-t border-line bg-ink-2 md:border-t-0 md:border-l">
-            <CodeLines lines={current.response} tone="response" />
-          </div>
+        <div className="min-w-0">
+          <CodeLines lines={current.request} tone="request" />
+        </div>
+        <div className="min-w-0 border-t border-line bg-ink-2">
+          <CodeLines lines={current.response} tone="response" />
         </div>
       </div>
     </div>
@@ -236,17 +234,21 @@ export function Landing() {
       </header>
 
       <main id="content">
-        <section className="border-b border-line">
-          <div className="mx-auto grid w-full max-w-6xl items-center gap-10 px-5 pt-14 pb-16 sm:px-8 md:pt-20 md:pb-20 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
+        <section className="relative isolate overflow-hidden border-b border-line">
+          {/* The RINCI mark, drawn live in ASCII by the brand package. */}
+          <div aria-hidden="true" className="ascii-hero absolute inset-0 -z-10 hidden lg:block">
+            <AsciiField />
+          </div>
+          <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-5 pt-14 pb-16 sm:px-8 md:pt-20 md:pb-24 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
             <div>
               <h1
-                className="brand-in max-w-[20ch] text-[36px] leading-[1.05] font-medium tracking-tight text-balance sm:text-[44px] lg:text-[50px]"
+                className="brand-in max-w-[21ch] text-[38px] leading-[1.05] font-medium tracking-tight text-balance sm:text-[46px] lg:text-[44px] xl:text-[50px]"
                 style={brandDelay(120)}
               >
-                One API for email, AI and workflows.
+                One API for email, AI and <span className="text-signal">workflows.</span>
               </h1>
               <p
-                className="brand-in mt-6 max-w-[46ch] text-[16px] leading-relaxed text-dim"
+                className="brand-in mt-6 max-w-[44ch] text-[17px] leading-relaxed text-dim"
                 style={brandDelay(240)}
               >
                 Send email, call AI models and run multi-step workflows through one key. Every
@@ -260,26 +262,9 @@ export function Landing() {
                 <SecondaryLink href="#how-it-works">How it works</SecondaryLink>
               </div>
             </div>
-            {/* The RINCI mark, drawn live in ASCII by the brand package. */}
-            <div
-              aria-hidden="true"
-              className="brand-in relative h-56 overflow-hidden rounded-2xl border border-line bg-ink-2 sm:h-72 lg:aspect-square lg:h-auto"
-              style={brandDelay(200)}
-            >
-              <AsciiField />
+            <div className="brand-in min-w-0" style={brandDelay(300)}>
+              <ApiExamples />
             </div>
-          </div>
-        </section>
-
-        <section className="border-b border-line bg-ink-2">
-          <div className="mx-auto w-full max-w-6xl px-5 py-20 sm:px-8 md:py-24">
-            <h2 className="reveal max-w-[22ch] text-[28px] leading-tight font-medium tracking-tight md:text-[36px]">
-              Three APIs, one key.
-            </h2>
-            <p className="reveal mt-4 max-w-[60ch] text-[15px] leading-relaxed text-dim">
-              Each key belongs to one tenant and carries its own scopes.
-            </p>
-            <ApiExamples />
           </div>
         </section>
 
