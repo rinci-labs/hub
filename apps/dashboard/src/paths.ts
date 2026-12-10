@@ -19,6 +19,7 @@ export const dashboardPageIds = [
   "usage",
   "logs",
   "ai",
+  "services",
   "workflows",
   "tenant",
   "users",

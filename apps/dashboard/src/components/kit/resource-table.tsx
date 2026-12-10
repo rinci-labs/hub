@@ -36,6 +36,8 @@ export interface ResourceTableProps<T> {
   empty?: { title: string; description?: ReactNode; action?: ReactNode };
   loading?: boolean;
   onRowClick?: (row: T) => void;
+  /** Readable name of a row for the actions menu's label, e.g. the domain. */
+  rowLabel?: (row: T) => string;
   "aria-label": string;
 }
 
@@ -81,8 +83,10 @@ export function ResourceTable<T>({
   empty,
   loading = false,
   onRowClick,
+  rowLabel,
   "aria-label": ariaLabel,
 }: ResourceTableProps<T>) {
+  const labelFor = (row: T) => rowLabel?.(row) ?? "this row";
   if (loading) {
     return (
       <div aria-busy="true" className="grid gap-2">
@@ -168,7 +172,7 @@ export function ResourceTable<T>({
                   ))}
                   {hasActions ? (
                     <td className="px-2 py-2 text-right">
-                      <RowMenu actions={actions?.(row) ?? []} label={String(rowKey(row))} />
+                      <RowMenu actions={actions?.(row) ?? []} label={labelFor(row)} />
                     </td>
                   ) : null}
                 </tr>
@@ -191,7 +195,7 @@ export function ResourceTable<T>({
             >
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 text-sm font-medium break-words">{primary.cell(row)}</div>
-                {hasActions ? <RowMenu actions={actions?.(row) ?? []} label={String(rowKey(row))} /> : null}
+                {hasActions ? <RowMenu actions={actions?.(row) ?? []} label={labelFor(row)} /> : null}
               </div>
               {cardColumns.length > 0 ? (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">

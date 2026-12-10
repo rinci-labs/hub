@@ -7,6 +7,7 @@ import {
   FileTextIcon,
   GaugeIcon,
   MailIcon,
+  PlugZapIcon,
   SlidersHorizontalIcon,
   UsersIcon,
   type LucideIcon,
@@ -68,6 +69,13 @@ export const dashboardPages: Array<{
     label: "AI gateway",
     description: "AI providers, playground and usage",
     icon: BotIcon,
+  },
+  {
+    id: "services",
+    group: "Build",
+    label: "Services",
+    description: "Outside APIs through your accounts, with failover",
+    icon: PlugZapIcon,
   },
   {
     id: "workflows",

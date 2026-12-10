@@ -4,6 +4,7 @@ import aiHub from "../../../docs/ai-hub.md?raw";
 import integration from "../../../docs/integration.md?raw";
 import multiTenancy from "../../../docs/multi-tenancy.md?raw";
 import selfHosting from "../../../docs/self-hosting.md?raw";
+import services from "../../../docs/services.md?raw";
 import { branding, isDefaultBrand } from "./branding";
 import { BrandMark } from "./components/brand";
 import { docsPath, signInPath } from "./paths";
@@ -16,6 +17,7 @@ const docs = [
   { slug: "getting-started", label: "Getting started", file: "integration.md", source: integration },
   { slug: "tenants", label: "Tenants and sign-in", file: "multi-tenancy.md", source: multiTenancy },
   { slug: "ai-and-workflows", label: "AI gateway and workflows", file: "ai-hub.md", source: aiHub },
+  { slug: "services", label: "Service gateway", file: "services.md", source: services },
   { slug: "self-hosting", label: "Self-hosting and branding", file: "self-hosting.md", source: selfHosting },
 ] as const;
 
