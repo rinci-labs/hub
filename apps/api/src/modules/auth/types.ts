@@ -11,6 +11,7 @@ export const AUTH_SCOPES = [
   "tasks:enqueue",
   "ai:invoke",
   "workflows:run",
+  "services:invoke",
 ] as const;
 export type AuthScope = (typeof AUTH_SCOPES)[number];
 

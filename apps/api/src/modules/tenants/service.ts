@@ -112,6 +112,7 @@ const PLATFORM_ONLY_SETTINGS: Array<keyof TenantSettings> = [
   "emailsPerMinute",
   "allowPlatformAi",
   "aiRequestsPerMinute",
+  "serviceRequestsPerMinute",
   "aiTokensPerDay",
 ];
 

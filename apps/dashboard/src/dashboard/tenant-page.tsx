@@ -1,31 +1,39 @@
-import React, { useState } from "react";
+import { useId, useState, type MouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, MailIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  CopyIcon,
+  FileTextIcon,
+  MailIcon,
+  PencilIcon,
+  PlusIcon,
+  PowerIcon,
+  ShieldCheckIcon,
+  Trash2Icon,
+  UserCogIcon,
+  XIcon,
+} from "lucide-react";
 import { sessionCacheId } from "../api";
 import type {
   ApiClient,
   AuthSession,
   CreateTenantProviderInput,
   TenantDomain,
+  TenantInvitation,
+  TenantMember,
   TenantProvider,
   TenantRole,
 } from "../api";
+import { FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Select } from "@/components/ui/select";
 
-const selectClass =
-  "h-9 rounded-md border border-input bg-transparent px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+const NEW_TENANT = "__new__";
 
 function errorText(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
@@ -41,32 +49,179 @@ function ErrorLine({ error }: { error: unknown }) {
   );
 }
 
-function EmptyRow({ columns, children }: { columns: number; children: React.ReactNode }) {
+/**
+ * Open / close state for one modal. Each `show` bumps `key`, so the modal is
+ * remounted with a fresh form (and a fresh mutation, so no stale error).
+ */
+function useModal<T>() {
+  const [state, setState] = useState<{ open: boolean; target: T | null; key: number }>({
+    open: false,
+    target: null,
+    key: 0,
+  });
+  return {
+    ...state,
+    show: (target: T | null = null) => setState((current) => ({ open: true, target, key: current.key + 1 })),
+    onOpenChange: (open: boolean) => setState((current) => ({ ...current, open })),
+  };
+}
+
+function rolesFor(session: AuthSession): TenantRole[] {
+  const canGrantOwner = session.platformAdmin || session.tenant?.role === "owner";
+  return canGrantOwner ? ["member", "admin", "owner"] : ["member", "admin"];
+}
+
+const roleLabel: Record<TenantRole, string> = { owner: "Owner", admin: "Admin", member: "Member" };
+
+function roleOptions(roles: TenantRole[]) {
+  return roles.map((value) => ({ value, label: roleLabel[value] }));
+}
+
+function formatDate(value: string | null | undefined): string {
+  return value ? new Date(value).toLocaleDateString() : "";
+}
+
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy(event: MouseEvent) {
+    event.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    } catch {
+      // Clipboard blocked: the value stays selectable on screen.
+    }
+  }
+
   return (
-    <TableRow>
-      <TableCell className="py-6 text-center text-sm text-muted-foreground" colSpan={columns}>
-        {children}
-      </TableCell>
-    </TableRow>
+    <Button aria-label={copied ? "Copied" : label} onClick={copy} size="icon-sm" type="button" variant="ghost">
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </Button>
   );
 }
 
 // ---------------------------------------------------------------- domains
 
+function DnsField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-xs text-dim">{label}</span>
+      <div className="flex items-start gap-2 rounded-lg border bg-muted/30 py-1.5 pr-1.5 pl-3">
+        <code className="min-w-0 flex-1 self-center font-mono text-xs break-all select-all">{value}</code>
+        <CopyButton label={`Copy ${label.toLowerCase()}`} value={value} />
+      </div>
+    </div>
+  );
+}
+
+function AddDomainModal({
+  client,
+  cacheKey,
+  open,
+  onOpenChange,
+  onAdded,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdded: (domain: TenantDomain) => void;
+}) {
+  const queryClient = useQueryClient();
+  const id = useId();
+  const [domain, setDomain] = useState("");
+  const add = useMutation({
+    mutationFn: (value: string) => client.addTenantDomain(value),
+    onSuccess: async (created) => {
+      setDomain("");
+      onOpenChange(false);
+      onAdded(created);
+      await queryClient.invalidateQueries({ queryKey: ["tenant", cacheKey, "domains"] });
+    },
+  });
+
+  return (
+    <FormModal
+      canSubmit={domain.trim().length > 0}
+      description="You will get a TXT record to publish at your DNS host."
+      error={errorText(add.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => add.mutate(domain.trim())}
+      open={open}
+      pending={add.isPending}
+      pendingLabel="Adding..."
+      size="sm"
+      submitLabel="Add domain"
+      title="Add sender domain"
+    >
+      <FormField htmlFor={id} hint="The part after the @ in your sender address." label="Domain" required>
+        <Input
+          autoComplete="off"
+          autoFocus
+          id={id}
+          onChange={(event) => setDomain(event.target.value)}
+          placeholder="example.com"
+          value={domain}
+        />
+      </FormField>
+    </FormModal>
+  );
+}
+
+function DnsRecordModal({
+  client,
+  cacheKey,
+  domain,
+  open,
+  onOpenChange,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  domain: TenantDomain;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const verify = useMutation({
+    mutationFn: () => client.verifyTenantDomain(domain.id),
+    onSuccess: async () => {
+      onOpenChange(false);
+      await queryClient.invalidateQueries({ queryKey: ["tenant", cacheKey, "domains"] });
+    },
+  });
+
+  return (
+    <FormModal
+      description={`Add this TXT record at the DNS host for ${domain.domain}, then verify. DNS changes can take a few minutes.`}
+      error={errorText(verify.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => verify.mutate()}
+      open={open}
+      pending={verify.isPending}
+      pendingLabel="Checking..."
+      submitLabel="Verify now"
+      title="DNS record"
+    >
+      <div className="grid gap-3">
+        <DnsField label="Type" value={domain.verification.type} />
+        <DnsField label="Name" value={domain.verification.name} />
+        <DnsField label="Value" value={domain.verification.value} />
+      </div>
+    </FormModal>
+  );
+}
+
 function DomainsCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
   const queryClient = useQueryClient();
-  const [domain, setDomain] = useState("");
+  const confirm = useConfirm();
   const key = ["tenant", cacheKey, "domains"];
   const domainsQuery = useQuery({ queryKey: key, queryFn: () => client.tenantDomains() });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: key });
+  const addModal = useModal<never>();
+  const dnsModal = useModal<TenantDomain>();
 
-  const add = useMutation({
-    mutationFn: (value: string) => client.addTenantDomain(value),
-    onSuccess: async () => {
-      setDomain("");
-      await invalidate();
-    },
-  });
   const verify = useMutation({
     mutationFn: (item: TenantDomain) => client.verifyTenantDomain(item.id),
     onSuccess: invalidate,
@@ -77,135 +232,357 @@ function DomainsCard({ client, cacheKey }: { client: ApiClient; cacheKey: string
   });
 
   const domains = domainsQuery.data?.domains ?? [];
+  const addButton = (
+    <Button onClick={() => addModal.show()}>
+      <PlusIcon data-icon="inline-start" />
+      Add domain
+    </Button>
+  );
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Sender domains</CardTitle>
-        <CardDescription>
-          Emails may only be sent from verified domains. Publish the TXT record, then verify.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (domain.trim()) add.mutate(domain.trim());
+    <SectionCard
+      action={addButton}
+      description="Emails may only be sent from verified domains. Publish the TXT record, then verify."
+      title="Sender domains"
+    >
+      <ErrorLine error={verify.error ?? remove.error ?? domainsQuery.error} />
+      <ResourceTable
+        actions={(item) => [
+          ...(item.status === "pending"
+            ? [
+                {
+                  label: "Show DNS record",
+                  icon: <FileTextIcon />,
+                  onSelect: () => dnsModal.show(item),
+                },
+                {
+                  label: "Verify",
+                  icon: <ShieldCheckIcon />,
+                  disabled: verify.isPending,
+                  onSelect: () => verify.mutate(item),
+                },
+              ]
+            : []),
+          {
+            label: "Remove",
+            icon: <Trash2Icon />,
+            destructive: true,
+            disabled: remove.isPending,
+            onSelect: async () => {
+              const ok = await confirm({
+                title: `Remove ${item.domain}?`,
+                description: "Emails sent from this domain will be rejected until you add and verify it again.",
+                confirmLabel: "Remove domain",
+              });
+              if (ok) remove.mutate(item);
+            },
+          },
+        ]}
+        aria-label="Sender domains"
+        columns={[
+          {
+            id: "status",
+            header: "Status",
+            className: "w-[120px]",
+            cell: (item) =>
+              item.status === "verified" ? (
+                <Badge variant="success">Verified</Badge>
+              ) : (
+                <Badge variant="warning">Pending</Badge>
+              ),
+          },
+          {
+            id: "record",
+            header: "DNS record",
+            className: "w-[150px]",
+            cell: (item) =>
+              item.status === "verified" ? (
+                <span className="text-dim">Verified {formatDate(item.verifiedAt)}</span>
+              ) : (
+                <Button onClick={() => dnsModal.show(item)} size="sm" variant="outline">
+                  <FileTextIcon data-icon="inline-start" />
+                  Show record
+                </Button>
+              ),
+          },
+        ]}
+        empty={{
+          title: "No domains yet",
+          description: "Add the domain you send from, then publish its TXT record.",
+          action: addButton,
+        }}
+        loading={domainsQuery.isLoading}
+        rows={domains}
+        primary={{ id: "domain", header: "Domain", cell: (item) => item.domain }}
+        rowKey={(item) => item.id}
+        rowLabel={(item) => item.domain}
+      />
+      {addModal.key > 0 ? (
+        <AddDomainModal
+          cacheKey={cacheKey}
+          client={client}
+          key={addModal.key}
+          onAdded={(created) => {
+            if (created.status === "pending") dnsModal.show(created);
           }}
-        >
-          <Input
-            aria-label="Domain"
-            className="max-w-xs"
-            onChange={(event) => setDomain(event.target.value)}
-            placeholder="example.com"
-            value={domain}
-          />
-          <Button disabled={add.isPending || !domain.trim()} type="submit">
-            <PlusIcon data-icon="inline-start" />
-            Add domain
-          </Button>
-        </form>
-        <ErrorLine error={add.error ?? verify.error ?? remove.error ?? domainsQuery.error} />
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Domain</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>DNS record</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {domains.length === 0 ? (
-              <EmptyRow columns={4}>No domains yet.</EmptyRow>
-            ) : (
-              domains.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell className="font-medium">{item.domain}</TableCell>
-                  <TableCell>
-                    <Badge variant={item.status === "verified" ? "outline" : "secondary"}>
-                      {item.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="max-w-[360px] font-mono text-xs break-all text-muted-foreground">
-                    {item.status === "verified" ? (
-                      "—"
-                    ) : (
-                      <>
-                        TXT {item.verification.name}
-                        <br />
-                        {item.verification.value}
-                      </>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      {item.status === "pending" ? (
-                        <Button
-                          disabled={verify.isPending}
-                          onClick={() => verify.mutate(item)}
-                          size="sm"
-                          variant="outline"
-                        >
-                          <CheckIcon data-icon="inline-start" />
-                          Verify
-                        </Button>
-                      ) : null}
-                      <Button
-                        aria-label={`Remove ${item.domain}`}
-                        disabled={remove.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Remove ${item.domain}? Emails from it will be rejected.`)) {
-                            remove.mutate(item);
-                          }
-                        }}
-                        size="icon"
-                        variant="ghost"
-                      >
-                        <Trash2Icon />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+          onOpenChange={addModal.onOpenChange}
+          open={addModal.open}
+        />
+      ) : null}
+      {dnsModal.target ? (
+        <DnsRecordModal
+          cacheKey={cacheKey}
+          client={client}
+          domain={dnsModal.target}
+          key={dnsModal.key}
+          onOpenChange={dnsModal.onOpenChange}
+          open={dnsModal.open}
+        />
+      ) : null}
+    </SectionCard>
   );
 }
 
 // ---------------------------------------------------------------- providers
 
-const emptyProvider: CreateTenantProviderInput = {
-  name: "",
-  type: "smtp",
-  priority: 0,
-  config: { host: "", port: 587, user: "", defaultFrom: "" },
-  secret: "",
+type ProviderType = TenantProvider["type"];
+
+const providerTypeLabel: Record<ProviderType, string> = {
+  smtp: "SMTP",
+  zoho: "Zoho SMTP",
+  resend: "Resend",
 };
+
+type ProviderDraft = {
+  name: string;
+  type: ProviderType;
+  priority: string;
+  enabled: boolean;
+  host: string;
+  port: string;
+  user: string;
+  defaultFrom: string;
+  secret: string;
+};
+
+function draftFrom(provider: TenantProvider | null): ProviderDraft {
+  return {
+    name: provider?.name ?? "",
+    type: provider?.type ?? "smtp",
+    priority: String(provider?.priority ?? 0),
+    enabled: provider?.enabled ?? true,
+    host: provider?.config.host ?? "",
+    port: provider?.config.port !== undefined ? String(provider.config.port) : provider ? "" : "587",
+    user: provider?.config.user ?? "",
+    defaultFrom: provider?.config.defaultFrom ?? "",
+    // Secrets are never sent back by the API, so never prefilled.
+    secret: "",
+  };
+}
+
+/** Only the config fields that have a value; empty ones keep what is stored. */
+function configFrom(draft: ProviderDraft): CreateTenantProviderInput["config"] {
+  const config: CreateTenantProviderInput["config"] = {};
+  if (draft.defaultFrom.trim()) config.defaultFrom = draft.defaultFrom.trim();
+  if (draft.type !== "resend") {
+    if (draft.host.trim()) config.host = draft.host.trim();
+    if (draft.port.trim()) config.port = Number(draft.port);
+    if (draft.user.trim()) config.user = draft.user.trim();
+  }
+  return config;
+}
+
+function ProviderModal({
+  client,
+  cacheKey,
+  provider,
+  open,
+  onOpenChange,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  /** The provider to edit, or null to add one. */
+  provider: TenantProvider | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const id = useId();
+  const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(provider));
+  const editing = provider !== null;
+  const isResend = draft.type === "resend";
+  const set = <K extends keyof ProviderDraft>(field: K, value: ProviderDraft[K]) =>
+    setDraft((current) => ({ ...current, [field]: value }));
+
+  const save = useMutation({
+    mutationFn: (value: ProviderDraft) => {
+      const common = {
+        name: value.name.trim(),
+        priority: Number(value.priority) || 0,
+        enabled: value.enabled,
+        config: configFrom(value),
+      };
+      if (provider) {
+        return client.updateTenantProvider(provider.id, {
+          ...common,
+          ...(value.secret ? { secret: value.secret } : {}),
+        });
+      }
+      return client.createTenantProvider({ ...common, type: value.type, secret: value.secret });
+    },
+    onSuccess: async () => {
+      setDraft(draftFrom(null));
+      onOpenChange(false);
+      await queryClient.invalidateQueries({ queryKey: ["tenant", cacheKey, "providers"] });
+    },
+  });
+
+  const smtpReady = isResend || (draft.host.trim() && draft.port.trim() && draft.user.trim());
+  const canSubmit = Boolean(draft.name.trim() && smtpReady && (editing || draft.secret));
+  const secretLabel = isResend ? "Resend API key" : "SMTP password";
+
+  return (
+    <FormModal
+      canSubmit={canSubmit}
+      description={
+        editing
+          ? "Changes apply to the next email sent."
+          : "Your own SMTP or Resend account. The secret is encrypted and never shown again."
+      }
+      error={errorText(save.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => save.mutate(draft)}
+      open={open}
+      pending={save.isPending}
+      pendingLabel={editing ? "Saving..." : "Adding..."}
+      size="lg"
+      submitLabel={editing ? "Save changes" : "Add provider"}
+      title={editing ? `Edit ${provider.name}` : "Add email provider"}
+    >
+      <FormRow>
+        <FormField htmlFor={`${id}-name`} label="Name" required>
+          <Input
+            autoFocus={!editing}
+            id={`${id}-name`}
+            maxLength={64}
+            onChange={(event) => set("name", event.target.value)}
+            placeholder="primary-smtp"
+            value={draft.name}
+          />
+        </FormField>
+        <FormField hint={editing ? "The type cannot be changed." : undefined} label="Type">
+          <Select
+            aria-label="Provider type"
+            disabled={editing}
+            onValueChange={(value) => set("type", value as ProviderType)}
+            options={(Object.keys(providerTypeLabel) as ProviderType[]).map((value) => ({
+              value,
+              label: providerTypeLabel[value],
+            }))}
+            value={draft.type}
+          />
+        </FormField>
+      </FormRow>
+      <FormRow>
+        <FormField hint="Lower numbers are tried first." htmlFor={`${id}-priority`} label="Priority">
+          <Input
+            id={`${id}-priority`}
+            max={1000}
+            min={0}
+            onChange={(event) => set("priority", event.target.value)}
+            type="number"
+            value={draft.priority}
+          />
+        </FormField>
+        <FormField htmlFor={`${id}-from`} hint="Used when an email has no sender." label="Default sender">
+          <Input
+            id={`${id}-from`}
+            onChange={(event) => set("defaultFrom", event.target.value)}
+            placeholder="noreply@your-domain.com"
+            type="email"
+            value={draft.defaultFrom}
+          />
+        </FormField>
+      </FormRow>
+      {isResend ? null : (
+        <>
+          <FormRow>
+            <FormField htmlFor={`${id}-host`} label="SMTP host" required>
+              <Input
+                id={`${id}-host`}
+                onChange={(event) => set("host", event.target.value)}
+                placeholder="smtp.example.com"
+                value={draft.host}
+              />
+            </FormField>
+            <FormField htmlFor={`${id}-port`} label="SMTP port" required>
+              <Input
+                id={`${id}-port`}
+                onChange={(event) => set("port", event.target.value)}
+                placeholder="587"
+                type="number"
+                value={draft.port}
+              />
+            </FormField>
+          </FormRow>
+          <FormField htmlFor={`${id}-user`} label="SMTP username" required>
+            <Input
+              autoComplete="off"
+              id={`${id}-user`}
+              onChange={(event) => set("user", event.target.value)}
+              value={draft.user}
+            />
+          </FormField>
+        </>
+      )}
+      <FormField
+        hint={
+          editing
+            ? `Leave empty to keep the current one.${provider.hasSecret ? "" : " None is stored yet."}`
+            : "Stored encrypted. You will not see it again."
+        }
+        htmlFor={`${id}-secret`}
+        label={editing ? `New ${secretLabel.toLowerCase()}` : secretLabel}
+        required={!editing}
+      >
+        <Input
+          autoComplete="new-password"
+          id={`${id}-secret`}
+          onChange={(event) => set("secret", event.target.value)}
+          type="password"
+          value={draft.secret}
+        />
+      </FormField>
+      <div className="flex items-start gap-2.5">
+        <Checkbox
+          aria-labelledby={`${id}-enabled`}
+          checked={draft.enabled}
+          onCheckedChange={(checked) => set("enabled", checked)}
+        />
+        <div className="grid gap-0.5">
+          <span className="text-sm font-medium" id={`${id}-enabled`}>
+            Enabled
+          </span>
+          <span className="text-xs text-dim">Disabled providers are skipped when sending.</span>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+function providerTarget(item: TenantProvider): string {
+  if (item.type === "resend") return item.config.endpoint ?? "api.resend.com";
+  return `${item.config.user ?? ""} @ ${item.config.host ?? ""}:${item.config.port ?? ""}`;
+}
 
 function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<CreateTenantProviderInput>(emptyProvider);
+  const confirm = useConfirm();
   const key = ["tenant", cacheKey, "providers"];
   const providersQuery = useQuery({ queryKey: key, queryFn: () => client.tenantProviders() });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: key });
+  const modal = useModal<TenantProvider>();
 
-  const create = useMutation({
-    mutationFn: (input: CreateTenantProviderInput) => {
-      const config = Object.fromEntries(
-        Object.entries(input.config).filter(([, value]) => value !== "" && value !== undefined),
-      );
-      return client.createTenantProvider({ ...input, config });
-    },
-    onSuccess: async () => {
-      setDraft(emptyProvider);
-      await invalidate();
-    },
-  });
   const toggle = useMutation({
     mutationFn: (item: TenantProvider) =>
       client.updateTenantProvider(item.id, { enabled: !item.enabled }),
@@ -217,159 +594,254 @@ function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKey: stri
   });
 
   const providers = providersQuery.data?.providers ?? [];
-  const isResend = draft.type === "resend";
-  const setConfig = (field: keyof CreateTenantProviderInput["config"], value: string | number) =>
-    setDraft((current) => ({ ...current, config: { ...current.config, [field]: value } }));
+  const addButton = (
+    <Button onClick={() => modal.show(null)}>
+      <PlusIcon data-icon="inline-start" />
+      Add provider
+    </Button>
+  );
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Email providers</CardTitle>
-        <CardDescription>
-          Your own SMTP or Resend accounts, tried in priority order (lowest first). Secrets are
-          encrypted and never shown again.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <form
-          className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            create.mutate(draft);
-          }}
-        >
-          <Input
-            aria-label="Provider name"
-            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            placeholder="Name (e.g. primary-smtp)"
-            required
-            value={draft.name}
-          />
-          <select
-            aria-label="Provider type"
-            className={selectClass}
-            onChange={(event) =>
-              setDraft({ ...draft, type: event.target.value as CreateTenantProviderInput["type"] })
-            }
-            value={draft.type}
-          >
-            <option value="smtp">SMTP</option>
-            <option value="zoho">Zoho SMTP</option>
-            <option value="resend">Resend</option>
-          </select>
-          <Input
-            aria-label="Priority"
-            min={0}
-            onChange={(event) => setDraft({ ...draft, priority: Number(event.target.value) })}
-            placeholder="Priority"
-            type="number"
-            value={draft.priority ?? 0}
-          />
-          <Input
-            aria-label="Default sender"
-            onChange={(event) => setConfig("defaultFrom", event.target.value)}
-            placeholder="Default from (noreply@your-domain)"
-            value={draft.config.defaultFrom ?? ""}
-          />
-          {isResend ? null : (
-            <>
-              <Input
-                aria-label="SMTP host"
-                onChange={(event) => setConfig("host", event.target.value)}
-                placeholder="smtp.example.com"
-                required
-                value={draft.config.host ?? ""}
-              />
-              <Input
-                aria-label="SMTP port"
-                onChange={(event) => setConfig("port", Number(event.target.value))}
-                placeholder="587"
-                required
-                type="number"
-                value={draft.config.port ?? ""}
-              />
-              <Input
-                aria-label="SMTP user"
-                onChange={(event) => setConfig("user", event.target.value)}
-                placeholder="SMTP username"
-                required
-                value={draft.config.user ?? ""}
-              />
-            </>
-          )}
-          <Input
-            aria-label={isResend ? "Resend API key" : "SMTP password"}
-            autoComplete="new-password"
-            onChange={(event) => setDraft({ ...draft, secret: event.target.value })}
-            placeholder={isResend ? "Resend API key" : "SMTP password"}
-            required
-            type="password"
-            value={draft.secret}
-          />
-          <Button className="sm:col-span-2 lg:col-span-1" disabled={create.isPending} type="submit">
-            <PlusIcon data-icon="inline-start" />
-            Add provider
-          </Button>
-        </form>
-        <ErrorLine error={create.error ?? toggle.error ?? remove.error ?? providersQuery.error} />
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Target</TableHead>
-              <TableHead>Priority</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {providers.length === 0 ? (
-              <EmptyRow columns={5}>No providers. Emails use the platform providers only if allowed.</EmptyRow>
-            ) : (
-              providers.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell className="font-medium">{item.name}</TableCell>
-                  <TableCell>{item.type}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {item.type === "resend"
-                      ? (item.config.endpoint ?? "api.resend.com")
-                      : `${item.config.user ?? ""} @ ${item.config.host ?? ""}:${item.config.port ?? ""}`}
-                  </TableCell>
-                  <TableCell className="tabular-nums">{item.priority}</TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        disabled={toggle.isPending}
-                        onClick={() => toggle.mutate(item)}
-                        size="sm"
-                        variant="outline"
-                      >
-                        {item.enabled ? "Disable" : "Enable"}
-                      </Button>
-                      <Button
-                        aria-label={`Delete ${item.name}`}
-                        disabled={remove.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Delete provider ${item.name}?`)) remove.mutate(item);
-                        }}
-                        size="icon"
-                        variant="ghost"
-                      >
-                        <Trash2Icon />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    <SectionCard
+      action={addButton}
+      description="Your own SMTP or Resend accounts, tried in priority order (lowest first). Secrets are encrypted and never shown again."
+      title="Email providers"
+    >
+      <ErrorLine error={toggle.error ?? remove.error ?? providersQuery.error} />
+      <ResourceTable
+        actions={(item) => [
+          { label: "Edit", icon: <PencilIcon />, onSelect: () => modal.show(item) },
+          {
+            label: item.enabled ? "Disable" : "Enable",
+            icon: <PowerIcon />,
+            disabled: toggle.isPending,
+            onSelect: () => toggle.mutate(item),
+          },
+          {
+            label: "Delete",
+            icon: <Trash2Icon />,
+            destructive: true,
+            disabled: remove.isPending,
+            onSelect: async () => {
+              const ok = await confirm({
+                title: `Delete ${item.name}?`,
+                description: "Emails will no longer go through this account. Its stored secret is deleted too.",
+                confirmLabel: "Delete provider",
+              });
+              if (ok) remove.mutate(item);
+            },
+          },
+        ]}
+        aria-label="Email providers"
+        columns={[
+          {
+            id: "type",
+            header: "Type",
+            className: "w-[110px]",
+            cell: (item) => providerTypeLabel[item.type] ?? item.type,
+          },
+          {
+            id: "target",
+            header: "Target",
+            cell: (item) => <span className="text-dim">{providerTarget(item)}</span>,
+          },
+          {
+            id: "priority",
+            header: "Priority",
+            className: "w-[90px]",
+            align: "end",
+            cell: (item) => <span className="tabular-nums">{item.priority}</span>,
+          },
+          {
+            id: "status",
+            header: "Status",
+            className: "w-[110px]",
+            cell: (item) =>
+              item.enabled ? <Badge variant="success">Enabled</Badge> : <Badge variant="secondary">Disabled</Badge>,
+          },
+        ]}
+        empty={{
+          title: "No providers",
+          description: "Emails use the platform providers only if allowed.",
+          action: addButton,
+        }}
+        loading={providersQuery.isLoading}
+        onRowClick={(item) => modal.show(item)}
+        rows={providers}
+        primary={{ id: "name", header: "Name", className: "w-[26%]", cell: (item) => item.name }}
+        rowKey={(item) => item.id}
+        rowLabel={(item) => item.name}
+      />
+      {modal.key > 0 ? (
+        <ProviderModal
+          cacheKey={cacheKey}
+          client={client}
+          key={modal.key}
+          onOpenChange={modal.onOpenChange}
+          open={modal.open}
+          provider={modal.target}
+        />
+      ) : null}
+    </SectionCard>
   );
 }
 
 // ---------------------------------------------------------------- members
+
+/** Email + role form, shared by "Add member" and "Invite member". */
+function PersonModal({
+  open,
+  onOpenChange,
+  title,
+  description,
+  submitLabel,
+  pendingLabel,
+  roles,
+  pending,
+  error,
+  onSubmit,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description: string;
+  submitLabel: string;
+  pendingLabel: string;
+  roles: TenantRole[];
+  pending: boolean;
+  error: unknown;
+  onSubmit: (input: { email: string; role: TenantRole }) => void;
+}) {
+  const id = useId();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<TenantRole>("member");
+
+  return (
+    <FormModal
+      canSubmit={email.trim().length > 0}
+      description={description}
+      error={errorText(error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => onSubmit({ email: email.trim(), role })}
+      open={open}
+      pending={pending}
+      pendingLabel={pendingLabel}
+      submitLabel={submitLabel}
+      title={title}
+    >
+      <FormField htmlFor={`${id}-email`} label="Email" required>
+        <Input
+          autoComplete="off"
+          autoFocus
+          id={`${id}-email`}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="person@example.com"
+          type="email"
+          value={email}
+        />
+      </FormField>
+      <FormField label="Role">
+        <Select
+          aria-label="Role"
+          onValueChange={(value) => setRole(value as TenantRole)}
+          options={roleOptions(roles)}
+          value={role}
+        />
+      </FormField>
+    </FormModal>
+  );
+}
+
+function AddMemberModal({
+  client,
+  cacheKey,
+  roles,
+  open,
+  onOpenChange,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  roles: TenantRole[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const add = useMutation({
+    mutationFn: (input: { email: string; role: TenantRole }) => client.addTenantMember(input),
+    onSuccess: async () => {
+      onOpenChange(false);
+      await queryClient.invalidateQueries({ queryKey: ["tenant", cacheKey, "members"] });
+    },
+  });
+
+  return (
+    <PersonModal
+      description="Adds someone who already has an account. To reach anyone else, send an invitation."
+      error={add.error}
+      onOpenChange={onOpenChange}
+      onSubmit={(input) => add.mutate(input)}
+      open={open}
+      pending={add.isPending}
+      pendingLabel="Adding..."
+      roles={roles}
+      submitLabel="Add member"
+      title="Add member"
+    />
+  );
+}
+
+function MemberRoleModal({
+  client,
+  cacheKey,
+  member,
+  roles,
+  open,
+  onOpenChange,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  member: TenantMember;
+  roles: TenantRole[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [role, setRole] = useState<TenantRole>(member.role);
+  const changeRole = useMutation({
+    mutationFn: (next: TenantRole) => client.updateTenantMember(member.userId, next),
+    onSuccess: async () => {
+      onOpenChange(false);
+      await queryClient.invalidateQueries({ queryKey: ["tenant", cacheKey, "members"] });
+    },
+  });
+
+  return (
+    <FormModal
+      canSubmit={role !== member.role}
+      description={`Choose what ${member.name ?? member.email} can do in this tenant.`}
+      error={errorText(changeRole.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => changeRole.mutate(role)}
+      open={open}
+      pending={changeRole.isPending}
+      size="sm"
+      submitLabel="Save role"
+      title="Change role"
+    >
+      <FormField
+        hint="Admins manage domains, providers and people. Owners can also grant ownership."
+        label="Role"
+      >
+        <Select
+          aria-label={`Role for ${member.email}`}
+          onValueChange={(value) => setRole(value as TenantRole)}
+          options={roleOptions(roles.includes(member.role) ? roles : [...roles, member.role])}
+          value={role}
+        />
+      </FormField>
+    </FormModal>
+  );
+}
 
 function MembersCard({
   client,
@@ -381,140 +853,166 @@ function MembersCard({
   session: AuthSession;
 }) {
   const queryClient = useQueryClient();
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<TenantRole>("member");
+  const confirm = useConfirm();
   const key = ["tenant", cacheKey, "members"];
   const membersQuery = useQuery({ queryKey: key, queryFn: () => client.tenantMembers() });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: key });
   const canGrantOwner = session.platformAdmin || session.tenant?.role === "owner";
+  const roles = rolesFor(session);
+  const addModal = useModal<never>();
+  const roleModal = useModal<TenantMember>();
 
-  const add = useMutation({
-    mutationFn: () => client.addTenantMember({ email: email.trim(), role }),
-    onSuccess: async () => {
-      setEmail("");
-      await invalidate();
-    },
-  });
-  const changeRole = useMutation({
-    mutationFn: ({ userId, next }: { userId: string; next: TenantRole }) =>
-      client.updateTenantMember(userId, next),
-    onSuccess: invalidate,
-  });
   const remove = useMutation({
     mutationFn: (userId: string) => client.removeTenantMember(userId),
     onSuccess: invalidate,
   });
 
   const members = membersQuery.data?.members ?? [];
-  const roles: TenantRole[] = canGrantOwner ? ["member", "admin", "owner"] : ["member", "admin"];
+  const addButton = (
+    <Button onClick={() => addModal.show()}>
+      <PlusIcon data-icon="inline-start" />
+      Add member
+    </Button>
+  );
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Members</CardTitle>
-        <CardDescription>
-          Removing a member revokes the API keys they created for this tenant.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (email.trim()) add.mutate();
-          }}
-        >
-          <Input
-            aria-label="Member email"
-            className="max-w-xs"
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="person@example.com"
-            type="email"
-            value={email}
-          />
-          <select
-            aria-label="Role"
-            className={selectClass}
-            onChange={(event) => setRole(event.target.value as TenantRole)}
-            value={role}
-          >
-            {roles.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-          <Button disabled={add.isPending || !email.trim()} type="submit">
-            <PlusIcon data-icon="inline-start" />
-            Add member
-          </Button>
-        </form>
-        <ErrorLine error={add.error ?? changeRole.error ?? remove.error ?? membersQuery.error} />
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Member</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Keys</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {members.length === 0 ? (
-              <EmptyRow columns={4}>No members.</EmptyRow>
-            ) : (
-              members.map((member) => (
-                <TableRow key={member.userId}>
-                  <TableCell>
-                    <div className="font-medium">{member.name ?? member.email}</div>
-                    {member.name ? (
-                      <div className="text-xs text-muted-foreground">{member.email}</div>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>
-                    <select
-                      aria-label={`Role for ${member.email}`}
-                      className={selectClass}
-                      disabled={changeRole.isPending || (member.role === "owner" && !canGrantOwner)}
-                      onChange={(event) =>
-                        changeRole.mutate({ userId: member.userId, next: event.target.value as TenantRole })
-                      }
-                      value={member.role}
-                    >
-                      {(member.role === "owner" && !canGrantOwner ? ["owner" as const] : roles).map((value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ))}
-                    </select>
-                  </TableCell>
-                  <TableCell className="tabular-nums">{member.apiKeyCount}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      aria-label={`Remove ${member.email}`}
-                      disabled={remove.isPending || member.userId === session.user.id}
-                      onClick={() => {
-                        if (window.confirm(`Remove ${member.email} and revoke their keys?`)) {
-                          remove.mutate(member.userId);
-                        }
-                      }}
-                      size="icon"
-                      variant="ghost"
-                    >
-                      <Trash2Icon />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    <SectionCard
+      action={addButton}
+      description="Removing a member revokes the API keys they created for this tenant."
+      title="Members"
+    >
+      <ErrorLine error={remove.error ?? membersQuery.error} />
+      <ResourceTable
+        actions={(member) => [
+          {
+            label: "Change role",
+            icon: <UserCogIcon />,
+            disabled: member.role === "owner" && !canGrantOwner,
+            onSelect: () => roleModal.show(member),
+          },
+          {
+            label: "Remove",
+            icon: <Trash2Icon />,
+            destructive: true,
+            disabled: remove.isPending || member.userId === session.user.id,
+            onSelect: async () => {
+              const ok = await confirm({
+                title: `Remove ${member.name ?? member.email}?`,
+                description: `They lose access to this tenant, and the ${member.apiKeyCount === 1 ? "API key" : `${member.apiKeyCount} API keys`} they created ${member.apiKeyCount === 1 ? "is" : "are"} revoked.`,
+                confirmLabel: "Remove member",
+              });
+              if (ok) remove.mutate(member.userId);
+            },
+          },
+        ]}
+        aria-label="Members"
+        columns={[
+          {
+            id: "role",
+            header: "Role",
+            className: "w-[110px]",
+            cell: (member) => (
+              <Badge variant={member.role === "member" ? "secondary" : "outline"}>{roleLabel[member.role]}</Badge>
+            ),
+          },
+          {
+            id: "keys",
+            header: "API keys",
+            className: "w-[100px]",
+            align: "end",
+            cell: (member) => <span className="tabular-nums">{member.apiKeyCount}</span>,
+          },
+          {
+            id: "joined",
+            header: "Joined",
+            className: "w-[130px]",
+            hideOnCard: true,
+            cell: (member) => <span className="text-dim">{formatDate(member.joinedAt)}</span>,
+          },
+        ]}
+        empty={{ title: "No members", action: addButton }}
+        loading={membersQuery.isLoading}
+        rows={members}
+        primary={{
+          id: "member",
+          header: "Member",
+          cell: (member) => (
+            <div className="min-w-0">
+              <div className="truncate font-medium">
+                {member.name ?? member.email}
+                {member.userId === session.user.id ? <span className="ml-1.5 text-xs text-dim">(you)</span> : null}
+              </div>
+              {member.name ? <div className="truncate text-xs font-normal text-dim">{member.email}</div> : null}
+            </div>
+          ),
+        }}
+        rowKey={(member) => member.userId}
+        rowLabel={(member) => member.email}
+      />
+      {addModal.key > 0 ? (
+        <AddMemberModal
+          cacheKey={cacheKey}
+          client={client}
+          key={addModal.key}
+          onOpenChange={addModal.onOpenChange}
+          open={addModal.open}
+          roles={roles}
+        />
+      ) : null}
+      {roleModal.target ? (
+        <MemberRoleModal
+          cacheKey={cacheKey}
+          client={client}
+          key={roleModal.key}
+          member={roleModal.target}
+          onOpenChange={roleModal.onOpenChange}
+          open={roleModal.open}
+          roles={roles}
+        />
+      ) : null}
+    </SectionCard>
   );
 }
 
 // ---------------------------------------------------------------- invitations
+
+function InviteModal({
+  client,
+  cacheKey,
+  roles,
+  open,
+  onOpenChange,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  roles: TenantRole[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const invite = useMutation({
+    mutationFn: (input: { email: string; role: TenantRole }) => client.inviteTenantMember(input),
+    onSuccess: async () => {
+      onOpenChange(false);
+      await queryClient.invalidateQueries({ queryKey: ["tenant", cacheKey, "invitations"] });
+    },
+  });
+
+  return (
+    <PersonModal
+      description="They get a link to sign in or create an account and join."
+      error={invite.error}
+      onOpenChange={onOpenChange}
+      onSubmit={(input) => invite.mutate(input)}
+      open={open}
+      pending={invite.isPending}
+      pendingLabel="Sending..."
+      roles={roles}
+      submitLabel="Send invite"
+      title="Invite member"
+    />
+  );
+}
 
 function InvitationsCard({
   client,
@@ -526,124 +1024,96 @@ function InvitationsCard({
   session: AuthSession;
 }) {
   const queryClient = useQueryClient();
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<TenantRole>("member");
+  const confirm = useConfirm();
   const key = ["tenant", cacheKey, "invitations"];
   const invitationsQuery = useQuery({ queryKey: key, queryFn: () => client.tenantInvitations() });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: key });
-  const canGrantOwner = session.platformAdmin || session.tenant?.role === "owner";
+  const roles = rolesFor(session);
+  const modal = useModal<never>();
   // Invitations record who invited, so the API only accepts them from a signed-in account.
   const signedIn = session.method === "session";
 
-  const invite = useMutation({
-    mutationFn: () => client.inviteTenantMember({ email: email.trim(), role }),
-    onSuccess: async () => {
-      setEmail("");
-      await invalidate();
-    },
-  });
   const cancel = useMutation({
     mutationFn: (id: string) => client.cancelTenantInvitation(id),
     onSuccess: invalidate,
   });
 
   const invitations = invitationsQuery.data?.invitations ?? [];
-  const roles: TenantRole[] = canGrantOwner ? ["member", "admin", "owner"] : ["member", "admin"];
+  const inviteButton = signedIn ? (
+    <Button onClick={() => modal.show()}>
+      <MailIcon data-icon="inline-start" />
+      Invite member
+    </Button>
+  ) : undefined;
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Invitations</CardTitle>
-        <CardDescription>
-          Invite people by email. They get a link to sign in or create an account and join.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {signedIn ? (
-          <form
-            className="flex flex-wrap gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (email.trim()) invite.mutate();
-            }}
-          >
-            <Input
-              aria-label="Invite email"
-              className="max-w-xs"
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="person@example.com"
-              type="email"
-              value={email}
-            />
-            <select
-              aria-label="Invited role"
-              className={selectClass}
-              onChange={(event) => setRole(event.target.value as TenantRole)}
-              value={role}
-            >
-              {roles.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-            <Button disabled={invite.isPending || !email.trim()} type="submit">
-              <MailIcon data-icon="inline-start" />
-              {invite.isPending ? "Sending..." : "Send invite"}
-            </Button>
-          </form>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Invitations are sent from a signed-in account. Sign in with your email, Google or
-            GitHub to invite people; API keys can only list them.
-          </p>
-        )}
-        <ErrorLine error={invite.error ?? cancel.error ?? invitationsQuery.error} />
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Expires</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {invitations.length === 0 ? (
-              <EmptyRow columns={4}>No pending invitations.</EmptyRow>
-            ) : (
-              invitations.map((invitation) => (
-                <TableRow key={invitation.id}>
-                  <TableCell className="font-medium">{invitation.email}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{invitation.role}</Badge>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {new Date(invitation.expiresAt).toLocaleString()}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      aria-label={`Cancel invitation for ${invitation.email}`}
-                      disabled={!signedIn || cancel.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Cancel the invitation for ${invitation.email}?`)) {
-                          cancel.mutate(invitation.id);
-                        }
-                      }}
-                      size="icon"
-                      title={signedIn ? "Cancel invitation" : "Sign in with an account to cancel"}
-                      variant="ghost"
-                    >
-                      <XIcon />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    <SectionCard
+      action={inviteButton}
+      description="Invite people by email. They get a link to sign in or create an account and join."
+      title="Invitations"
+    >
+      {signedIn ? null : (
+        <p className="text-sm text-dim">
+          Invitations are sent from a signed-in account. Sign in with your email, Google or GitHub to invite
+          people. API keys can only list them.
+        </p>
+      )}
+      <ErrorLine error={cancel.error ?? invitationsQuery.error} />
+      <ResourceTable
+        actions={(invitation: TenantInvitation) => [
+          {
+            label: "Cancel invitation",
+            icon: <XIcon />,
+            destructive: true,
+            disabled: !signedIn || cancel.isPending,
+            onSelect: async () => {
+              const ok = await confirm({
+                title: "Cancel invitation?",
+                description: `The link sent to ${invitation.email} stops working. You can invite them again later.`,
+                confirmLabel: "Cancel invitation",
+              });
+              if (ok) cancel.mutate(invitation.id);
+            },
+          },
+        ]}
+        aria-label="Pending invitations"
+        columns={[
+          {
+            id: "role",
+            header: "Role",
+            className: "w-[110px]",
+            cell: (invitation) => <Badge variant="secondary">{roleLabel[invitation.role]}</Badge>,
+          },
+          {
+            id: "expires",
+            header: "Expires",
+            className: "w-[190px]",
+            cell: (invitation) => (
+              <span className="text-dim">{new Date(invitation.expiresAt).toLocaleString()}</span>
+            ),
+          },
+        ]}
+        empty={{
+          title: "No pending invitations",
+          ...(inviteButton ? { action: inviteButton } : {}),
+        }}
+        loading={invitationsQuery.isLoading}
+        rows={invitations}
+        primary={{ id: "email", header: "Email", cell: (invitation) => invitation.email }}
+        rowKey={(invitation) => invitation.id}
+        rowLabel={(invitation) => invitation.email}
+      />
+      {modal.key > 0 ? (
+        <InviteModal
+          cacheKey={cacheKey}
+          client={client}
+          key={modal.key}
+          onOpenChange={modal.onOpenChange}
+          open={modal.open}
+          roles={roles}
+        />
+      ) : null}
+    </SectionCard>
   );
 }
 
@@ -666,12 +1136,192 @@ export function TenantPage({
     );
   }
 
+  return <TenantSections cacheKey={cacheKey} client={client} session={session} />;
+}
+
+type TenantTab = "sending" | "people";
+
+/**
+ * What a tenant still has to set up before it can send, worked out from the
+ * same queries the cards below use (so nothing is fetched twice).
+ */
+function TenantSummary({
+  client,
+  session,
+  cacheKey,
+  onOpen,
+}: {
+  client: ApiClient;
+  session: AuthSession;
+  cacheKey: string;
+  onOpen: (tab: TenantTab) => void;
+}) {
+  const tenantQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "current"],
+    queryFn: () => client.currentTenant(),
+  });
+  const domainsQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "domains"],
+    queryFn: () => client.tenantDomains(),
+  });
+  const providersQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "providers"],
+    queryFn: () => client.tenantProviders(),
+  });
+  const membersQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "members"],
+    queryFn: () => client.tenantMembers(),
+  });
+
+  const tenant = tenantQuery.data;
+  const settings = tenant?.settings ?? {};
+  const domains = domainsQuery.data?.domains ?? [];
+  const providers = providersQuery.data?.providers ?? [];
+  const members = membersQuery.data?.members ?? [];
+  const verifiedDomains = domains.filter((domain) => domain.status === "verified").length;
+  const activeProviders = providers.filter((provider) => provider.enabled).length;
+  const loading = tenantQuery.isLoading || domainsQuery.isLoading || providersQuery.isLoading;
+
+  const steps: Array<{ label: string; detail: string; done: boolean; tab: TenantTab }> = [
+    {
+      label: "Verify a sender domain",
+      detail:
+        settings.enforceVerifiedDomains === false
+          ? "Not required for this tenant: it may send from any address."
+          : verifiedDomains > 0
+            ? `${verifiedDomains} verified${domains.length > verifiedDomains ? `, ${domains.length - verifiedDomains} waiting for DNS` : ""}.`
+            : domains.length > 0
+              ? "Added, waiting for the DNS record. Email from it is refused until then."
+              : "Email can only be sent from a domain you have proven you own.",
+      done: settings.enforceVerifiedDomains === false || verifiedDomains > 0,
+      tab: "sending",
+    },
+    {
+      label: "Connect an email provider",
+      detail:
+        activeProviders > 0
+          ? `${activeProviders} active. Lower priority numbers are tried first.`
+          : settings.allowPlatformProviders
+            ? "Using the platform's providers. Add your own to send through your account."
+            : "No provider yet, so emails from this tenant cannot be delivered.",
+      done: activeProviders > 0 || settings.allowPlatformProviders === true,
+      tab: "sending",
+    },
+    {
+      label: "Invite your team",
+      detail:
+        members.length > 1
+          ? `${members.length} members.`
+          : "You are the only member. Invite people by email and pick their role.",
+      done: members.length > 1,
+      tab: "people",
+    },
+  ];
+  const remaining = steps.filter((step) => !step.done).length;
+
+  return (
+    <Card className="shadow-none">
+      <CardHeader className="gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+        <div className="min-w-0">
+          <CardTitle className="truncate text-xl">{tenant?.name ?? session.tenant?.name}</CardTitle>
+          <CardDescription className="mt-1">
+            <code className="font-mono text-[12.5px]">{tenant?.slug ?? session.tenant?.slug}</code>
+            {" · "}
+            You are {session.platformAdmin ? "a platform admin" : `its ${session.tenant?.role}`}.
+          </CardDescription>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {tenant?.status === "suspended" ? <Badge variant="destructive">Suspended</Badge> : null}
+          {!loading ? (
+            <Badge variant={remaining === 0 ? "default" : "outline"}>
+              {remaining === 0 ? "Ready to send" : `${remaining} step${remaining === 1 ? "" : "s"} left`}
+            </Badge>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent>
+        <ErrorLine error={tenantQuery.error} />
+        <ol className="grid gap-2 md:grid-cols-3">
+          {steps.map((step) => (
+            <li key={step.label}>
+              <button
+                className="flex h-full w-full items-start gap-3 rounded-lg border border-line p-3 text-left transition-colors hover:border-signal/60 focus-visible:border-signal"
+                onClick={() => onOpen(step.tab)}
+                type="button"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border ${
+                    step.done ? "border-signal bg-signal text-ink" : "border-line text-transparent"
+                  }`}
+                >
+                  <CheckIcon className="size-3" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">
+                    {step.label}
+                    <span className="sr-only">{step.done ? " (done)" : " (to do)"}</span>
+                  </span>
+                  <span className="mt-1 block text-[13px] leading-snug text-muted-foreground">
+                    {loading ? "Checking..." : step.detail}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TenantSections({
+  client,
+  session,
+  cacheKey,
+}: {
+  client: ApiClient;
+  session: AuthSession;
+  cacheKey: string;
+}) {
+  const [tab, setTab] = useState<TenantTab>("sending");
+  const tabs: Array<{ id: TenantTab; label: string }> = [
+    { id: "sending", label: "Sending" },
+    { id: "people", label: "People" },
+  ];
+
   return (
     <div className="grid gap-4">
-      <DomainsCard cacheKey={cacheKey} client={client} />
-      <ProvidersCard cacheKey={cacheKey} client={client} />
-      <MembersCard cacheKey={cacheKey} client={client} session={session} />
-      <InvitationsCard cacheKey={cacheKey} client={client} session={session} />
+      <TenantSummary cacheKey={cacheKey} client={client} onOpen={setTab} session={session} />
+      <div aria-label="Tenant sections" className="flex gap-1 border-b border-line" role="tablist">
+        {tabs.map((item) => (
+          <button
+            aria-selected={tab === item.id}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+              tab === item.id
+                ? "border-signal text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+            key={item.id}
+            onClick={() => setTab(item.id)}
+            role="tab"
+            type="button"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {tab === "sending" ? (
+        <>
+          <DomainsCard cacheKey={cacheKey} client={client} />
+          <ProvidersCard cacheKey={cacheKey} client={client} />
+        </>
+      ) : (
+        <>
+          <MembersCard cacheKey={cacheKey} client={client} session={session} />
+          <InvitationsCard cacheKey={cacheKey} client={client} session={session} />
+        </>
+      )}
     </div>
   );
 }
@@ -690,6 +1340,7 @@ export function TenantSwitcher({
   onSwitch: (tenant: string) => Promise<void>;
 }) {
   const fixed = session.method === "api_key";
+  const nameId = useId();
   const tenantsQuery = useQuery({
     queryKey: ["tenants", sessionCacheId(session), session.platformAdmin],
     queryFn: () => client.tenants(session.platformAdmin),
@@ -698,10 +1349,14 @@ export function TenantSwitcher({
   const create = useMutation({
     mutationFn: (name: string) => client.createTenant({ name }),
     onSuccess: async (tenant) => {
+      setNaming(false);
+      setNewName("");
       await tenantsQuery.refetch();
       await onSwitch(tenant.slug);
     },
   });
+  const [naming, setNaming] = useState(false);
+  const [newName, setNewName] = useState("");
 
   if (fixed) {
     return session.tenant ? (
@@ -718,30 +1373,51 @@ export function TenantSwitcher({
     : [...tenants, { ...session.tenant, status: "active" as const }];
 
   return (
-    <select
-      aria-label="Tenant"
-      className={`${selectClass} max-w-[180px]`}
-      disabled={create.isPending}
-      onChange={(event) => {
-        const value = event.target.value;
-        if (value === "__new__") {
-          const name = window.prompt("Name of the new tenant");
-          if (name?.trim()) create.mutate(name.trim());
-          event.target.value = current;
-          return;
-        }
-        void onSwitch(value);
-      }}
-      title={errorText(create.error) ?? "Tenant"}
-      value={current}
-    >
-      {session.tenant ? null : <option value="">No tenant</option>}
-      {options.map((tenant) => (
-        <option key={tenant.slug} value={tenant.slug}>
-          {tenant.name}
-        </option>
-      ))}
-      <option value="__new__">+ New tenant…</option>
-    </select>
+    <>
+      <Select
+        aria-label="Tenant"
+        className="w-full sm:w-[180px]"
+        disabled={create.isPending}
+        onValueChange={(value) => {
+          if (value === NEW_TENANT) {
+            create.reset();
+            setNewName("");
+            setNaming(true);
+            return;
+          }
+          if (value !== current) void onSwitch(value);
+        }}
+        options={[
+          ...options.map((tenant) => ({ value: tenant.slug, label: tenant.name })),
+          { value: NEW_TENANT, label: "+ New tenant" },
+        ]}
+        placeholder="No tenant"
+        value={current}
+      />
+      <FormModal
+        canSubmit={newName.trim().length > 0}
+        description="A separate workspace with its own domains, providers, members and keys."
+        error={errorText(create.error)}
+        onOpenChange={setNaming}
+        onSubmit={() => create.mutate(newName.trim())}
+        open={naming}
+        pending={create.isPending}
+        pendingLabel="Creating..."
+        size="sm"
+        submitLabel="Create tenant"
+        title="New tenant"
+      >
+        <FormField htmlFor={nameId} label="Tenant name" required>
+          <Input
+            autoFocus
+            id={nameId}
+            maxLength={80}
+            onChange={(event) => setNewName(event.target.value)}
+            placeholder="Acme Inc."
+            value={newName}
+          />
+        </FormField>
+      </FormModal>
+    </>
   );
 }

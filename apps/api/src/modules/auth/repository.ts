@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { getDatabase } from "../../db/client";
 import * as pgSchema from "../../db/schema";
 import { logger } from "../../libs/logger";
@@ -53,6 +53,35 @@ export interface EmailEventInput {
   messageId?: string | null;
   error?: string | null;
   metadata?: Record<string, unknown>;
+}
+
+/**
+ * One row per email instead of one per status event. An email records
+ * several events (queued, processing, sent, and a failure per provider
+ * tried), so counting events overstates everything. Its state is the best
+ * outcome reached: sent, else failed, else processing, else queued.
+ */
+function emailRollup(db: NonNullable<ReturnType<typeof getDatabase>>, filter: SQL | undefined) {
+  const { emailEvents } = pgSchema;
+  const key = sql<string>`coalesce(${emailEvents.jobId}, ${emailEvents.id}::text)`;
+  return db
+    .select({
+      key: key.as("email_key"),
+      status: sql<string>`case
+        when bool_or(${emailEvents.status} = 'sent') then 'sent'
+        when bool_or(${emailEvents.status} = 'failed') then 'failed'
+        when bool_or(${emailEvents.status} = 'processing') then 'processing'
+        else 'queued' end`.as("email_status"),
+      provider: sql<string>`coalesce(
+        (array_agg(cast(${emailEvents.provider} as text) order by ${emailEvents.createdAt} desc)
+          filter (where ${emailEvents.provider} is not null))[1],
+        'pending')`.as("email_provider"),
+      firstAt: sql<Date>`min(${emailEvents.createdAt})`.as("first_at"),
+    })
+    .from(emailEvents)
+    .where(filter)
+    .groupBy(key)
+    .as("email_rollup");
 }
 
 export class AuthRepository {
@@ -296,11 +325,11 @@ export class AuthRepository {
   static async getDashboard(scope: ScopeFilter) {
     const db = getDatabase();
     if (!db) return null;
-    const { apiUsageEvents, emailEvents } = getTables();
+    const { apiUsageEvents } = getTables();
 
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const usageFilter = usageScope(scope);
-    const emailFilter = emailScope(scope);
+    const emailRows = emailRollup(db, emailScope(scope));
 
     // Two aggregate passes instead of six sequential count queries.
     const [[usageTotals], [emailTotals], recentUsage] = await Promise.all([
@@ -315,11 +344,10 @@ export class AuthRepository {
       db
         .select({
           emails: count(),
-          emails24h: sql<number>`count(*) filter (where ${emailEvents.createdAt} > ${since24h.toISOString()}::timestamptz)`,
-          failedEmails24h: sql<number>`count(*) filter (where ${emailEvents.createdAt} > ${since24h.toISOString()}::timestamptz and ${emailEvents.status} = 'failed')`,
+          emails24h: sql<number>`count(*) filter (where ${emailRows.firstAt} > ${since24h.toISOString()}::timestamptz)`,
+          failedEmails24h: sql<number>`count(*) filter (where ${emailRows.firstAt} > ${since24h.toISOString()}::timestamptz and ${emailRows.status} = 'failed')`,
         })
-        .from(emailEvents)
-        .where(emailFilter),
+        .from(emailRows),
       db
         .select()
         .from(apiUsageEvents)
@@ -349,7 +377,7 @@ export class AuthRepository {
     const until = new Date();
     const since = new Date(until.getTime() - 24 * 60 * 60 * 1000);
     const usageFilter = and(usageScope(scope), gt(apiUsageEvents.createdAt, since));
-    const emailFilter = and(emailScope(scope), gt(emailEvents.createdAt, since));
+    const emailRows = emailRollup(db, and(emailScope(scope), gt(emailEvents.createdAt, since)));
 
     const [
       [usageTotals],
@@ -373,10 +401,9 @@ export class AuthRepository {
       db
         .select({
           emails: count(),
-          failed: sql<number>`count(*) filter (where ${emailEvents.status} = 'failed')`,
+          failed: sql<number>`count(*) filter (where ${emailRows.status} = 'failed')`,
         })
-        .from(emailEvents)
-        .where(emailFilter),
+        .from(emailRows),
       db
         .select({
           name: sql<string>`cast(${apiUsageEvents.statusCode} as text)`,
@@ -387,22 +414,14 @@ export class AuthRepository {
         .groupBy(apiUsageEvents.statusCode)
         .orderBy(desc(count())),
       db
-        .select({
-          name: emailEvents.status,
-          count: count(),
-        })
-        .from(emailEvents)
-        .where(emailFilter)
-        .groupBy(emailEvents.status)
+        .select({ name: emailRows.status, count: count() })
+        .from(emailRows)
+        .groupBy(emailRows.status)
         .orderBy(desc(count())),
       db
-        .select({
-          name: sql<string>`coalesce(cast(${emailEvents.provider} as text), 'pending')`,
-          count: count(),
-        })
-        .from(emailEvents)
-        .where(emailFilter)
-        .groupBy(emailEvents.provider)
+        .select({ name: emailRows.provider, count: count() })
+        .from(emailRows)
+        .groupBy(emailRows.provider)
         .orderBy(desc(count())),
       db
         .select({

@@ -1,17 +1,7 @@
 import ky, { HTTPError, type KyInstance } from "ky";
+import { defaultApiBase } from "./config";
 
-/**
- * Where the hub API lives. "same-origin" (used by the self-host image, where
- * one proxy serves the dashboard and /api) means the page's own origin.
- */
-function resolveApiBase(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL;
-  if (configured === "same-origin") return window.location.origin;
-  if (configured) return configured;
-  return import.meta.env.PROD ? "https://hub.rin.ci" : "http://localhost:8080";
-}
-
-export const defaultApiBase = resolveApiBase();
+export { defaultApiBase };
 
 export type UserRole = "admin" | "manager" | "user" | "service";
 export type AuthMethod = "service_key" | "api_key" | "session";
@@ -443,7 +433,8 @@ export type WorkflowInput = {
 export type UsageReport = {
   days: number;
   rows: Array<{
-    kind: "email" | "ai" | "task" | "workflow";
+    /** For "service" rows, provider is the service slug and model the account name. */
+    kind: "email" | "ai" | "task" | "workflow" | "service";
     provider: string | null;
     model: string | null;
     units: number;
@@ -454,6 +445,73 @@ export type UsageReport = {
   }>;
   daily: Array<{ day: string; kind: string; units: number; tokens: number }>;
   aiTokens: { used: number; limit: number; resetAt: string };
+};
+
+export type ServiceAuthType = "bearer" | "header" | "query" | "basic";
+
+/** A built-in service the gateway knows how to call. */
+export type ServicePreset = {
+  id: string;
+  label: string;
+  description: string;
+  baseUrl: string;
+  authType: ServiceAuthType;
+  /** Header or query parameter name, for "header" and "query" auth. */
+  authName?: string;
+  docsUrl: string;
+};
+
+export type ServiceAccountConfig = {
+  baseUrl?: string;
+  authType?: ServiceAuthType;
+  authName?: string;
+};
+
+export type ServiceAccount = {
+  id: string;
+  service: string;
+  name: string;
+  priority: number;
+  enabled: boolean;
+  config: ServiceAccountConfig;
+  /** Effective base URL (override or preset), null when unknown. */
+  baseUrl: string | null;
+  authType: ServiceAuthType;
+  hasSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateServiceAccountInput = {
+  service: string;
+  name: string;
+  priority?: number;
+  enabled?: boolean;
+  config?: ServiceAccountConfig;
+  secret: string;
+};
+
+export type UpdateServiceAccountInput = Partial<Omit<CreateServiceAccountInput, "service">>;
+
+export type ServiceCallInput = {
+  service: string;
+  /** Path under the service, may carry a query string, e.g. "search?q=x". */
+  path: string;
+  method: string;
+  /** Raw request body, sent as JSON when given. */
+  body?: string;
+};
+
+export type ServiceCallResult = {
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  body: string;
+  /** Account that answered (x-hub-service-account), null when absent. */
+  account: string | null;
+  /** Accounts tried (x-hub-attempts), null when absent. */
+  attempts: number | null;
+  durationMs: number;
 };
 
 export class ApiClient {
@@ -725,6 +783,62 @@ export class ApiClient {
 
   usageReport(days = 30) {
     return this.json<UsageReport>(this.client.get("usage", { searchParams: { days } }));
+  }
+
+  // -------------------------------------------------------- service gateway
+
+  serviceCatalog() {
+    return this.json<{ services: ServicePreset[] }>(this.client.get("services/catalog"));
+  }
+
+  serviceAccounts() {
+    return this.json<{ accounts: ServiceAccount[] }>(this.client.get("services/accounts"));
+  }
+
+  createServiceAccount(input: CreateServiceAccountInput) {
+    return this.json<ServiceAccount>(this.client.post("services/accounts", { json: input }));
+  }
+
+  updateServiceAccount(id: string, input: UpdateServiceAccountInput) {
+    return this.json<ServiceAccount>(this.client.patch(`services/accounts/${id}`, { json: input }));
+  }
+
+  removeServiceAccount(id: string) {
+    return this.json<{ deleted: true }>(this.client.delete(`services/accounts/${id}`));
+  }
+
+  /**
+   * One call through the service proxy. Any HTTP status resolves (only network
+   * errors and timeouts throw), so callers can show upstream failures as-is.
+   */
+  async callService(input: ServiceCallInput): Promise<ServiceCallResult> {
+    const method = input.method.toUpperCase();
+    const path = input.path.trim().replace(/^\/+/, "");
+    const hasBody = input.body !== undefined && input.body !== "" && method !== "GET" && method !== "HEAD";
+    const started = performance.now();
+    const response = await this.client(`services/${encodeURIComponent(input.service)}/${path}`, {
+      method,
+      throwHttpErrors: false,
+      retry: 0,
+      timeout: 120_000,
+      ...(hasBody ? { body: input.body, headers: { "content-type": "application/json" } } : {}),
+    });
+    const body = await response.text();
+    const durationMs = Math.round(performance.now() - started);
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, name) => {
+      headers[name] = value;
+    });
+    const attempts = Number(response.headers.get("x-hub-attempts"));
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+      body,
+      account: response.headers.get("x-hub-service-account"),
+      attempts: Number.isFinite(attempts) && attempts > 0 ? attempts : null,
+      durationMs,
+    };
   }
 
   // -------------------------------------------------------------- workflows

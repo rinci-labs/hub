@@ -4,6 +4,9 @@
 /* Fonts, colours and the shared utilities (pixel-type, pixel-grid, brand-in)
    come from the brand package, shared with rin.ci and the other products. */
 @import "@rinci/brand/tailwind.css";
+/* The components come from @almach/ui; Tailwind has to read their classes. */
+@import "../node_modules/@almach/ui/src/styles/scroll-fade.css";
+@source "../node_modules/@almach/ui/dist";
 
 /* The brand is ink-only, so the dark variants of the shadcn components always
    apply. */
@@ -12,6 +15,17 @@
 /* The shadcn tokens, pointed at the brand colours. */
 :root {
   color-scheme: dark;
+  /* Raised surfaces and input borders are mixed from ink and paper, so an
+     install that changes the two base colours (branding.json) gets matching
+     ones, light themes included. */
+  --hub-surface: color-mix(in oklab, var(--rinci-ink) 93%, var(--rinci-paper));
+  --hub-input: color-mix(in oklab, var(--rinci-ink) 82%, var(--rinci-paper));
+  /* Readability: the brand's faint grey is 3.4:1 on ink, too low for the
+     small labels a dashboard is full of. This one is 5:1 (WCAG AA). Both
+     overrides can go once the brand release with rinci-labs/brand#1 is in. */
+  --rinci-faint: #7f857d;
+  /* Hairlines a touch lighter so card edges are visible on ink. */
+  --rinci-line: #242824;
   --background: var(--rinci-ink);
   --foreground: var(--rinci-paper);
   --card: var(--rinci-ink-2);
@@ -20,16 +34,20 @@
   --popover-foreground: var(--rinci-paper);
   --primary: var(--rinci-paper);
   --primary-foreground: var(--rinci-ink);
-  --secondary: #161916;
+  --secondary: var(--hub-surface);
   --secondary-foreground: var(--rinci-paper);
-  --muted: #161916;
+  --muted: var(--hub-surface);
   --muted-foreground: var(--rinci-dim);
-  --accent: #161916;
+  --accent: var(--hub-surface);
   --accent-foreground: var(--rinci-paper);
   --destructive: #e0796f;
   --destructive-foreground: var(--rinci-ink);
+  --success: var(--rinci-signal);
+  --success-foreground: var(--rinci-ink);
+  --warning: #d9a441;
+  --warning-foreground: var(--rinci-ink);
   --border: var(--rinci-line);
-  --input: #2a2e2a;
+  --input: var(--hub-input);
   --ring: var(--rinci-signal);
   --chart-1: var(--rinci-signal);
   --chart-2: var(--rinci-paper);
@@ -40,7 +58,7 @@
   --sidebar-foreground: var(--rinci-paper);
   --sidebar-primary: var(--rinci-signal);
   --sidebar-primary-foreground: var(--rinci-ink);
-  --sidebar-accent: #161916;
+  --sidebar-accent: var(--hub-surface);
   --sidebar-accent-foreground: var(--rinci-paper);
   --sidebar-border: var(--rinci-line);
   --sidebar-ring: var(--rinci-signal);
@@ -63,6 +81,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -82,16 +104,18 @@
   --font-sans: var(--font-brand);
   --font-mono: var(--font-brand-mono);
   --font-heading: var(--font-brand);
-  /* All-sharp. Pixels do not have rounded corners. */
-  --radius: 0px;
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-2xl: 0px;
-  --radius-3xl: 0px;
-  --radius-4xl: 0px;
+  /* Soft corners on one scale: controls 8px, cards 14px, pills for badges.
+     Reads the brand package's scale (rinci-labs/brand#1) once a release
+     ships it; the fallbacks are the same values. */
+  --radius: var(--rinci-radius-lg, 10px);
+  --radius-xs: var(--rinci-radius-xs, 4px);
+  --radius-sm: var(--rinci-radius-sm, 6px);
+  --radius-md: var(--rinci-radius-md, 8px);
+  --radius-lg: var(--rinci-radius-lg, 10px);
+  --radius-xl: var(--rinci-radius-xl, 14px);
+  --radius-2xl: var(--rinci-radius-2xl, 18px);
+  --radius-3xl: 22px;
+  --radius-4xl: 999px;
 }
 
 @layer base {
@@ -126,38 +150,106 @@
   }
 }
 
-/* Landing hero ASCII: a clear hole behind the copy; the field frames the edges. */
-@utility ascii-hero {
-  opacity: 0.4;
-  -webkit-mask-image:
-    radial-gradient(ellipse 95% 85% at 50% 36%, transparent 0%, transparent 48%, rgb(0 0 0 / 0.25) 68%, #000 100%),
-    linear-gradient(to bottom, #000 42%, transparent 88%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    radial-gradient(ellipse 95% 85% at 50% 36%, transparent 0%, transparent 48%, rgb(0 0 0 / 0.25) 68%, #000 100%),
-    linear-gradient(to bottom, #000 42%, transparent 88%);
-  mask-composite: intersect;
-}
-
-/* Soft ink pool behind the hero type, so dim text stays readable. */
-@layer components {
-  .hero-copy {
-    isolation: isolate;
-  }
-
-  .hero-copy::before {
-    content: "";
-    position: absolute;
-    inset: -18% -18% -10%;
-    z-index: -1;
-    background: radial-gradient(ellipse 78% 72% at 50% 40%, var(--color-ink) 0%, var(--color-ink) 55%, transparent 78%);
-    pointer-events: none;
-  }
-}
-
-/* Login ASCII: the field frames the right edge and fades out behind the copy. */
+/* Sign-in ASCII: the mark sits behind the form, faint, fading to the edges. */
 @utility ascii-backdrop {
-  opacity: 0.45;
-  -webkit-mask-image: linear-gradient(to right, transparent 10%, #000 70%);
-  mask-image: linear-gradient(to right, transparent 10%, #000 70%);
+  opacity: 0.22;
+  -webkit-mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%);
+  mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%);
+}
+
+/* Landing hero ASCII: fills the right of the hero and fades out towards the copy. */
+@utility ascii-hero {
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, transparent 38%, #000 78%);
+  mask-image: linear-gradient(to right, transparent 0%, transparent 38%, #000 78%);
+}
+
+/* Rendered Markdown on the docs pages. */
+@layer components {
+  .docs-prose {
+    max-width: 46rem;
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--color-dim);
+    overflow-wrap: anywhere;
+  }
+  .docs-prose :is(h1, h2, h3, h4) {
+    color: var(--color-paper);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+  }
+  .docs-prose h1 { font-size: 30px; margin: 0 0 1.25rem; }
+  .docs-prose h2 { font-size: 21px; margin: 2.75rem 0 0.75rem; padding-top: 1.5rem; border-top: 1px solid var(--color-line); }
+  .docs-prose h3 { font-size: 17px; margin: 2rem 0 0.5rem; }
+  .docs-prose h4 { font-size: 15px; margin: 1.5rem 0 0.5rem; }
+  .docs-prose :is(p, ul, ol, pre, table, blockquote) { margin: 0 0 1.1rem; }
+  .docs-prose :is(ul, ol) { padding-left: 1.3rem; }
+  .docs-prose ul { list-style: disc; }
+  .docs-prose ol { list-style: decimal; }
+  .docs-prose li { margin: 0.3rem 0; }
+  .docs-prose li::marker { color: var(--color-faint); }
+  .docs-prose strong { color: var(--color-paper); font-weight: 500; }
+  .docs-prose a { color: var(--color-paper); text-decoration: underline; text-decoration-color: var(--color-faint); text-underline-offset: 3px; }
+  .docs-prose a:hover { color: var(--color-signal); text-decoration-color: var(--color-signal); }
+  .docs-prose code {
+    font-family: var(--font-brand-mono);
+    font-size: 0.88em;
+    color: var(--color-paper);
+    background: var(--hub-surface);
+    border-radius: var(--radius-xs);
+    padding: 0.12em 0.38em;
+  }
+  .docs-prose pre {
+    overflow-x: auto;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-ink-2);
+    padding: 1rem 1.1rem;
+    font-size: 13px;
+    line-height: 1.75;
+  }
+  .docs-prose pre code { background: none; padding: 0; font-size: inherit; }
+  .docs-prose table { display: block; width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 14px; }
+  .docs-prose :is(th, td) { border-bottom: 1px solid var(--color-line); padding: 0.6rem 0.9rem 0.6rem 0; text-align: left; vertical-align: top; }
+  .docs-prose th { color: var(--color-paper); font-weight: 500; white-space: nowrap; }
+  /* Names in the first column stay whole; the table scrolls sideways instead. */
+  .docs-prose td:first-child code { white-space: nowrap; }
+  .docs-prose blockquote { border-left: 2px solid var(--color-signal); padding-left: 1rem; }
+  .docs-prose hr { border: 0; border-top: 1px solid var(--color-line); margin: 2rem 0; }
+}
+
+/* Pieces of @almach/ui's stylesheet, restated for this theme. Its own file
+   expects HSL triplets in the colour tokens; these tokens are full colours. */
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+@layer utilities {
+  .skeleton-shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--muted) 25%,
+      color-mix(in oklab, var(--muted) 50%, transparent) 50%,
+      var(--muted) 75%
+    );
+    background-size: 400px 100%;
+    animation: shimmer 2s infinite linear;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton-shimmer { animation: none; }
+  }
+  .themed-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
+
+/* Browser autofill keeps the theme's colours instead of a white field. */
+input:-webkit-autofill,
+textarea:-webkit-autofill {
+  -webkit-text-fill-color: var(--foreground);
+  box-shadow: 0 0 0 1000px var(--background) inset;
+  transition: background-color 0s 600000s;
 }

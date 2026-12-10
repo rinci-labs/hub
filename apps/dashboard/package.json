@@ -10,6 +10,8 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
+    "@almach/ui": "^3.13.0",
+    "@almach/utils": "^2.0.1",
     "@better-auth/api-key": "1.7.30",
     "@elysia/eden": "1.4.10",
     "@rinci/api-client": "workspace:*",
@@ -25,7 +27,7 @@
     "clsx": "^2.1.1",
     "ky": "^2.3.0",
     "lucide-react": "^1.89.0",
-    "radix-ui": "^1.8.4",
+    "marked": "^18.4.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "shadcn": "^4.24.1",

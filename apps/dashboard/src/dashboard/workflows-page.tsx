@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, PlayIcon, PlusIcon, SaveIcon, SquareIcon, Trash2Icon } from "lucide-react";
-import type { ApiClient, AuthSession, Workflow, WorkflowRun } from "../api";
+import { CheckIcon, EyeIcon, PencilIcon, PlayIcon, PlusIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import type { ApiClient, AuthSession, Workflow, WorkflowRun, WorkflowStepState } from "../api";
+import { FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyRow, ErrorLine, canUseScope, isTenantAdmin } from "./ai-page";
+import { ErrorLine, canUseScope, errorMessage, isTenantAdmin } from "./ai-page";
 
 const EXAMPLE_DEFINITION = {
   steps: [
@@ -42,12 +42,22 @@ const EXAMPLE_DEFINITION = {
   },
 };
 
-const STATUS_VARIANT: Record<WorkflowRun["status"], "default" | "outline" | "destructive" | "secondary"> = {
+type BadgeVariant = "default" | "outline" | "destructive" | "secondary";
+
+const STATUS_VARIANT: Record<WorkflowRun["status"], BadgeVariant> = {
   queued: "outline",
   running: "secondary",
   succeeded: "default",
   failed: "destructive",
   cancelled: "outline",
+};
+
+const STEP_VARIANT: Record<WorkflowStepState["status"], BadgeVariant> = {
+  pending: "outline",
+  running: "secondary",
+  succeeded: "default",
+  failed: "destructive",
+  skipped: "outline",
 };
 
 function pretty(value: unknown): string {
@@ -65,7 +75,22 @@ function parseObject(text: string, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function isInFlight(run: WorkflowRun): boolean {
+  return run.status === "queued" || run.status === "running";
+}
+
+function stepCount(workflow: Workflow): number {
+  return Array.isArray(workflow.definition.steps) ? workflow.definition.steps.length : 0;
+}
+
+function None() {
+  return <span className="text-xs text-muted-foreground">None</span>;
+}
+
+// ---------------------------------------------------------------- run view
+
 function RunDetails({ run }: { run: WorkflowRun }) {
+  const steps = Object.entries(run.steps).map(([id, step]) => ({ id, ...step }));
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -79,40 +104,51 @@ function RunDetails({ run }: { run: WorkflowRun }) {
           <AlertDescription>{run.error}</AlertDescription>
         </Alert>
       ) : null}
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Step</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Attempts</TableHead>
-            <TableHead>Time</TableHead>
-            <TableHead>Output / error</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {Object.entries(run.steps).length === 0 ? (
-            <EmptyRow columns={5}>No steps have run yet.</EmptyRow>
-          ) : (
-            Object.entries(run.steps).map(([id, step]) => (
-              <TableRow key={id}>
-                <TableCell className="font-medium">{id}</TableCell>
-                <TableCell>{step.status}</TableCell>
-                <TableCell>{step.attempts ?? "—"}</TableCell>
-                <TableCell>{step.durationMs !== undefined ? `${step.durationMs} ms` : "—"}</TableCell>
-                <TableCell>
-                  <pre className="max-h-40 max-w-xl overflow-auto whitespace-pre-wrap text-xs">
-                    {step.error ?? (step.output !== undefined ? pretty(step.output) : "")}
-                  </pre>
-                </TableCell>
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+      <ResourceTable
+        aria-label="Run steps"
+        columns={[
+          {
+            id: "status",
+            header: "Status",
+            className: "w-28",
+            cell: (step) => <Badge variant={STEP_VARIANT[step.status]}>{step.status}</Badge>,
+          },
+          {
+            id: "attempts",
+            header: "Attempts",
+            className: "w-24",
+            align: "end",
+            cell: (step) => step.attempts ?? <None />,
+          },
+          {
+            id: "time",
+            header: "Time",
+            className: "w-24",
+            align: "end",
+            cell: (step) => (step.durationMs !== undefined ? `${step.durationMs} ms` : <None />),
+          },
+          {
+            id: "output",
+            header: "Output or error",
+            cell: (step) =>
+              step.error ? (
+                <pre className="max-h-40 overflow-auto text-xs whitespace-pre-wrap text-destructive">{step.error}</pre>
+              ) : step.output !== undefined ? (
+                <pre className="max-h-40 overflow-auto text-xs whitespace-pre-wrap">{pretty(step.output)}</pre>
+              ) : (
+                <None />
+              ),
+          },
+        ]}
+        empty={{ title: "No steps have run yet" }}
+        primary={{ id: "step", header: "Step", className: "w-[18%]", cell: (step) => step.id }}
+        rowKey={(step) => step.id}
+        rows={steps}
+      />
       {run.output !== null && run.output !== undefined ? (
-        <div>
-          <div className="mb-1 text-sm font-medium">Output</div>
-          <pre className="max-h-64 overflow-auto rounded-md border p-2 text-xs">{pretty(run.output)}</pre>
+        <div className="grid gap-1">
+          <div className="text-sm font-medium">Output</div>
+          <pre className="max-h-64 overflow-auto rounded-lg border p-3 text-xs">{pretty(run.output)}</pre>
         </div>
       ) : null}
     </div>
@@ -124,99 +160,134 @@ function RunsCard({
   cacheKey,
   workflow,
   canRun,
+  selectedRunId,
+  onSelectRun,
+  onStartRun,
 }: {
   client: ApiClient;
   cacheKey: string;
   workflow: Workflow;
   canRun: boolean;
+  selectedRunId: string | null;
+  onSelectRun: (runId: string) => void;
+  onStartRun: () => void;
 }) {
   const queryClient = useQueryClient();
   const key = ["workflows", cacheKey, "runs", workflow.id];
-  const [input, setInput] = useState("{}");
-  const [selected, setSelected] = useState<string | null>(null);
   const runsQuery = useQuery({
     queryKey: key,
     queryFn: () => client.workflowRuns(workflow.id, 25),
     // Poll while anything is still in flight.
-    refetchInterval: (query) =>
-      query.state.data?.runs.some((run) => run.status === "queued" || run.status === "running") ? 1500 : false,
+    refetchInterval: (query) => (query.state.data?.runs.some(isInFlight) ? 1500 : false),
   });
   const runs = runsQuery.data?.runs ?? [];
-  const current = runs.find((run) => run.id === selected) ?? runs[0];
+  const current = runs.find((run) => run.id === selectedRunId) ?? runs[0];
 
-  const start = useMutation({
-    mutationFn: () => client.runWorkflow(workflow.id, parseObject(input, "Input")),
-    onSuccess: async (run) => {
-      setSelected(run.id);
-      await queryClient.invalidateQueries({ queryKey: key });
-    },
-  });
   const cancel = useMutation({
     mutationFn: (run: WorkflowRun) => client.cancelWorkflowRun(run.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
   });
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>Runs</CardTitle>
-        <CardDescription>Start a run with a JSON input; it is available to steps as {"{{ input.* }}"}.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-3">
-        <ErrorLine error={runsQuery.error ?? start.error ?? cancel.error} />
-        <div className="grid gap-2 md:grid-cols-[1fr_auto]">
-          <Textarea className="font-mono text-xs" rows={3} value={input} onChange={(event) => setInput(event.target.value)} />
-          <Button disabled={!canRun || !workflow.enabled || start.isPending} onClick={() => start.mutate()}>
+    <SectionCard
+      action={
+        canRun ? (
+          <Button isDisabled={!workflow.enabled} onPress={onStartRun} size="sm">
             <PlayIcon className="size-4" /> Run
           </Button>
-        </div>
-        {!canRun ? (
-          <p className="text-xs text-muted-foreground">Running needs the workflows:run scope or a tenant admin sign-in.</p>
-        ) : null}
-        <div className="flex flex-wrap gap-2">
-          {runs.map((run) => (
-            <button
-              key={run.id}
-              className={`rounded-md border px-2 py-1 text-xs ${current?.id === run.id ? "border-primary" : ""}`}
-              type="button"
-              onClick={() => setSelected(run.id)}
-            >
-              <Badge variant={STATUS_VARIANT[run.status]}>{run.status}</Badge>{" "}
-              {new Date(run.createdAt).toLocaleTimeString()}
-            </button>
-          ))}
-        </div>
-        {current ? (
-          <>
-            {(current.status === "queued" || current.status === "running") && canRun ? (
-              <div>
-                <Button size="sm" variant="outline" onClick={() => cancel.mutate(current)}>
-                  <SquareIcon className="size-4" /> Cancel run
-                </Button>
-              </div>
+        ) : undefined
+      }
+      description={
+        canRun
+          ? workflow.enabled
+            ? "Runs of this workflow, newest first. Select one to see its steps."
+            : "This workflow is disabled. Enable it to start new runs."
+          : "Running needs the workflows:run scope or a tenant admin sign-in."
+      }
+      title={`Runs of ${workflow.name}`}
+    >
+      <ErrorLine error={runsQuery.error ?? cancel.error} />
+      <ResourceTable
+        actions={(run) =>
+          canRun && isInFlight(run)
+            ? [
+                {
+                  label: "Cancel run",
+                  icon: <SquareIcon className="size-4" />,
+                  destructive: true,
+                  disabled: cancel.isPending,
+                  onSelect: () => cancel.mutate(run),
+                },
+              ]
+            : []
+        }
+        aria-label={`Runs of ${workflow.name}`}
+        columns={[
+          {
+            id: "status",
+            header: "Status",
+            className: "w-32",
+            cell: (run) => <Badge variant={STATUS_VARIANT[run.status]}>{run.status}</Badge>,
+          },
+          { id: "trigger", header: "Trigger", className: "w-32", cell: (run) => run.trigger },
+          { id: "version", header: "Version", className: "w-24", align: "end", cell: (run) => `v${run.workflowVersion}` },
+        ]}
+        empty={{
+          title: "No runs yet",
+          description: canRun && workflow.enabled ? "Start a run with a JSON input." : undefined,
+        }}
+        loading={runsQuery.isLoading}
+        onRowClick={(run) => onSelectRun(run.id)}
+        primary={{
+          id: "started",
+          header: "Started",
+          cell: (run) => (
+            <span className={run.id === current?.id ? "text-primary" : undefined}>
+              {new Date(run.createdAt).toLocaleString()}
+            </span>
+          ),
+        }}
+        rowKey={(run) => run.id}
+        rowLabel={(run) => `run ${run.id.slice(0, 8)}`}
+        rows={runs}
+      />
+      {current ? (
+        <div className="grid gap-3 border-t pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-medium">Run details</div>
+            {isInFlight(current) && canRun ? (
+              <Button isDisabled={cancel.isPending} onPress={() => cancel.mutate(current)} size="sm" variant="outline">
+                <SquareIcon className="size-4" /> Cancel run
+              </Button>
             ) : null}
-            <RunDetails run={current} />
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">No runs yet.</p>
-        )}
-      </CardContent>
-    </Card>
+          </div>
+          <RunDetails run={current} />
+        </div>
+      ) : null}
+    </SectionCard>
   );
 }
 
-function EditorCard({
+// ------------------------------------------------------------------ modals
+
+type Validation = { ok: boolean; errors: string[]; order: string[] };
+
+function WorkflowEditorModal({
   client,
   cacheKey,
+  open,
   workflow,
   canManage,
+  onOpenChange,
   onSaved,
 }: {
   client: ApiClient;
   cacheKey: string;
+  open: boolean;
   workflow: Workflow | null;
   canManage: boolean;
-  onSaved: (workflow: Workflow | null) => void;
+  onOpenChange: (open: boolean) => void;
+  onSaved: (workflow: Workflow) => void;
 }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
@@ -225,19 +296,7 @@ function EditorCard({
   const [cron, setCron] = useState("");
   const [timezone, setTimezone] = useState("");
   const [enabled, setEnabled] = useState(true);
-  const [validation, setValidation] = useState<{ ok: boolean; errors: string[]; order: string[] } | null>(null);
-
-  useEffect(() => {
-    setName(workflow?.name ?? "");
-    setDescription(workflow?.description ?? "");
-    setDefinition(pretty(workflow?.definition ?? EXAMPLE_DEFINITION));
-    setCron(workflow?.schedule?.cron ?? "");
-    setTimezone(workflow?.schedule?.timezone ?? "");
-    setEnabled(workflow?.enabled ?? true);
-    setValidation(null);
-  }, [workflow]);
-
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["workflows", cacheKey, "list"] });
+  const [validation, setValidation] = useState<Validation | null>(null);
 
   const validate = useMutation({
     mutationFn: () => client.validateWorkflow(parseObject(definition, "Definition")),
@@ -255,98 +314,198 @@ function EditorCard({
       return workflow ? client.updateWorkflow(workflow.id, input) : client.createWorkflow(input);
     },
     onSuccess: async (saved) => {
-      await invalidate();
+      await queryClient.invalidateQueries({ queryKey: ["workflows", cacheKey, "list"] });
       onSaved(saved);
     },
   });
-  const remove = useMutation({
-    mutationFn: () => client.removeWorkflow(workflow?.id ?? ""),
-    onSuccess: async () => {
-      await invalidate();
-      onSaved(null);
-    },
-  });
+
+  // Fill the form each time the modal opens, from the workflow or the example.
+  const { reset: resetSave } = save;
+  const { reset: resetValidate } = validate;
+  useEffect(() => {
+    if (!open) return;
+    setName(workflow?.name ?? "");
+    setDescription(workflow?.description ?? "");
+    setDefinition(pretty(workflow?.definition ?? EXAMPLE_DEFINITION));
+    setCron(workflow?.schedule?.cron ?? "");
+    setTimezone(workflow?.schedule?.timezone ?? "");
+    setEnabled(workflow?.enabled ?? true);
+    setValidation(null);
+    resetSave();
+    resetValidate();
+  }, [open, workflow, resetSave, resetValidate]);
+
+  const readOnly = !canManage;
+  const title = workflow ? (readOnly ? workflow.name : `Edit ${workflow.name}`) : "New workflow";
 
   return (
-    <Card className="shadow-none">
-      <CardHeader>
-        <CardTitle>{workflow ? `Edit ${workflow.name}` : "New workflow"}</CardTitle>
-        <CardDescription>
+    <FormModal
+      canSubmit={canManage && Boolean(name.trim())}
+      description={
+        <>
           Steps: <code>llm</code>, <code>http</code>, <code>email</code>, <code>transform</code>. Use <code>needs</code>{" "}
           for order, <code>{"{{ steps.<id>.output }}"}</code> to pass data and <code>when</code> to branch.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-3">
-        <ErrorLine error={validate.error ?? save.error ?? remove.error} />
-        <div className="grid gap-2 md:grid-cols-2">
-          <Input disabled={!canManage} placeholder="Name" value={name} onChange={(event) => setName(event.target.value)} />
+        </>
+      }
+      error={errorMessage(save.error ?? validate.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => save.mutate()}
+      open={open}
+      pending={save.isPending}
+      size="xl"
+      submitLabel={workflow ? "Save changes" : "Create workflow"}
+      title={title}
+    >
+      {readOnly ? (
+        <Alert>
+          <AlertDescription>Only tenant admins can edit workflows.</AlertDescription>
+        </Alert>
+      ) : null}
+      <FormRow>
+        <FormField htmlFor="workflow-name" label="Name" required>
           <Input
-            disabled={!canManage}
-            placeholder="Description"
-            value={description}
+            autoFocus
+            disabled={readOnly}
+            id="workflow-name"
+            onChange={(event) => setName(event.target.value)}
+            value={name}
+          />
+        </FormField>
+        <FormField hint="Optional." htmlFor="workflow-description" label="Description">
+          <Input
+            disabled={readOnly}
+            id="workflow-description"
             onChange={(event) => setDescription(event.target.value)}
+            value={description}
           />
+        </FormField>
+      </FormRow>
+      <FormRow>
+        <FormField hint="Optional. Leave empty to run on demand only." htmlFor="workflow-cron" label="Cron schedule">
           <Input
-            disabled={!canManage}
-            placeholder="Cron schedule (optional), e.g. 0 9 * * 1-5"
-            value={cron}
+            disabled={readOnly}
+            id="workflow-cron"
             onChange={(event) => setCron(event.target.value)}
+            placeholder="0 9 * * 1-5"
+            value={cron}
           />
+        </FormField>
+        <FormField hint="Optional. Defaults to UTC." htmlFor="workflow-timezone" label="Timezone">
           <Input
-            disabled={!canManage}
-            placeholder="Timezone (optional), e.g. Asia/Jakarta"
-            value={timezone}
+            disabled={readOnly}
+            id="workflow-timezone"
             onChange={(event) => setTimezone(event.target.value)}
+            placeholder="Asia/Jakarta"
+            value={timezone}
           />
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input checked={enabled} disabled={!canManage} type="checkbox" onChange={(event) => setEnabled(event.target.checked)} />{" "}
-          Enabled
-        </label>
+        </FormField>
+      </FormRow>
+      <div className="flex items-center gap-2 text-sm">
+        <Checkbox aria-label="Enabled" checked={enabled} disabled={readOnly} onCheckedChange={setEnabled} />
+        <span>Enabled</span>
+      </div>
+      <FormField htmlFor="workflow-definition" label="Definition (JSON)">
         <Textarea
-          className="font-mono text-xs"
-          disabled={!canManage}
-          rows={18}
-          spellCheck={false}
-          value={definition}
+          className="min-h-72 font-mono text-xs"
+          disabled={readOnly}
+          id="workflow-definition"
           onChange={(event) => {
             setDefinition(event.target.value);
             setValidation(null);
+            validate.reset();
           }}
+          rows={18}
+          spellCheck={false}
+          value={definition}
         />
+      </FormField>
+      <div className="flex flex-wrap items-start gap-3">
+        <Button
+          loading={validate.isPending}
+          onPress={() => validate.mutate()}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <CheckIcon className="size-4" /> Validate
+        </Button>
         {validation ? (
-          <Alert variant={validation.ok ? "default" : "destructive"}>
-            <AlertDescription>
-              {validation.ok ? `Valid. Order: ${validation.order.join(" → ")}` : validation.errors.join("\n")}
+          <Alert className="min-w-0 flex-1" variant={validation.ok ? "default" : "destructive"}>
+            <AlertDescription className="whitespace-pre-wrap">
+              {validation.ok ? `Valid. Order: ${validation.order.join(", ")}` : validation.errors.join("\n")}
             </AlertDescription>
           </Alert>
         ) : null}
-        {canManage ? (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => validate.mutate()}>
-              <CheckIcon className="size-4" /> Validate
-            </Button>
-            <Button disabled={save.isPending || !name.trim()} onClick={() => save.mutate()}>
-              <SaveIcon className="size-4" /> Save
-            </Button>
-            {workflow ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  if (window.confirm(`Delete workflow ${workflow.name} and all its runs?`)) remove.mutate();
-                }}
-              >
-                <Trash2Icon className="size-4" /> Delete
-              </Button>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">Only tenant admins can edit workflows.</p>
-        )}
-      </CardContent>
-    </Card>
+      </div>
+    </FormModal>
   );
 }
+
+function RunModal({
+  client,
+  cacheKey,
+  workflow,
+  onOpenChange,
+  onStarted,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  workflow: Workflow | null;
+  onOpenChange: (open: boolean) => void;
+  onStarted: (run: WorkflowRun) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [input, setInput] = useState("{}");
+  const start = useMutation({
+    mutationFn: (target: Workflow) => client.runWorkflow(target.id, parseObject(input, "Input")),
+    onSuccess: async (run, target) => {
+      setInput("{}");
+      onStarted(run);
+      await queryClient.invalidateQueries({ queryKey: ["workflows", cacheKey, "runs", target.id] });
+    },
+  });
+
+  const { reset } = start;
+  useEffect(() => {
+    if (workflow) reset();
+  }, [workflow, reset]);
+
+  return (
+    <FormModal
+      canSubmit={Boolean(workflow?.enabled)}
+      description={
+        <>
+          The input is a JSON object, available to steps as <code>{"{{ input.* }}"}</code>.
+        </>
+      }
+      error={errorMessage(start.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => {
+        if (workflow) start.mutate(workflow);
+      }}
+      open={workflow !== null}
+      pending={start.isPending}
+      pendingLabel="Starting..."
+      size="lg"
+      submitLabel="Start run"
+      title={workflow ? `Run ${workflow.name}` : "Run workflow"}
+    >
+      <FormField htmlFor="workflow-run-input" label="Input (JSON)">
+        <Textarea
+          autoFocus
+          className="font-mono text-xs"
+          id="workflow-run-input"
+          onChange={(event) => setInput(event.target.value)}
+          rows={8}
+          spellCheck={false}
+          value={input}
+        />
+      </FormField>
+    </FormModal>
+  );
+}
+
+// -------------------------------------------------------------------- page
 
 export function WorkflowsPage({
   client,
@@ -357,12 +516,24 @@ export function WorkflowsPage({
   session: AuthSession;
   cacheKey: string;
 }) {
+  const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editing, setEditing] = useState<Workflow | null>(null);
+  const [runTarget, setRunTarget] = useState<Workflow | null>(null);
   const listQuery = useQuery({
     queryKey: ["workflows", cacheKey, "list"],
     queryFn: () => client.workflows(),
     enabled: Boolean(session.tenant),
+  });
+  const remove = useMutation({
+    mutationFn: (workflow: Workflow) => client.removeWorkflow(workflow.id),
+    onSuccess: async (_result, workflow) => {
+      if (selectedId === workflow.id) setSelectedId(null);
+      await queryClient.invalidateQueries({ queryKey: ["workflows", cacheKey, "list"] });
+    },
   });
 
   if (!session.tenant) {
@@ -376,87 +547,168 @@ export function WorkflowsPage({
   const canManage = isTenantAdmin(session);
   const canRun = canUseScope(session, "workflows:run");
   const workflows = listQuery.data?.workflows ?? [];
-  const selected = creating ? null : (workflows.find((item) => item.id === selectedId) ?? workflows[0] ?? null);
+  const selected = workflows.find((item) => item.id === selectedId) ?? workflows[0] ?? null;
+
+  function select(workflow: Workflow) {
+    if (workflow.id !== selected?.id) setSelectedRunId(null);
+    setSelectedId(workflow.id);
+  }
+
+  function openEditor(workflow: Workflow | null) {
+    setEditing(workflow);
+    setEditorOpen(true);
+  }
+
+  async function confirmRemove(workflow: Workflow) {
+    const ok = await confirm({
+      title: `Delete ${workflow.name}?`,
+      description: "The workflow and all of its runs are deleted. This can't be undone.",
+      confirmLabel: "Delete workflow",
+    });
+    if (ok) remove.mutate(workflow);
+  }
+
+  const newButton = canManage ? (
+    <Button onPress={() => openEditor(null)} size="sm">
+      <PlusIcon className="size-4" /> New workflow
+    </Button>
+  ) : undefined;
 
   return (
     <div className="grid gap-4">
-      <Card className="shadow-none">
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
-          <div>
-            <CardTitle>Workflows</CardTitle>
-            <CardDescription>Chains of AI, HTTP and email steps that run on the queue, on demand or on a schedule.</CardDescription>
-          </div>
-          {canManage ? (
-            <Button
-              size="sm"
-              onClick={() => {
-                setCreating(true);
-                setSelectedId(null);
-              }}
-            >
-              <PlusIcon className="size-4" /> New
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent>
-          <ErrorLine error={listQuery.error} />
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Steps</TableHead>
-                <TableHead>Schedule</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {workflows.length === 0 ? (
-                <EmptyRow columns={4}>No workflows yet.</EmptyRow>
-              ) : (
-                workflows.map((workflow) => (
-                  <TableRow
-                    key={workflow.id}
-                    className={`cursor-pointer ${selected?.id === workflow.id ? "bg-muted" : ""}`}
-                    onClick={() => {
-                      setCreating(false);
-                      setSelectedId(workflow.id);
-                    }}
-                  >
-                    <TableCell className="font-medium">
-                      {workflow.name}
-                      {workflow.description ? (
-                        <div className="text-xs text-muted-foreground">{workflow.description}</div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>{Array.isArray(workflow.definition.steps) ? workflow.definition.steps.length : 0}</TableCell>
-                    <TableCell className="text-xs">
-                      {workflow.schedule ? `${workflow.schedule.cron}${workflow.schedule.timezone ? ` (${workflow.schedule.timezone})` : ""}` : "—"}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={workflow.enabled ? "default" : "outline"}>
-                        {workflow.enabled ? "enabled" : "disabled"}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-      {selected || creating ? (
-        <EditorCard
-          cacheKey={cacheKey}
-          canManage={canManage}
-          client={client}
-          workflow={selected}
-          onSaved={(saved) => {
-            setCreating(false);
-            setSelectedId(saved?.id ?? null);
+      <SectionCard
+        action={newButton}
+        description="Chains of AI, HTTP and email steps that run on the queue, on demand or on a schedule."
+        title="Workflows"
+      >
+        <ErrorLine error={listQuery.error ?? remove.error} />
+        <ResourceTable
+          actions={(workflow) => [
+            canManage
+              ? { label: "Edit", icon: <PencilIcon className="size-4" />, onSelect: () => openEditor(workflow) }
+              : { label: "View definition", icon: <EyeIcon className="size-4" />, onSelect: () => openEditor(workflow) },
+            ...(canRun
+              ? [
+                  {
+                    label: "Run",
+                    icon: <PlayIcon className="size-4" />,
+                    disabled: !workflow.enabled,
+                    onSelect: () => {
+                      select(workflow);
+                      setRunTarget(workflow);
+                    },
+                  },
+                ]
+              : []),
+            ...(canManage
+              ? [
+                  {
+                    label: "Delete",
+                    icon: <Trash2Icon className="size-4" />,
+                    destructive: true,
+                    onSelect: () => void confirmRemove(workflow),
+                  },
+                ]
+              : []),
+          ]}
+          aria-label="Workflows"
+          columns={[
+            { id: "steps", header: "Steps", className: "w-20", align: "end", cell: stepCount },
+            {
+              id: "schedule",
+              header: "Schedule",
+              className: "w-[28%]",
+              cell: (workflow) =>
+                workflow.schedule ? (
+                  <span className="font-mono text-xs">
+                    {workflow.schedule.cron}
+                    {workflow.schedule.timezone ? ` (${workflow.schedule.timezone})` : ""}
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">On demand</span>
+                ),
+            },
+            {
+              id: "status",
+              header: "Status",
+              className: "w-28",
+              cell: (workflow) => (
+                <Badge variant={workflow.enabled ? "default" : "outline"}>
+                  {workflow.enabled ? "Enabled" : "Disabled"}
+                </Badge>
+              ),
+            },
+          ]}
+          empty={{
+            title: "No workflows yet",
+            description: canManage
+              ? "Create one from the example definition and adjust it to your steps."
+              : "A tenant admin can create workflows here.",
+            action: canManage ? (
+              <Button onPress={() => openEditor(null)} size="sm" variant="outline">
+                <PlusIcon className="size-4" /> New workflow
+              </Button>
+            ) : undefined,
           }}
+          loading={listQuery.isLoading}
+          onRowClick={select}
+          primary={{
+            id: "name",
+            header: "Name",
+            cell: (workflow) => (
+              <div className="grid min-w-0">
+                <span className={workflow.id === selected?.id ? "truncate text-primary" : "truncate"}>
+                  {workflow.name}
+                </span>
+                {workflow.description ? (
+                  <span className="truncate text-xs font-normal text-muted-foreground">{workflow.description}</span>
+                ) : null}
+              </div>
+            ),
+          }}
+          rowKey={(workflow) => workflow.id}
+          rowLabel={(workflow) => workflow.name}
+          rows={workflows}
+        />
+      </SectionCard>
+
+      {selected ? (
+        <RunsCard
+          cacheKey={cacheKey}
+          canRun={canRun}
+          client={client}
+          onSelectRun={setSelectedRunId}
+          onStartRun={() => setRunTarget(selected)}
+          selectedRunId={selectedRunId}
+          workflow={selected}
         />
       ) : null}
-      {selected ? <RunsCard cacheKey={cacheKey} canRun={canRun} client={client} workflow={selected} /> : null}
+
+      <WorkflowEditorModal
+        cacheKey={cacheKey}
+        canManage={canManage}
+        client={client}
+        onOpenChange={setEditorOpen}
+        onSaved={(saved) => {
+          setEditorOpen(false);
+          select(saved);
+        }}
+        open={editorOpen}
+        workflow={editing}
+      />
+      <RunModal
+        cacheKey={cacheKey}
+        client={client}
+        onOpenChange={(next) => {
+          if (!next) setRunTarget(null);
+        }}
+        onStarted={(run) => {
+          setRunTarget(null);
+          setSelectedId(run.workflowId);
+          setSelectedRunId(run.id);
+        }}
+        workflow={runTarget}
+      />
     </div>
   );
 }

@@ -40,6 +40,8 @@ export const EnvSchema = z.object({
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   DATABASE_URL: z.string().url().optional(),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(5),
+  /** Product name in emails the hub sends and in the API reference. */
+  APP_NAME: z.string().trim().min(1).max(60).default("Rinci Hub"),
   // ------------------------------------------------------- Better Auth
   /** Public URL of this API; OAuth callbacks are {BETTER_AUTH_URL}/api/identity/callback/{provider}. */
   BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),
@@ -103,6 +105,12 @@ export const EnvSchema = z.object({
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(120_000),
   /** Default per-tenant AI request budget (requests/minute) when the tenant sets none. */
   TENANT_DEFAULT_AI_REQUESTS_PER_MINUTE: z.coerce.number().int().min(1).default(60),
+  /** Default per-tenant service gateway budget (calls/minute) when the tenant sets none. */
+  TENANT_DEFAULT_SERVICE_REQUESTS_PER_MINUTE: z.coerce.number().int().min(1).default(120),
+  /** Time limit for one call to an outside service through the gateway. */
+  SERVICE_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(120_000),
+  /** Largest request body the service gateway accepts (it is held to retry on another account). */
+  SERVICE_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(100 * 1024 * 1024).default(10 * 1024 * 1024),
   /** Default per-tenant token budget (input + output per rolling 24h); 0 disables it. */
   TENANT_DEFAULT_AI_TOKENS_PER_DAY: z.coerce.number().int().min(0).default(1_000_000),
   /** Workflow runs processed in parallel per worker process. */

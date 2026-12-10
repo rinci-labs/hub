@@ -7,7 +7,7 @@ import { requireTenant } from "../tenants/policy";
 import { TenantQuota } from "../tenants/quota";
 import { UsageMeter } from "./meter";
 
-const KindSchema = z.enum(["email", "ai", "task", "workflow"]);
+const KindSchema = z.enum(["email", "ai", "task", "workflow", "service"]);
 
 const UsageResponse = z.object({
   days: z.number(),

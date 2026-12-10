@@ -106,6 +106,8 @@ services:
       - "${HTTP_PORT:-8080}:8080"
     volumes:
       - caddy-data:/data
+      # Optional branding: branding/branding.json plus logo files (docs/self-hosting.md).
+      - ./branding:/srv/branding:ro
     depends_on:
       api:
         condition: service_healthy
