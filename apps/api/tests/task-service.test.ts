@@ -52,6 +52,7 @@ const auth: AuthContext = {
   provider: "internal",
   apiKeyId: "key-1",
   scopes: ["tasks:enqueue"],
+  tenant: { id: "tenant-1", slug: "acme", name: "Acme", role: "member", settings: {} },
 };
 
 const digestNotificationTaskExample = {
@@ -116,7 +117,7 @@ describe("TaskService", () => {
         apiKeyId: "key-1",
       },
       opts: {
-        jobId: "cron:daily-digest",
+        jobId: "cron:tenant-1:daily-digest",
         schedule: {
           cron: "*/15 * * * *",
           timezone: "Asia/Jakarta",
@@ -128,8 +129,6 @@ describe("TaskService", () => {
         },
         logContext: {
           taskName: "notifications.send",
-          requestId: "req-1",
-          userId: "user-1",
         },
       },
     });
@@ -162,7 +161,7 @@ describe("TaskService", () => {
         },
       },
       opts: {
-        jobId: "cron:event-1-telegram-reminders",
+        jobId: "cron:tenant-1:event-1-telegram-reminders",
         schedule: {
           cron: "* * * * *",
           everyMinutes: 1,
@@ -209,7 +208,7 @@ describe("TaskService event-reminder mode", () => {
     // event ends in the future; createdAt = now => the "created" point is due now => immediate
     expect(call.opts?.schedule?.delaySeconds).toBeUndefined();
     expect(
-      call.opts?.jobId?.startsWith("event_event-1-telegram-reminders_"),
+      call.opts?.jobId?.startsWith("event_tenant-1_event-1-telegram-reminders_"),
     ).toBe(true);
     // full event schedule carried for the processor, with createdAt stamped
     expect(call.payload.schedule?.offsetsBeforeEnd).toEqual([

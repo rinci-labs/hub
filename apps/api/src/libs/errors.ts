@@ -1,4 +1,4 @@
-import { logger } from "./logger";
+import { getContext } from "./context";
 import { z } from "zod";
 
 export enum ErrorCode {
@@ -10,6 +10,7 @@ export enum ErrorCode {
   SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE",
   QUEUE_ERROR = "QUEUE_ERROR",
   SMTP_ERROR = "SMTP_ERROR",
+  CONFLICT = "CONFLICT",
 }
 
 export interface StandardErrorResponse {
@@ -18,6 +19,7 @@ export interface StandardErrorResponse {
   message: string;
   timestamp: string;
   path?: string;
+  requestId?: string;
 }
 
 export class AppError extends Error {
@@ -31,66 +33,48 @@ export class AppError extends Error {
   }
 }
 
+function toPath(pathOrUrl?: string): string | undefined {
+  if (!pathOrUrl) return undefined;
+  try {
+    // Never echo query strings back: they may carry tokens.
+    return new URL(pathOrUrl, "http://hub.local").pathname;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Standardize error responses and log them
+ * Standardize error responses. Logging happens once, in the server's onError
+ * hook (or by the caller); this function only shapes the payload. Internal
+ * error details are never sent to clients — they are logged with the
+ * request id instead.
  */
 export const createErrorResponse = (
   error: unknown,
-  path?: string,
+  pathOrUrl?: string,
 ): StandardErrorResponse => {
   const timestamp = new Date().toISOString();
+  const path = toPath(pathOrUrl);
+  const requestId = getContext()?.requestId;
 
   if (error instanceof AppError) {
-    const log = error.statusCode >= 500 ? logger.error.bind(logger) : logger.warn.bind(logger);
-    log(
-      {
-        code: error.code,
-        statusCode: error.statusCode,
-        message: error.message,
-        path,
-        stack: error.stack,
-      },
-      "Application error",
-    );
     return {
       error: error.code,
       code: error.code,
       message: error.message,
       timestamp,
       path,
+      ...(requestId ? { requestId } : {}),
     };
   }
-
-  if (error instanceof Error) {
-    logger.error(
-      {
-        code: ErrorCode.INTERNAL_ERROR,
-        message: error.message,
-        path,
-        stack: error.stack,
-      },
-      "Unhandled error",
-    );
-    return {
-      error: ErrorCode.INTERNAL_ERROR,
-      code: ErrorCode.INTERNAL_ERROR,
-      message: error.message,
-      timestamp,
-      path,
-    };
-  }
-
-  logger.error(
-    { code: ErrorCode.INTERNAL_ERROR, error, path },
-    "Unknown error type",
-  );
 
   return {
     error: ErrorCode.INTERNAL_ERROR,
     code: ErrorCode.INTERNAL_ERROR,
-    message: "An unexpected error occurred",
+    message: "Internal server error",
     timestamp,
     path,
+    ...(requestId ? { requestId } : {}),
   };
 };
 
@@ -101,6 +85,9 @@ export const ErrorResponses = {
       401,
       "Missing or invalid authentication token",
     ),
+
+  conflict: (reason?: string) =>
+    new AppError(ErrorCode.CONFLICT, 409, reason || "Resource already exists"),
 
   forbidden: (reason?: string) =>
     new AppError(ErrorCode.FORBIDDEN, 403, reason || "Access denied"),
@@ -150,6 +137,7 @@ const ErrorResponseSchema = z.object({
   message: z.string(),
   timestamp: z.string().datetime(),
   path: z.string().optional(),
+  requestId: z.string().optional(),
 });
 
 export const ErrorModel = {
@@ -169,6 +157,10 @@ export const ErrorModel = {
   notFound: ErrorResponseSchema.extend({
     code: z.literal(ErrorCode.NOT_FOUND),
     error: z.literal(ErrorCode.NOT_FOUND),
+  }),
+  conflict: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.CONFLICT),
+    error: z.literal(ErrorCode.CONFLICT),
   }),
   internal: ErrorResponseSchema.extend({
     code: z.literal(ErrorCode.INTERNAL_ERROR),

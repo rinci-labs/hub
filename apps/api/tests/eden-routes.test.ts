@@ -12,6 +12,8 @@ import { app, type App } from "../src/app";
 import { EmailProviderConfigStore } from "../src/config/email-providers";
 import { resetEnvForTests } from "../src/config/env";
 import { AuthRepository } from "../src/modules/auth/repository";
+import { TenantRepository } from "../src/modules/tenants/repository";
+import { DEFAULT_TENANT_ID } from "../src/db/schema";
 import { EmailService } from "../src/modules/email/service";
 import { TaskService } from "../src/modules/tasks/service";
 import { logger } from "../src/libs/logger";
@@ -47,10 +49,12 @@ type ListUsageItem = Awaited<
   ReturnType<typeof AuthRepository.listUsage>
 >[number];
 type ListLogItem = Awaited<ReturnType<typeof AuthRepository.listLogs>>[number];
-type ListUserItem = Awaited<ReturnType<typeof AuthRepository.listUsers>>[number];
+type ListUserItem = Awaited<ReturnType<typeof AuthRepository.listTenantUsers>>[number];
 type ListApiKeyItem = Awaited<ReturnType<typeof AuthRepository.listApiKeys>>[number];
 type EmailEventRecord = {
   id: string;
+  tenantId: string | null;
+  providerId: string | null;
   userId: string | null;
   apiKeyId: string | null;
   requestId: string | null;
@@ -97,8 +101,19 @@ const serviceUser: DbUser = {
   role: "service",
 };
 
+const defaultTenant = {
+  id: DEFAULT_TENANT_ID,
+  slug: "default",
+  name: "Default",
+  status: "active" as const,
+  settings: {},
+  createdAt: now,
+  updatedAt: now,
+};
+
 const apiKeyRecord = (input?: Partial<ApiKeyRecord>): ApiKeyRecord => ({
   id: "key-1",
+  tenantId: input?.tenantId ?? DEFAULT_TENANT_ID,
   userId: input?.userId ?? user.id,
   name: input?.name ?? "Default key",
   keyPrefix: input?.keyPrefix ?? "hub_test_pre",
@@ -165,6 +180,16 @@ AuthRepository.safe = async <T>(p: Promise<T>, fallback: T): Promise<T> => {
   }
 };
 
+TenantRepository.findByIdOrSlug = async (value) =>
+  value === "default" || value === DEFAULT_TENANT_ID ? defaultTenant : null;
+TenantRepository.findById = async (id) => (id === DEFAULT_TENANT_ID ? defaultTenant : null);
+TenantRepository.findDefault = async () => defaultTenant;
+TenantRepository.listForUser = async () => [{ tenant: defaultTenant, role: "member" as const }];
+TenantRepository.getMembership = async () => "member";
+TenantRepository.addMemberIfAbsent = async () => {};
+TenantRepository.listVerifiedDomainNames = async () => [];
+TenantRepository.findDomainByName = async () => null;
+
 AuthRepository.upsertUser = async (
   input: UpsertUserInput,
 ): Promise<DbUser | null> => {
@@ -190,6 +215,8 @@ AuthRepository.findApiKeyByHash = async (
     ...apiKeyRecord({ keyHash }),
     scopes: currentApiKeyScopes,
     user,
+    tenant: defaultTenant,
+    memberRole: "member",
   };
 };
 
@@ -201,6 +228,7 @@ AuthRepository.createApiKey = async (
 
   return apiKeyRecord({
     id: "key-2",
+    tenantId: input.tenantId,
     userId: input.userId,
     name: input.name,
     keyHash: input.keyHash,
@@ -247,6 +275,8 @@ AuthRepository.recordLog = async (): Promise<void> => {};
   const { auth, ...event } = input;
   recordedEmailEvents.push({
     ...event,
+    tenantId: event.tenantId ?? DEFAULT_TENANT_ID,
+    providerId: event.providerId ?? null,
     userId: event.userId ?? auth?.user.id ?? null,
     apiKeyId: event.apiKeyId ?? auth?.apiKeyId ?? null,
     id: `email-event-${recordedEmailEvents.length + 1}`,
@@ -257,6 +287,7 @@ AuthRepository.recordLog = async (): Promise<void> => {};
 AuthRepository.listUsage = async (): Promise<ListUsageItem[]> => [
   {
     id: "usage-1",
+    tenantId: DEFAULT_TENANT_ID,
     userId: user.id,
     apiKeyId: "key-1",
     authMethod: "api_key" as AuthMethod,
@@ -275,6 +306,7 @@ AuthRepository.listUsage = async (): Promise<ListUsageItem[]> => [
 AuthRepository.listLogs = async (): Promise<ListLogItem[]> => [
   {
     id: "log-1",
+    tenantId: DEFAULT_TENANT_ID,
     level: "info",
     message: "ok",
     requestId: "req-1",
@@ -285,12 +317,13 @@ AuthRepository.listLogs = async (): Promise<ListLogItem[]> => [
   },
 ];
 
-AuthRepository.listUsers = async (): Promise<ListUserItem[]> => [
+AuthRepository.listTenantUsers = async (): Promise<ListUserItem[]> => [
   {
     id: user.id,
     email: user.email,
     name: user.name,
     role: user.role,
+    tenantRole: "member",
     status: user.status,
     apiKeyCount: 1,
     requestCount: 4,
@@ -303,6 +336,7 @@ AuthRepository.listUsers = async (): Promise<ListUserItem[]> => [
     email: serviceUser.email,
     name: serviceUser.name,
     role: serviceUser.role,
+    tenantRole: "owner",
     status: serviceUser.status,
     apiKeyCount: 0,
     requestCount: 3,
@@ -330,10 +364,12 @@ AuthRepository.listApiKeys = async (): Promise<ListApiKeyItem[]> => [
 ];
 
 (AuthRepository as typeof AuthRepository & {
-  listEmailEvents: (userId: string | undefined, limit: number) => Promise<EmailEventRecord[]>;
+  listEmailEvents: (scope: unknown, limit: number) => Promise<EmailEventRecord[]>;
 }).listEmailEvents = async (): Promise<EmailEventRecord[]> => [
   {
     id: "email-event-1",
+    tenantId: DEFAULT_TENANT_ID,
+    providerId: null,
     userId: user.id,
     apiKeyId: "key-1",
     requestId: "req-1",
@@ -352,15 +388,18 @@ AuthRepository.listApiKeys = async (): Promise<ListApiKeyItem[]> => [
 (AuthRepository as typeof AuthRepository & {
   findEmailEventById: (
     id: string,
-    userId?: string,
+    scope: { tenantId: string; userId?: string },
   ) => Promise<EmailEventRecord | null>;
 }).findEmailEventById = async (
   id: string,
-  userId?: string,
+  scope: { tenantId: string; userId?: string },
 ): Promise<EmailEventRecord | null> => {
+  const userId = scope.userId;
   if (id === "failed-email-event" && (!userId || userId === user.id)) {
     return {
       id,
+      tenantId: DEFAULT_TENANT_ID,
+      providerId: null,
       userId: user.id,
       apiKeyId: "key-1",
       requestId: "req-1",
@@ -383,6 +422,8 @@ AuthRepository.listApiKeys = async (): Promise<ListApiKeyItem[]> => [
   if (id === "sent-email-event") {
     return {
       id,
+      tenantId: DEFAULT_TENANT_ID,
+      providerId: null,
       userId: user.id,
       apiKeyId: "key-1",
       requestId: "req-1",
@@ -401,10 +442,8 @@ AuthRepository.listApiKeys = async (): Promise<ListApiKeyItem[]> => [
   return null;
 };
 
-AuthRepository.getDashboard = async (
-  userId?: string,
-): Promise<DashboardSummary | null> => {
-  if (userId === "force-null") return null;
+AuthRepository.getDashboard = async (scope): Promise<DashboardSummary | null> => {
+  if (scope.userId === "force-null") return null;
 
   return {
     totals: {
@@ -418,6 +457,7 @@ AuthRepository.getDashboard = async (
     recentUsage: [
       {
         id: "usage-1",
+        tenantId: DEFAULT_TENANT_ID,
         userId: user.id,
         apiKeyId: "key-1",
         authMethod: "api_key",
@@ -1346,5 +1386,36 @@ describe("fallback routing", () => {
       code: "NOT_FOUND",
       error: "NOT_FOUND",
     });
+  });
+});
+
+describe("tenant resolution", () => {
+  it("reports the API key's tenant on /auth/me", async () => {
+    const res = await fetch(`${BASE_URL}/api/auth/me`, { headers: authHeaders(API_TOKEN) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      tenant: { id: DEFAULT_TENANT_ID, slug: "default", role: "member" },
+      platformAdmin: false,
+    });
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("rejects an API key pointed at a different tenant", async () => {
+    const res = await fetch(`${BASE_URL}/api/auth/me`, {
+      headers: { ...authHeaders(API_TOKEN), "x-tenant-id": "someone-else" },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("returns 404 for an unknown tenant header on service calls", async () => {
+    const res = await fetch(`${BASE_URL}/api/auth/me`, {
+      headers: { ...authHeaders(), "x-tenant-id": "missing-tenant" },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("echoes a safe caller request id", async () => {
+    const res = await fetch(`${BASE_URL}/live`, { headers: { "x-request-id": "trace-abc-1" } });
+    expect(res.headers.get("x-request-id")).toBe("trace-abc-1");
   });
 });

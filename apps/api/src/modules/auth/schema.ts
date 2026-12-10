@@ -18,6 +18,13 @@ const AuthStateSchema = z.object({
   scopes: AuthScopesSchema,
 });
 
+const TenantSummarySchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  role: z.enum(["owner", "admin", "member"]),
+});
+
 const ApiKeySchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -44,10 +51,14 @@ export const AuthModel = {
   meResponse: z.object({
     user: UserSchema,
     auth: AuthStateSchema,
+    tenant: TenantSummarySchema.nullable(),
+    platformAdmin: z.boolean(),
   }),
   registerResponse: z.object({
     user: UserSchema,
     auth: AuthStateSchema,
+    tenant: TenantSummarySchema.nullable(),
+    platformAdmin: z.boolean(),
     apiKey: ApiKeySchema,
   }),
   createApiKeyBody: z.object({

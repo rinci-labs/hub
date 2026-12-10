@@ -1,16 +1,30 @@
-import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { getDatabase } from "../../db/client";
 import * as pgSchema from "../../db/schema";
 import { logger } from "../../libs/logger";
-import type { AuthContext, AuthMethod, AuthScope, UserRole } from "./types";
+import type { AuthContext, AuthMethod, AuthScope, TenantRole, UserRole } from "./types";
 
 function getTables(): typeof pgSchema {
   return pgSchema;
 }
 
-const { apiKeys, users } = pgSchema;
+const { apiKeys, users, tenants } = pgSchema;
 type DbUser = typeof users.$inferSelect;
 type DbApiKey = typeof apiKeys.$inferSelect;
+type DbTenant = typeof tenants.$inferSelect;
+
+/** Which rows a dashboard query may see: always one tenant, optionally one user. */
+export interface ScopeFilter {
+  tenantId: string;
+  userId?: string;
+}
+
+export interface ApiKeyWithOwner extends DbApiKey {
+  user: DbUser;
+  tenant: DbTenant;
+  /** The key owner's current role in the key's tenant (null if no longer a member). */
+  memberRole: TenantRole | null;
+}
 
 export interface UsageEventInput {
   auth?: AuthContext;
@@ -26,6 +40,7 @@ export interface UsageEventInput {
 
 export interface EmailEventInput {
   auth?: AuthContext;
+  tenantId?: string | null;
   userId?: string | null;
   apiKeyId?: string | null;
   requestId?: string | null;
@@ -34,6 +49,7 @@ export interface EmailEventInput {
   subject: string;
   status: "queued" | "processing" | "sent" | "failed";
   provider?: "smtp" | "zoho" | "resend" | null;
+  providerId?: string | null;
   messageId?: string | null;
   error?: string | null;
   metadata?: Record<string, unknown>;
@@ -70,15 +86,20 @@ export class AuthRepository {
     return user ?? null;
   }
 
-  static async findApiKeyByHash(keyHash: string): Promise<(DbApiKey & { user: DbUser }) | null> {
+  static async findApiKeyByHash(keyHash: string): Promise<ApiKeyWithOwner | null> {
     const db = getDatabase();
     if (!db) return null;
-    const { apiKeys, users } = getTables();
+    const { apiKeys, users, tenants, tenantMembers } = getTables();
 
     const [row] = await db
-      .select({ apiKey: apiKeys, user: users })
+      .select({ apiKey: apiKeys, user: users, tenant: tenants, memberRole: tenantMembers.role })
       .from(apiKeys)
       .innerJoin(users, eq(apiKeys.userId, users.id))
+      .innerJoin(tenants, eq(apiKeys.tenantId, tenants.id))
+      .leftJoin(
+        tenantMembers,
+        and(eq(tenantMembers.tenantId, apiKeys.tenantId), eq(tenantMembers.userId, apiKeys.userId)),
+      )
       .where(
         and(
           eq(apiKeys.keyHash, keyHash),
@@ -91,13 +112,19 @@ export class AuthRepository {
     if (!row) return null;
     if (row.apiKey.expiresAt && row.apiKey.expiresAt < new Date()) return null;
 
-    await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, row.apiKey.id));
-    await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, row.user.id));
+    const now = new Date();
+    await Promise.all([
+      db.update(apiKeys).set({ lastUsedAt: now }).where(eq(apiKeys.id, row.apiKey.id)),
+      db.update(users).set({ lastSeenAt: now }).where(eq(users.id, row.user.id)),
+    ]);
 
-    return { ...row.apiKey, user: row.user };
+    return { ...row.apiKey, user: row.user, tenant: row.tenant, memberRole: row.memberRole };
   }
 
-  static async findApiKeyById(id: string): Promise<(DbApiKey & { user: DbUser }) | null> {
+  static async findApiKeyById(
+    id: string,
+    tenantId: string,
+  ): Promise<(DbApiKey & { user: DbUser }) | null> {
     const db = getDatabase();
     if (!db) return null;
     const { apiKeys, users } = getTables();
@@ -106,13 +133,14 @@ export class AuthRepository {
       .select({ apiKey: apiKeys, user: users })
       .from(apiKeys)
       .innerJoin(users, eq(apiKeys.userId, users.id))
-      .where(eq(apiKeys.id, id))
+      .where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId)))
       .limit(1);
 
     return row ? { ...row.apiKey, user: row.user } : null;
   }
 
   static async createApiKey(input: {
+    tenantId: string;
     userId: string;
     name: string;
     keyHash: string;
@@ -127,6 +155,7 @@ export class AuthRepository {
     const [apiKey] = await db
       .insert(apiKeys)
       .values({
+        tenantId: input.tenantId,
         userId: input.userId,
         name: input.name,
         keyHash: input.keyHash,
@@ -139,7 +168,7 @@ export class AuthRepository {
     return apiKey ?? null;
   }
 
-  static async revokeApiKey(id: string): Promise<DbApiKey | null> {
+  static async revokeApiKey(id: string, tenantId: string): Promise<DbApiKey | null> {
     const db = getDatabase();
     if (!db) return null;
     const { apiKeys } = getTables();
@@ -147,13 +176,14 @@ export class AuthRepository {
     const [apiKey] = await db
       .update(apiKeys)
       .set({ revokedAt: new Date() })
-      .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
+      .where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId), isNull(apiKeys.revokedAt)))
       .returning();
 
     return apiKey ?? null;
   }
 
   static async recordAuthEvent(input: {
+    tenantId?: string | null;
     userId?: string | null;
     type: "login" | "api_key_created" | "api_key_revoked" | "auth_failed";
     method?: AuthMethod | null;
@@ -167,6 +197,7 @@ export class AuthRepository {
     const { authEvents } = getTables();
 
     await db.insert(authEvents).values({
+      tenantId: input.tenantId,
       userId: input.userId,
       type: input.type,
       method: input.method,
@@ -183,6 +214,7 @@ export class AuthRepository {
     const { apiUsageEvents } = getTables();
 
     await db.insert(apiUsageEvents).values({
+      tenantId: input.auth?.tenant?.id,
       userId: input.auth?.user.id,
       apiKeyId: input.auth?.apiKeyId,
       authMethod: input.auth?.method,
@@ -201,6 +233,7 @@ export class AuthRepository {
     level: "debug" | "info" | "warn" | "error";
     message: string;
     requestId?: string | null;
+    tenantId?: string | null;
     userId?: string | null;
     path?: string | null;
     metadata?: Record<string, unknown>;
@@ -211,8 +244,9 @@ export class AuthRepository {
 
     await db.insert(appLogs).values({
       level: input.level,
-      message: input.message,
+      message: input.message.slice(0, 2000),
       requestId: input.requestId,
+      tenantId: input.tenantId,
       userId: input.userId,
       path: input.path,
       metadata: input.metadata ?? {},
@@ -225,6 +259,7 @@ export class AuthRepository {
     const { emailEvents } = getTables();
 
     await db.insert(emailEvents).values({
+      tenantId: input.auth?.tenant?.id ?? input.tenantId,
       userId: input.auth?.user.id ?? input.userId,
       apiKeyId: input.auth?.apiKeyId ?? input.apiKeyId,
       requestId: input.requestId,
@@ -233,85 +268,70 @@ export class AuthRepository {
       subject: input.subject,
       status: input.status,
       provider: input.provider,
+      providerId: input.providerId,
       messageId: input.messageId,
       error: input.error,
       metadata: input.metadata ?? {},
     });
   }
 
-  static async getDashboard(userId?: string) {
+  static async getDashboard(scope: ScopeFilter) {
     const db = getDatabase();
     if (!db) return null;
     const { apiUsageEvents, emailEvents } = getTables();
 
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const usageFilter = userId ? eq(apiUsageEvents.userId, userId) : undefined;
-    const usage24hFilter = userId
-      ? and(eq(apiUsageEvents.userId, userId), gt(apiUsageEvents.createdAt, since24h))
-      : gt(apiUsageEvents.createdAt, since24h);
-    const emailFilter = userId ? eq(emailEvents.userId, userId) : undefined;
-    const email24hFilter = userId
-      ? and(eq(emailEvents.userId, userId), gt(emailEvents.createdAt, since24h))
-      : gt(emailEvents.createdAt, since24h);
+    const usageFilter = usageScope(scope);
+    const emailFilter = emailScope(scope);
 
-    const [totalRequests] = await db
-      .select({ count: count() })
-      .from(apiUsageEvents)
-      .where(usageFilter);
-    const [requests24h] = await db
-      .select({ count: count() })
-      .from(apiUsageEvents)
-      .where(usage24hFilter);
-    const [errors24h] = await db
-      .select({ count: count() })
-      .from(apiUsageEvents)
-      .where(and(usage24hFilter, sql`${apiUsageEvents.statusCode} >= 400`));
-    const [totalEmails] = await db
-      .select({ count: count() })
-      .from(emailEvents)
-      .where(emailFilter);
-    const [emails24h] = await db
-      .select({ count: count() })
-      .from(emailEvents)
-      .where(email24hFilter);
-    const [failedEmails24h] = await db
-      .select({ count: count() })
-      .from(emailEvents)
-      .where(and(email24hFilter, eq(emailEvents.status, "failed")));
-
-    const recentUsage = await db
-      .select()
-      .from(apiUsageEvents)
-      .where(usageFilter)
-      .orderBy(desc(apiUsageEvents.createdAt))
-      .limit(25);
+    // Two aggregate passes instead of six sequential count queries.
+    const [[usageTotals], [emailTotals], recentUsage] = await Promise.all([
+      db
+        .select({
+          requests: count(),
+          requests24h: sql<number>`count(*) filter (where ${apiUsageEvents.createdAt} > ${since24h.toISOString()}::timestamptz)`,
+          errors24h: sql<number>`count(*) filter (where ${apiUsageEvents.createdAt} > ${since24h.toISOString()}::timestamptz and ${apiUsageEvents.statusCode} >= 400)`,
+        })
+        .from(apiUsageEvents)
+        .where(usageFilter),
+      db
+        .select({
+          emails: count(),
+          emails24h: sql<number>`count(*) filter (where ${emailEvents.createdAt} > ${since24h.toISOString()}::timestamptz)`,
+          failedEmails24h: sql<number>`count(*) filter (where ${emailEvents.createdAt} > ${since24h.toISOString()}::timestamptz and ${emailEvents.status} = 'failed')`,
+        })
+        .from(emailEvents)
+        .where(emailFilter),
+      db
+        .select()
+        .from(apiUsageEvents)
+        .where(usageFilter)
+        .orderBy(desc(apiUsageEvents.createdAt))
+        .limit(25),
+    ]);
 
     return {
       totals: {
-        requests: totalRequests?.count ?? 0,
-        requests24h: requests24h?.count ?? 0,
-        errors24h: errors24h?.count ?? 0,
-        emails: totalEmails?.count ?? 0,
-        emails24h: emails24h?.count ?? 0,
-        failedEmails24h: failedEmails24h?.count ?? 0,
+        requests: Number(usageTotals?.requests ?? 0),
+        requests24h: Number(usageTotals?.requests24h ?? 0),
+        errors24h: Number(usageTotals?.errors24h ?? 0),
+        emails: Number(emailTotals?.emails ?? 0),
+        emails24h: Number(emailTotals?.emails24h ?? 0),
+        failedEmails24h: Number(emailTotals?.failedEmails24h ?? 0),
       },
       recentUsage,
     };
   }
 
-  static async getAnalytics(userId?: string) {
+  static async getAnalytics(scope: ScopeFilter) {
     const db = getDatabase();
     if (!db) return null;
     const { apiUsageEvents, emailEvents } = getTables();
 
     const until = new Date();
     const since = new Date(until.getTime() - 24 * 60 * 60 * 1000);
-    const usageFilter = userId
-      ? and(eq(apiUsageEvents.userId, userId), gt(apiUsageEvents.createdAt, since))
-      : gt(apiUsageEvents.createdAt, since);
-    const emailFilter = userId
-      ? and(eq(emailEvents.userId, userId), gt(emailEvents.createdAt, since))
-      : gt(emailEvents.createdAt, since);
+    const usageFilter = and(usageScope(scope), gt(apiUsageEvents.createdAt, since));
+    const emailFilter = and(emailScope(scope), gt(emailEvents.createdAt, since));
 
     const [
       [usageTotals],
@@ -419,7 +439,7 @@ export class AuthRepository {
     };
   }
 
-  static async listUsage(userId: string | undefined, limit: number) {
+  static async listUsage(scope: ScopeFilter, limit: number) {
     const db = getDatabase();
     if (!db) return [];
     const { apiUsageEvents } = getTables();
@@ -427,12 +447,12 @@ export class AuthRepository {
     return await db
       .select()
       .from(apiUsageEvents)
-      .where(userId ? eq(apiUsageEvents.userId, userId) : undefined)
+      .where(usageScope(scope))
       .orderBy(desc(apiUsageEvents.createdAt))
       .limit(limit);
   }
 
-  static async listLogs(userId: string | undefined, limit: number) {
+  static async listLogs(scope: ScopeFilter, limit: number) {
     const db = getDatabase();
     if (!db) return [];
     const { appLogs } = getTables();
@@ -440,12 +460,17 @@ export class AuthRepository {
     return await db
       .select()
       .from(appLogs)
-      .where(userId ? eq(appLogs.userId, userId) : undefined)
+      .where(
+        and(
+          eq(appLogs.tenantId, scope.tenantId),
+          scope.userId ? eq(appLogs.userId, scope.userId) : undefined,
+        ),
+      )
       .orderBy(desc(appLogs.createdAt))
       .limit(limit);
   }
 
-  static async listEmailEvents(userId: string | undefined, limit: number) {
+  static async listEmailEvents(scope: ScopeFilter, limit: number) {
     const db = getDatabase();
     if (!db) return [];
     const { emailEvents } = getTables();
@@ -453,12 +478,12 @@ export class AuthRepository {
     return await db
       .select()
       .from(emailEvents)
-      .where(userId ? eq(emailEvents.userId, userId) : undefined)
+      .where(emailScope(scope))
       .orderBy(desc(emailEvents.createdAt))
       .limit(limit);
   }
 
-  static async findEmailEventById(id: string, userId?: string) {
+  static async findEmailEventById(id: string, scope: ScopeFilter) {
     const db = getDatabase();
     if (!db) return null;
     const { emailEvents } = getTables();
@@ -466,61 +491,74 @@ export class AuthRepository {
     const [event] = await db
       .select()
       .from(emailEvents)
-      .where(
-        userId
-          ? and(eq(emailEvents.id, id), eq(emailEvents.userId, userId))
-          : eq(emailEvents.id, id),
-      )
+      .where(and(eq(emailEvents.id, id), emailScope(scope)))
       .limit(1);
 
     return event ?? null;
   }
 
-  static async listUsers(limit: number) {
+  /** Members of a tenant with their activity counts inside that tenant. */
+  static async listTenantUsers(tenantId: string, limit: number) {
     const db = getDatabase();
     if (!db) return [];
-    const { apiKeys, apiUsageEvents, emailEvents, users } = getTables();
+    const { apiKeys, apiUsageEvents, emailEvents, tenantMembers, users } = getTables();
 
     const rows = await db
-      .select()
-      .from(users)
+      .select({ user: users, tenantRole: tenantMembers.role })
+      .from(tenantMembers)
+      .innerJoin(users, eq(tenantMembers.userId, users.id))
+      .where(eq(tenantMembers.tenantId, tenantId))
       .orderBy(desc(users.createdAt))
       .limit(limit);
+    if (rows.length === 0) return [];
 
-    return await Promise.all(
-      rows.map(async (user) => {
-        const [[apiKeyTotal], [requestTotal], [emailTotal]] = await Promise.all([
-          db
-            .select({ count: count() })
-            .from(apiKeys)
-            .where(and(eq(apiKeys.userId, user.id), isNull(apiKeys.revokedAt))),
-          db
-            .select({ count: count() })
-            .from(apiUsageEvents)
-            .where(eq(apiUsageEvents.userId, user.id)),
-          db
-            .select({ count: count() })
-            .from(emailEvents)
-            .where(eq(emailEvents.userId, user.id)),
-        ]);
+    const userIds = rows.map((row) => row.user.id);
+    // One grouped query per table instead of three queries per user.
+    const [keyCounts, requestCounts, emailCounts] = await Promise.all([
+      db
+        .select({ userId: apiKeys.userId, count: count() })
+        .from(apiKeys)
+        .where(
+          and(
+            eq(apiKeys.tenantId, tenantId),
+            isNull(apiKeys.revokedAt),
+            inArray(apiKeys.userId, userIds),
+          ),
+        )
+        .groupBy(apiKeys.userId),
+      db
+        .select({ userId: apiUsageEvents.userId, count: count() })
+        .from(apiUsageEvents)
+        .where(and(eq(apiUsageEvents.tenantId, tenantId), inArray(apiUsageEvents.userId, userIds)))
+        .groupBy(apiUsageEvents.userId),
+      db
+        .select({ userId: emailEvents.userId, count: count() })
+        .from(emailEvents)
+        .where(and(eq(emailEvents.tenantId, tenantId), inArray(emailEvents.userId, userIds)))
+        .groupBy(emailEvents.userId),
+    ]);
+    const toMap = (list: Array<{ userId: string | null; count: number }>) =>
+      new Map(list.map((row) => [row.userId, Number(row.count)]));
+    const keys = toMap(keyCounts);
+    const requests = toMap(requestCounts);
+    const emails = toMap(emailCounts);
 
-        return {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-          status: user.status,
-          apiKeyCount: apiKeyTotal?.count ?? 0,
-          requestCount: requestTotal?.count ?? 0,
-          emailCount: emailTotal?.count ?? 0,
-          lastSeenAt: user.lastSeenAt,
-          createdAt: user.createdAt,
-        };
-      }),
-    );
+    return rows.map(({ user, tenantRole }) => ({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      tenantRole,
+      status: user.status,
+      apiKeyCount: keys.get(user.id) ?? 0,
+      requestCount: requests.get(user.id) ?? 0,
+      emailCount: emails.get(user.id) ?? 0,
+      lastSeenAt: user.lastSeenAt,
+      createdAt: user.createdAt,
+    }));
   }
 
-  static async listApiKeys(limit: number) {
+  static async listApiKeys(tenantId: string, limit: number) {
     const db = getDatabase();
     if (!db) return [];
     const { apiKeys, users } = getTables();
@@ -542,6 +580,7 @@ export class AuthRepository {
       })
       .from(apiKeys)
       .innerJoin(users, eq(apiKeys.userId, users.id))
+      .where(eq(apiKeys.tenantId, tenantId))
       .orderBy(desc(apiKeys.createdAt))
       .limit(limit);
   }
@@ -554,13 +593,29 @@ export class AuthRepository {
       // statement timed out — not a database outage. Log it quietly so it
       // doesn't masquerade as a real failure in the error stream.
       if (isQueryCancelled(error)) {
-        logger.debug({ error }, "Database query cancelled");
+        logger.debug({ err: error }, "Database query cancelled");
       } else {
-        logger.error({ error }, "Database operation failed");
+        logger.error({ err: error }, "Database operation failed");
       }
       return fallback;
     }
   }
+}
+
+function usageScope(scope: ScopeFilter) {
+  const { apiUsageEvents } = pgSchema;
+  return and(
+    eq(apiUsageEvents.tenantId, scope.tenantId),
+    scope.userId ? eq(apiUsageEvents.userId, scope.userId) : undefined,
+  );
+}
+
+function emailScope(scope: ScopeFilter) {
+  const { emailEvents } = pgSchema;
+  return and(
+    eq(emailEvents.tenantId, scope.tenantId),
+    scope.userId ? eq(emailEvents.userId, scope.userId) : undefined,
+  );
 }
 
 /** Postgres `query_canceled` — statement timeout or aborted client request. */

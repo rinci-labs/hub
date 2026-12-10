@@ -54,6 +54,13 @@ describe("EmailService queue failures", () => {
                 role: "user",
               },
               apiKeyId: "key-1",
+              tenant: {
+                id: "00000000-0000-4000-8000-000000000001",
+                slug: "default",
+                name: "Default",
+                role: "member",
+                settings: {},
+              },
             },
           },
         ),
@@ -75,7 +82,9 @@ describe("EmailService queue failures", () => {
         phase: "queue",
       },
     });
+    expect(emailEvents[0]).toMatchObject({ auth: { tenant: { id: "00000000-0000-4000-8000-000000000001" } } });
     expect(logs[0]).toMatchObject({
+      tenantId: "00000000-0000-4000-8000-000000000001",
       level: "error",
       message: "Failed to queue email",
       requestId: "req-queue-failed",

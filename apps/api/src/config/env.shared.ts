@@ -12,7 +12,26 @@ export const SmtpCredentialsSchema = z.object({
 
 export type SmtpCredentials = z.infer<typeof SmtpCredentialsSchema>;
 
+/**
+ * Parses "true"/"false"/"1"/"0"/"yes"/"no". z.coerce.boolean() would turn the
+ * string "false" into true, silently ignoring an explicit opt-out.
+ */
+const EnvBoolean = z
+  .union([z.boolean(), z.string()])
+  .transform((value, ctx) => {
+    if (typeof value === "boolean") return value;
+    const normalized = value.trim().toLowerCase();
+    if (["true", "1", "yes", "on"].includes(normalized)) return true;
+    if (["false", "0", "no", "off", ""].includes(normalized)) return false;
+    ctx.addIssue({ code: "custom", message: `Expected a boolean, received "${value}"` });
+    return z.NEVER;
+  });
+
 export const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal", "silent"]).optional(),
+  /** Persist warn/error logs to the app_logs table (shown in the dashboard). */
+  LOG_TO_DATABASE: EnvBoolean.default(true),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   SERVICE_KEY: z.string().min(16, "SERVICE_KEY must be at least 16 characters"),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
@@ -22,7 +41,13 @@ export const EnvSchema = z.object({
     .string()
     .default("cf-access-authenticated-user-email,x-auth-user-email,x-forwarded-user"),
   AUTH_SSO_NAME_HEADERS: z.string().default("cf-access-authenticated-user-name,x-auth-user-name"),
-  AUTH_AUTO_PROVISION_SSO_USERS: z.coerce.boolean().default(true),
+  AUTH_AUTO_PROVISION_SSO_USERS: EnvBoolean.default(true),
+  /**
+   * Trust identity headers (AUTH_SSO_EMAIL_HEADERS) set by an upstream proxy
+   * such as Cloudflare Access. Only enable when the API is not reachable
+   * without going through that proxy.
+   */
+  AUTH_TRUST_SSO_HEADERS: EnvBoolean.default(true),
   AUTH_SYSTEM_EMAIL: z.string().email().default("service@rinci.local"),
   SMTP_HOST: z.string().min(1).default("mail.rin.ci"),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
@@ -41,6 +66,14 @@ export const EnvSchema = z.object({
   RESEND_API_KEY: z.string().min(1).optional(),
   RESEND_DEFAULT_FROM: z.string().min(1).default("noreply@send.rin.ci"),
   RESEND_ENDPOINT: z.string().url().default("https://api.resend.com/emails"),
+  /** Encrypts tenant provider credentials at rest. Required to add tenant providers. */
+  TENANT_SECRET_KEY: z.string().min(32, "TENANT_SECRET_KEY must be at least 32 characters").optional(),
+  /** Default per-tenant request budget (requests/minute) when the tenant sets none. */
+  TENANT_DEFAULT_REQUESTS_PER_MINUTE: z.coerce.number().int().min(1).default(600),
+  /** Default per-tenant email budget (emails/minute) when the tenant sets none. */
+  TENANT_DEFAULT_EMAILS_PER_MINUTE: z.coerce.number().int().min(1).default(120),
+  /** Max tenants a non-admin user may own. */
+  TENANT_MAX_OWNED_PER_USER: z.coerce.number().int().min(0).default(5),
 });
 
 type RawEnv = z.infer<typeof EnvSchema>;

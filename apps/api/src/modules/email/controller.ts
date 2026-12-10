@@ -26,8 +26,6 @@ export const emailController = new Elysia({ prefix: "/emails" })
 
       logger.info(
         {
-          requestId,
-          userId: auth.user.id,
           authMethod: auth.method,
           to: payload.to,
           bodyContainsHtml: Boolean(body.html),
@@ -102,14 +100,14 @@ export const emailController = new Elysia({ prefix: "/emails" })
         tags: ["Emails"],
         summary: "List configured email providers",
         description:
-          "Returns non-secret provider setup details. SMTP is primary; Zoho then Resend are fallbacks when configured.",
+          "Returns non-secret details of the platform (env-configured) providers. SMTP is primary; Zoho then Resend are fallbacks when configured.",
       },
     },
   )
   .put(
     "/providers",
     async ({ auth, body }): Promise<EmailModelType["providersResponse"]> => {
-      AuthManager.requireManager(auth);
+      AuthManager.requirePlatformAdmin(auth);
       try {
         await EmailProviderConfigStore.update(body);
       } catch (error) {
@@ -139,7 +137,7 @@ export const emailController = new Elysia({ prefix: "/emails" })
         tags: ["Emails"],
         summary: "Update email provider routing",
         description:
-          "Stores provider ordering and enabled flags in Redis. Manager access is required.",
+          "Stores platform provider ordering and enabled flags in Redis. Platform admin access is required. Tenants manage their own providers under /api/tenants/current/email-providers.",
       },
     },
   )
@@ -156,8 +154,6 @@ export const emailController = new Elysia({ prefix: "/emails" })
 
       logger.info(
         {
-          requestId,
-          userId: auth.user.id,
           authMethod: auth.method,
           to: body.to,
           account: body.account ?? null,
@@ -196,15 +192,7 @@ export const emailController = new Elysia({ prefix: "/emails" })
         undefined,
       );
 
-      logger.info(
-        {
-          requestId,
-          userId: auth.user.id,
-          to: body.to,
-          queued: result.queued,
-        },
-        "Email send route queued request",
-      );
+      logger.debug({ to: body.to, queued: result.queued }, "Email send route queued request");
 
       return result;
     },
@@ -215,6 +203,7 @@ export const emailController = new Elysia({ prefix: "/emails" })
         200: EmailModel.sendResponse,
         400: ErrorModel.badRequest,
         401: ErrorModel.unauthorized,
+        403: ErrorModel.forbidden,
         429: ErrorModel.badRequest,
         404: ErrorModel.notFound,
         500: ErrorModel.internal,

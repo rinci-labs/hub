@@ -1,5 +1,6 @@
 import { QueuePublisher } from "../../libs/queue-publisher";
 import type { AuthContext } from "../auth/types";
+import { ErrorResponses } from "../../libs/errors";
 import type { TaskModel, TaskQueueJob, TaskSchedule } from "./schema";
 import {
   dueReminders,
@@ -65,6 +66,7 @@ export function normalizeTaskSchedule(
 }
 
 async function buildScheduleJobId(input: {
+  tenantId: string;
   kind: TaskQueueJob["kind"];
   name: string;
   schedule: TaskSchedule | undefined;
@@ -72,11 +74,28 @@ async function buildScheduleJobId(input: {
   target: string;
 }): Promise<string | undefined> {
   if (!input.schedule?.cron) return undefined;
+  // Scoped by tenant so two tenants using the same schedule key never
+  // overwrite each other's schedulers.
   return input.schedule.key
-    ? `cron:${input.schedule.key}`
-    : `cron:${await sha256(
+    ? `cron:${input.tenantId}:${input.schedule.key}`
+    : `cron:${input.tenantId}:${await sha256(
         `${input.kind}:${input.name}:${input.target}:${input.schedule.cron}:${input.schedule.timezone ?? ""}:${input.schedule.startAt ?? ""}:${input.schedule.endAt ?? ""}:${JSON.stringify(input.payload ?? {})}`,
       )}`;
+}
+
+/** Job id of one event-reminder step; tenant-scoped, no ":" (BullMQ forbids it). */
+export function eventReminderJobId(
+  tenantId: string | null | undefined,
+  key: string | undefined,
+  fireAt: string,
+): string {
+  const scope = tenantId ? `${tenantId}_` : "";
+  return `event_${scope}${(key ?? "default").replaceAll(":", "_")}_${new Date(fireAt).getTime()}`;
+}
+
+function tenantIdOf(auth: AuthContext | undefined): string {
+  if (!auth?.tenant) throw ErrorResponses.forbidden("No tenant selected for this task");
+  return auth.tenant.id;
 }
 
 export class TaskService {
@@ -113,15 +132,13 @@ export class TaskService {
       due.length > 0 ? {} : { delaySeconds: wake!.delaySeconds };
     // BullMQ forbids ":" in custom job ids, and ISO timestamps contain ":",
     // so key on epoch ms with a "_" separator.
-    const jobId = `event_${schedule.key ?? "default"}_${new Date(fireAt).getTime()}`;
+    const jobId = eventReminderJobId(payload.tenantId, schedule.key, fireAt);
 
     await this.publisher.enqueue(name, payload, {
       jobId,
       schedule: stepSchedule,
       logContext: {
         taskName: payload.name,
-        requestId: payload.requestId,
-        userId: payload.userId,
       },
     });
 
@@ -137,8 +154,6 @@ export class TaskService {
       schedule: opts.delaySeconds ? { delaySeconds: opts.delaySeconds } : {},
       logContext: {
         taskName: data.name,
-        requestId: data.requestId,
-        userId: data.userId,
       },
     });
   }
@@ -174,6 +189,7 @@ export class TaskService {
     const payload: TaskQueueJob = {
       ...data,
       schedule,
+      tenantId: tenantIdOf(opts?.auth),
       requestId: opts?.requestId,
       userId: opts?.auth?.user.id,
       apiKeyId: opts?.auth?.apiKeyId,
@@ -182,6 +198,7 @@ export class TaskService {
       return this.enqueueEventReminderStep("webhook", payload, schedule);
     }
     const jobId = await buildScheduleJobId({
+      tenantId: payload.tenantId as string,
       kind: "webhook",
       name: data.name,
       schedule,
@@ -194,8 +211,6 @@ export class TaskService {
       schedule,
       logContext: {
         taskName: payload.name,
-        requestId: payload.requestId,
-        userId: payload.userId,
       },
     });
 
@@ -213,6 +228,7 @@ export class TaskService {
     const payload: TaskQueueJob = {
       ...data,
       schedule,
+      tenantId: tenantIdOf(opts?.auth),
       requestId: opts?.requestId,
       userId: opts?.auth?.user.id,
       apiKeyId: opts?.auth?.apiKeyId,
@@ -221,6 +237,7 @@ export class TaskService {
       return this.enqueueEventReminderStep("telegram", payload, schedule);
     }
     const jobId = await buildScheduleJobId({
+      tenantId: payload.tenantId as string,
       kind: "telegram",
       name: data.name,
       schedule,
@@ -233,8 +250,6 @@ export class TaskService {
       schedule,
       logContext: {
         taskName: payload.name,
-        requestId: payload.requestId,
-        userId: payload.userId,
       },
     });
 

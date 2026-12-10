@@ -1,17 +1,22 @@
 import { Elysia } from "elysia";
 import { authHub } from "../../middleware";
 import { ErrorModel, ErrorResponses } from "../../libs/errors";
-import { AuthRepository } from "../auth/repository";
+import { AuthRepository, type ScopeFilter } from "../auth/repository";
 import { AuthManager } from "../auth/service";
 import type { AuthContext } from "../auth/types";
 import { EmailService } from "../email/service";
 import { DashboardModel } from "./schema";
 
-function resolveScopeUserId(auth: AuthContext, scope: "mine" | "all") {
+/**
+ * Dashboard data is always limited to the caller's tenant. "mine" narrows it
+ * to the caller's own activity; "all" (tenant admins) shows the whole tenant.
+ */
+function resolveScope(auth: AuthContext, scope: "mine" | "all"): ScopeFilter {
   AuthManager.requireScope(auth, "user");
-  if (scope === "mine") return auth.user.id;
+  const tenant = AuthManager.requireTenant(auth);
+  if (scope === "mine") return { tenantId: tenant.id, userId: auth.user.id };
   AuthManager.requireManager(auth);
-  return undefined;
+  return { tenantId: tenant.id };
 }
 
 function toIsoString(value: Date): string {
@@ -23,12 +28,12 @@ function toNullableIsoString(value: Date | null): string | null {
 }
 
 function canManage(auth: AuthContext): boolean {
-  return (
-    auth.scopes.includes("*") ||
-    auth.user.role === "admin" ||
-    auth.user.role === "manager" ||
-    auth.user.role === "service"
-  );
+  try {
+    AuthManager.requireManager(auth);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function metadataString(
@@ -44,9 +49,9 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .get(
     "/",
     async ({ auth, query }) => {
-      const userId = resolveScopeUserId(auth, query.scope);
+      const scope = resolveScope(auth, query.scope);
       const dashboard = await AuthRepository.safe(
-        AuthRepository.getDashboard(userId),
+        AuthRepository.getDashboard(scope),
         null,
       );
       if (!dashboard) throw ErrorResponses.serviceUnavailable("Database");
@@ -77,9 +82,9 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .get(
     "/users",
     async ({ auth, query }) => {
-      AuthManager.requireManager(auth);
+      const tenant = AuthManager.requireManager(auth);
       const users = await AuthRepository.safe(
-        AuthRepository.listUsers(query.limit),
+        AuthRepository.listTenantUsers(tenant.id, query.limit),
         [],
       );
       return {
@@ -107,9 +112,9 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .get(
     "/api-keys",
     async ({ auth, query }) => {
-      AuthManager.requireManager(auth);
+      const tenant = AuthManager.requireManager(auth);
       const apiKeys = await AuthRepository.safe(
-        AuthRepository.listApiKeys(query.limit),
+        AuthRepository.listApiKeys(tenant.id, query.limit),
         [],
       );
       return {
@@ -139,9 +144,9 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .get(
     "/analytics",
     async ({ auth, query }) => {
-      const userId = resolveScopeUserId(auth, query.scope);
+      const scope = resolveScope(auth, query.scope);
       const analytics = await AuthRepository.safe(
-        AuthRepository.getAnalytics(userId),
+        AuthRepository.getAnalytics(scope),
         null,
       );
       if (!analytics) throw ErrorResponses.serviceUnavailable("Database");
@@ -172,9 +177,9 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .get(
     "/usage",
     async ({ auth, query }) => {
-      const userId = resolveScopeUserId(auth, query.scope);
+      const scope = resolveScope(auth, query.scope);
       const usage = await AuthRepository.safe(
-        AuthRepository.listUsage(userId, query.limit),
+        AuthRepository.listUsage(scope, query.limit),
         [],
       );
       return {
@@ -202,9 +207,9 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .get(
     "/logs",
     async ({ auth, query }) => {
-      const userId = resolveScopeUserId(auth, query.scope);
+      const scope = resolveScope(auth, query.scope);
       const logs = await AuthRepository.safe(
-        AuthRepository.listLogs(userId, query.limit),
+        AuthRepository.listLogs(scope, query.limit),
         [],
       );
       return {
@@ -232,9 +237,9 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .get(
     "/email-events",
     async ({ auth, query }) => {
-      const userId = resolveScopeUserId(auth, query.scope);
+      const scope = resolveScope(auth, query.scope);
       const emailEvents = await AuthRepository.safe(
-        AuthRepository.listEmailEvents(userId, query.limit),
+        AuthRepository.listEmailEvents(scope, query.limit),
         [],
       );
       return {
@@ -264,10 +269,10 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
     async ({ auth, params, request }) => {
       AuthManager.requireScope(auth, "emails:send");
       const event = await AuthRepository.safe(
-        AuthRepository.findEmailEventById(
-          params.id,
-          canManage(auth) ? undefined : auth.user.id,
-        ),
+        AuthRepository.findEmailEventById(params.id, {
+          tenantId: AuthManager.requireTenant(auth).id,
+          userId: canManage(auth) ? undefined : auth.user.id,
+        }),
         null,
       );
 

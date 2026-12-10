@@ -29,6 +29,13 @@
       "when": 1780285948088,
       "tag": "0003_curly_apocalypse",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796885161054,
+      "tag": "0004_multi_tenancy",
+      "breakpoints": true
     }
   ]
 }

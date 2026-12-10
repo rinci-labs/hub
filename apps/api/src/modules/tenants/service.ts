@@ -1,0 +1,438 @@
+import { resolveTxt } from "node:dns/promises";
+import { env } from "../../config/env";
+import type { TenantSettings } from "../../db/schema";
+import { ErrorResponses } from "../../libs/errors";
+import { logger } from "../../libs/logger";
+import { getSecretBox } from "../../libs/secrets";
+import { AuthRepository } from "../auth/repository";
+import type { AuthContext, TenantRole } from "../auth/types";
+import { isPlatformAdmin } from "../auth/types";
+import {
+  NEW_TENANT_SETTINGS,
+  isValidDomain,
+  normalizeDomain,
+  requirePlatformAdmin,
+  requireTenantRole,
+  roleAtLeast,
+  slugify,
+  verificationRecordName,
+  verificationRecordValue,
+} from "./policy";
+import {
+  TenantRepository,
+  type DbTenant,
+  type DbTenantDomain,
+  type DbTenantEmailProvider,
+} from "./repository";
+import type { TenantModel } from "./schema";
+
+type DnsTxtResolver = (name: string) => Promise<string[][]>;
+let dnsResolver: DnsTxtResolver = resolveTxt;
+
+/** Tests swap DNS lookups for a stub. */
+export function useDnsResolverForTests(resolver: DnsTxtResolver | null): void {
+  dnsResolver = resolver ?? resolveTxt;
+}
+
+function pgCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const record = error as { code?: unknown; cause?: unknown };
+  if (typeof record.code === "string") return record.code;
+  return pgCode(record.cause);
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return pgCode(error) === "23505";
+}
+
+function iso(value: Date): string {
+  return value.toISOString();
+}
+
+function randomToken(bytes = 16): string {
+  const buffer = new Uint8Array(bytes);
+  crypto.getRandomValues(buffer);
+  return Array.from(buffer, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Associated data binding a provider secret to its tenant and row. */
+export function providerSecretAad(tenantId: string, providerId: string): string {
+  return `tenant-provider:${tenantId}:${providerId}`;
+}
+
+export function toTenantResponse(tenant: DbTenant, role: TenantRole | null): TenantModel["tenant"] {
+  return {
+    id: tenant.id,
+    slug: tenant.slug,
+    name: tenant.name,
+    status: tenant.status,
+    settings: tenant.settings,
+    role,
+    createdAt: iso(tenant.createdAt),
+    updatedAt: iso(tenant.updatedAt),
+  };
+}
+
+export function toDomainResponse(domain: DbTenantDomain): TenantModel["domain"] {
+  return {
+    id: domain.id,
+    domain: domain.domain,
+    status: domain.status,
+    verifiedAt: domain.verifiedAt ? iso(domain.verifiedAt) : null,
+    createdAt: iso(domain.createdAt),
+    verification: {
+      type: "TXT",
+      name: verificationRecordName(domain.domain),
+      value: verificationRecordValue(domain.verificationToken),
+    },
+  };
+}
+
+export function toProviderResponse(provider: DbTenantEmailProvider): TenantModel["provider"] {
+  return {
+    id: provider.id,
+    name: provider.name,
+    type: provider.type,
+    priority: provider.priority,
+    enabled: provider.enabled,
+    config: provider.config,
+    hasSecret: Boolean(provider.secretCiphertext),
+    createdAt: iso(provider.createdAt),
+    updatedAt: iso(provider.updatedAt),
+  };
+}
+
+const PLATFORM_ONLY_SETTINGS: Array<keyof TenantSettings> = [
+  "allowPlatformProviders",
+  "allowAdhocSmtp",
+  "requestsPerMinute",
+  "emailsPerMinute",
+];
+
+function assertSettingsAllowed(auth: AuthContext, settings: TenantSettings | undefined): void {
+  if (!settings || isPlatformAdmin(auth.user)) return;
+  const restricted = PLATFORM_ONLY_SETTINGS.filter((key) => settings[key] !== undefined);
+  if (restricted.length > 0) {
+    throw ErrorResponses.forbidden(`Only platform admins may set: ${restricted.join(", ")}`);
+  }
+}
+
+async function audit(
+  auth: AuthContext,
+  tenantId: string,
+  action: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
+  logger.info({ tenantId, action, ...metadata }, "Tenant change");
+  await AuthRepository.safe(
+    AuthRepository.recordLog({
+      level: "info",
+      message: `tenant.${action}`,
+      tenantId,
+      userId: auth.user.id,
+      metadata,
+    }),
+    undefined,
+  );
+}
+
+export class TenantService {
+  // ---------------------------------------------------------------- tenants
+
+  static async list(auth: AuthContext, all: boolean): Promise<TenantModel["tenant"][]> {
+    if (all) {
+      requirePlatformAdmin(auth);
+      const tenants = await TenantRepository.listAll(500);
+      return tenants.map((tenant) => toTenantResponse(tenant, null));
+    }
+    const rows = await TenantRepository.listForUser(auth.user.id);
+    return rows.map((row) => toTenantResponse(row.tenant, row.role));
+  }
+
+  static async current(auth: AuthContext): Promise<TenantModel["tenant"]> {
+    const tenant = requireTenantRole(auth, "member");
+    const row = await TenantRepository.findById(tenant.id);
+    if (!row) throw ErrorResponses.notFound("Tenant");
+    return toTenantResponse(row, tenant.role);
+  }
+
+  static async create(auth: AuthContext, input: TenantModel["createBody"]): Promise<TenantModel["tenant"]> {
+    if (auth.method === "api_key") {
+      throw ErrorResponses.forbidden("API keys are bound to one tenant and cannot create tenants");
+    }
+    assertSettingsAllowed(auth, input.settings);
+
+    if (!isPlatformAdmin(auth.user)) {
+      const owned = await TenantRepository.countOwnedBy(auth.user.id);
+      if (owned >= env.TENANT_MAX_OWNED_PER_USER) {
+        throw ErrorResponses.forbidden(
+          `A user may own at most ${env.TENANT_MAX_OWNED_PER_USER} tenants`,
+        );
+      }
+    }
+
+    const slug = input.slug ?? slugify(input.name);
+    if (!slug) throw ErrorResponses.validationError("Tenant name must contain letters or digits");
+
+    try {
+      const tenant = await TenantRepository.create(
+        { slug, name: input.name, settings: { ...NEW_TENANT_SETTINGS, ...input.settings } },
+        auth.user.id,
+      );
+      await audit(auth, tenant.id, "created", { slug });
+      return toTenantResponse(tenant, "owner");
+    } catch (error) {
+      if (isUniqueViolation(error)) throw ErrorResponses.conflict(`Tenant slug "${slug}" is taken`);
+      throw error;
+    }
+  }
+
+  static async update(auth: AuthContext, input: TenantModel["updateBody"]): Promise<TenantModel["tenant"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    if (input.status !== undefined) requirePlatformAdmin(auth);
+    assertSettingsAllowed(auth, input.settings);
+
+    const existing = await TenantRepository.findById(tenant.id);
+    if (!existing) throw ErrorResponses.notFound("Tenant");
+
+    const updated = await TenantRepository.update(tenant.id, {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.settings ? { settings: { ...existing.settings, ...input.settings } } : {}),
+    });
+    if (!updated) throw ErrorResponses.notFound("Tenant");
+    await audit(auth, tenant.id, "updated", { fields: Object.keys(input) });
+    return toTenantResponse(updated, tenant.role);
+  }
+
+  // ---------------------------------------------------------------- members
+
+  static async listMembers(auth: AuthContext): Promise<TenantModel["member"][]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const members = await TenantRepository.listMembers(tenant.id, 500);
+    return members.map((member) => ({
+      ...member,
+      joinedAt: iso(member.joinedAt),
+      lastSeenAt: member.lastSeenAt ? iso(member.lastSeenAt) : null,
+    }));
+  }
+
+  private static assertCanGrant(auth: AuthContext, role: TenantRole): void {
+    const tenant = requireTenantRole(auth, "admin");
+    if (role === "owner" && !isPlatformAdmin(auth.user) && !roleAtLeast(tenant.role, "owner")) {
+      throw ErrorResponses.forbidden("Only owners can grant the owner role");
+    }
+  }
+
+  static async addMember(
+    auth: AuthContext,
+    input: TenantModel["addMemberBody"],
+  ): Promise<TenantModel["member"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    this.assertCanGrant(auth, input.role);
+
+    const user = await AuthRepository.upsertUser({ email: input.email, name: input.name, role: "user" });
+    if (!user) throw ErrorResponses.serviceUnavailable("Database");
+    await TenantRepository.upsertMember(tenant.id, user.id, input.role);
+    await audit(auth, tenant.id, "member_added", { memberUserId: user.id, role: input.role });
+
+    const member = (await TenantRepository.listMembers(tenant.id, 1000)).find(
+      (row) => row.userId === user.id,
+    );
+    if (!member) throw ErrorResponses.internalError("Member was not saved");
+    return {
+      ...member,
+      joinedAt: iso(member.joinedAt),
+      lastSeenAt: member.lastSeenAt ? iso(member.lastSeenAt) : null,
+    };
+  }
+
+  static async updateMember(
+    auth: AuthContext,
+    userId: string,
+    role: TenantRole,
+  ): Promise<{ userId: string; role: TenantRole }> {
+    const tenant = requireTenantRole(auth, "admin");
+    this.assertCanGrant(auth, role);
+
+    const current = await TenantRepository.getMembership(tenant.id, userId);
+    if (!current) throw ErrorResponses.notFound("Member");
+    if (current === "owner" && role !== "owner") {
+      this.assertCanGrant(auth, "owner");
+      if ((await TenantRepository.countOwners(tenant.id)) <= 1) {
+        throw ErrorResponses.validationError("A tenant needs at least one owner");
+      }
+    }
+
+    await TenantRepository.upsertMember(tenant.id, userId, role);
+    await audit(auth, tenant.id, "member_role_changed", { memberUserId: userId, from: current, to: role });
+    return { userId, role };
+  }
+
+  static async removeMember(auth: AuthContext, userId: string): Promise<void> {
+    const tenant = requireTenantRole(auth, "admin");
+    const current = await TenantRepository.getMembership(tenant.id, userId);
+    if (!current) throw ErrorResponses.notFound("Member");
+    if (current === "owner") {
+      this.assertCanGrant(auth, "owner");
+      if ((await TenantRepository.countOwners(tenant.id)) <= 1) {
+        throw ErrorResponses.validationError("A tenant needs at least one owner");
+      }
+    }
+    await TenantRepository.removeMember(tenant.id, userId);
+    await audit(auth, tenant.id, "member_removed", { memberUserId: userId });
+  }
+
+  // ---------------------------------------------------------------- domains
+
+  static async listDomains(auth: AuthContext): Promise<TenantModel["domain"][]> {
+    const tenant = requireTenantRole(auth, "member");
+    const domains = await TenantRepository.listDomains(tenant.id);
+    return domains.map(toDomainResponse);
+  }
+
+  static async addDomain(auth: AuthContext, rawDomain: string): Promise<TenantModel["domain"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const domain = normalizeDomain(rawDomain);
+    if (!isValidDomain(domain)) throw ErrorResponses.validationError(`"${rawDomain}" is not a valid domain`);
+
+    try {
+      const row = await TenantRepository.createDomain({
+        tenantId: tenant.id,
+        domain,
+        verificationToken: randomToken(),
+      });
+      await audit(auth, tenant.id, "domain_added", { domain });
+      return toDomainResponse(row);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw ErrorResponses.conflict(`Domain "${domain}" is already claimed`);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Verify ownership by DNS: the tenant publishes
+   * `_rinci-hub.<domain> TXT "rinci-hub-verify=<token>"`.
+   */
+  static async verifyDomain(auth: AuthContext, id: string): Promise<TenantModel["domain"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const domain = await TenantRepository.findDomain(tenant.id, id);
+    if (!domain) throw ErrorResponses.notFound("Domain");
+    if (domain.status === "verified") return toDomainResponse(domain);
+
+    const recordName = verificationRecordName(domain.domain);
+    const expected = verificationRecordValue(domain.verificationToken);
+    let records: string[][] = [];
+    try {
+      records = await dnsResolver(recordName);
+    } catch (error) {
+      logger.info({ err: error, domain: domain.domain }, "Domain verification lookup failed");
+    }
+
+    const found = records.some((chunks) => chunks.join("").trim() === expected);
+    if (!found) {
+      throw ErrorResponses.validationError(
+        `TXT record ${recordName} with value "${expected}" was not found. DNS changes can take a few minutes.`,
+      );
+    }
+
+    const verified = await TenantRepository.markDomainVerified(tenant.id, id);
+    if (!verified) throw ErrorResponses.notFound("Domain");
+    await audit(auth, tenant.id, "domain_verified", { domain: domain.domain });
+    return toDomainResponse(verified);
+  }
+
+  static async removeDomain(auth: AuthContext, id: string): Promise<void> {
+    const tenant = requireTenantRole(auth, "admin");
+    const removed = await TenantRepository.deleteDomain(tenant.id, id);
+    if (!removed) throw ErrorResponses.notFound("Domain");
+    await audit(auth, tenant.id, "domain_removed", { domainId: id });
+  }
+
+  // ---------------------------------------------------------- email providers
+
+  private static secretBox() {
+    const box = getSecretBox(env.TENANT_SECRET_KEY);
+    if (!box) {
+      throw ErrorResponses.serviceUnavailable(
+        "Tenant provider storage (TENANT_SECRET_KEY is not configured)",
+      );
+    }
+    return box;
+  }
+
+  static async listProviders(auth: AuthContext): Promise<TenantModel["provider"][]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const providers = await TenantRepository.listProviders(tenant.id);
+    return providers.map(toProviderResponse);
+  }
+
+  static async createProvider(
+    auth: AuthContext,
+    input: TenantModel["createProviderBody"],
+  ): Promise<TenantModel["provider"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const box = this.secretBox();
+    const id = crypto.randomUUID();
+
+    try {
+      const row = await TenantRepository.createProvider({
+        id,
+        tenantId: tenant.id,
+        name: input.name,
+        type: input.type,
+        priority: input.priority,
+        enabled: input.enabled,
+        config: input.config,
+        secretCiphertext: box.encrypt(input.secret, providerSecretAad(tenant.id, id)),
+      });
+      await audit(auth, tenant.id, "provider_added", { providerId: id, type: input.type });
+      return toProviderResponse(row);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw ErrorResponses.conflict(`A provider named "${input.name}" already exists`);
+      }
+      throw error;
+    }
+  }
+
+  static async updateProvider(
+    auth: AuthContext,
+    id: string,
+    input: TenantModel["updateProviderBody"],
+  ): Promise<TenantModel["provider"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const existing = await TenantRepository.findProvider(tenant.id, id);
+    if (!existing) throw ErrorResponses.notFound("Email provider");
+
+    const config = input.config ? { ...existing.config, ...input.config } : undefined;
+    if (existing.type !== "resend" && config && (!config.host || !config.port || !config.user)) {
+      throw ErrorResponses.validationError("SMTP providers need config.host, config.port and config.user");
+    }
+
+    const updated = await TenantRepository.updateProvider(tenant.id, id, {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+      ...(config ? { config } : {}),
+      ...(input.secret
+        ? { secretCiphertext: this.secretBox().encrypt(input.secret, providerSecretAad(tenant.id, id)) }
+        : {}),
+    });
+    if (!updated) throw ErrorResponses.notFound("Email provider");
+    await audit(auth, tenant.id, "provider_updated", {
+      providerId: id,
+      fields: Object.keys(input).filter((key) => key !== "secret").concat(input.secret ? ["secret"] : []),
+    });
+    return toProviderResponse(updated);
+  }
+
+  static async removeProvider(auth: AuthContext, id: string): Promise<void> {
+    const tenant = requireTenantRole(auth, "admin");
+    const removed = await TenantRepository.deleteProvider(tenant.id, id);
+    if (!removed) throw ErrorResponses.notFound("Email provider");
+    await audit(auth, tenant.id, "provider_removed", { providerId: id });
+  }
+}
