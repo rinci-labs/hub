@@ -4,6 +4,9 @@ metadata:
   name: api-config
   namespace: hub
 data:
+  NODE_ENV: "production"
+  LOG_LEVEL: "info"
+  LOG_TO_DATABASE: "true"
   PORT: "3000"
   REDIS_URL: "redis://dragonfly.mail.svc.cluster.local:6379"
   DATABASE_POOL_SIZE: "5"
@@ -11,6 +14,10 @@ data:
   AUTH_SSO_NAME_HEADERS: "cf-access-authenticated-user-name,x-auth-user-name"
   AUTH_AUTO_PROVISION_SSO_USERS: "true"
   AUTH_SYSTEM_EMAIL: "service@rinci.local"
+  AUTH_TRUST_SSO_HEADERS: "true"
+  TENANT_DEFAULT_REQUESTS_PER_MINUTE: "600"
+  TENANT_DEFAULT_EMAILS_PER_MINUTE: "120"
+  TENANT_MAX_OWNED_PER_USER: "5"
   SMTP_HOST: "stalwart.mail.svc.cluster.local"
   SMTP_PORT: "587"
   SMTP_DEFAULT_USER: "hello@mail.rin.ci"

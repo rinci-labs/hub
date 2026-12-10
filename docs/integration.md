@@ -28,6 +28,8 @@ Every `/api/*` route requires one of these:
 
 For server-to-server integrations, use a generated hub API key when possible. Use `SERVICE_KEY` for bootstrap/admin flows.
 
+Hub is multi-tenant. An API key always acts on the tenant it was created in. SSO and service-key callers choose a tenant with `x-tenant-id: <tenant id or slug>` (the service key defaults to the `default` tenant). New tenants can only send from DNS-verified domains through their own providers. See [multi-tenancy.md](multi-tenancy.md) for tenants, domains, providers, limits and log fields.
+
 ## Environment Setup
 
 Required app settings:

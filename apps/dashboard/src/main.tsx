@@ -38,8 +38,10 @@ import {
   dashboardPages,
   type DashboardPage,
 } from "./dashboard/routes";
+import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
 import {
   api,
+  toSession,
   ApiClient,
   type AppLog,
   type AuthSession,
@@ -118,6 +120,7 @@ import { Landing, signInPath } from "./landing";
 import "./styles.css";
 
 const sessionKey = "rinci-hub-token";
+const tenantKey = "rinci-hub-tenant";
 const numberFormatter = new Intl.NumberFormat("en");
 const percentFormatter = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,
@@ -145,12 +148,12 @@ function formatPercent(value: number) {
   return percentFormatter.format(value);
 }
 
+/** Tenant admins/owners and platform admins see tenant-wide data and admin pages. */
 function canManage(session: AuthSession) {
   return (
-    session.scopes.includes("*") ||
-    session.user.role === "service" ||
-    session.user.role === "admin" ||
-    session.user.role === "manager"
+    session.platformAdmin ||
+    session.tenant?.role === "owner" ||
+    session.tenant?.role === "admin"
   );
 }
 
@@ -254,11 +257,8 @@ function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
         const client = api.withToken(token);
         const result = await client.login(token);
         sessionStorage.setItem(sessionKey, token);
-        onLogin({
-          token,
-          user: result.user,
-          scopes: result.auth.scopes,
-        });
+        if (result.tenant) sessionStorage.setItem(tenantKey, result.tenant.slug);
+        onLogin(toSession(token, result));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Login failed");
       }
@@ -2495,11 +2495,26 @@ function DashboardSidebar({
 function Dashboard({
   session,
   onLogout,
+  onSessionChange,
 }: {
   session: AuthSession;
   onLogout: () => void;
+  onSessionChange: (session: AuthSession) => void;
 }) {
-  const client = useMemo(() => api.withToken(session.token), [session.token]);
+  const tenantSlug = session.tenant?.slug ?? null;
+  const client = useMemo(
+    () => api.withToken(session.token, tenantSlug),
+    [session.token, tenantSlug],
+  );
+  // Cached data is per token *and* tenant, so switching tenants never shows
+  // another tenant's rows.
+  const cacheKey = `${session.token}:${session.tenant?.id ?? "none"}`;
+
+  async function switchTenant(slug: string) {
+    const result = await api.withToken(session.token, slug).me();
+    sessionStorage.setItem(tenantKey, slug);
+    onSessionChange(toSession(session.token, result));
+  }
   const queryClient = useQueryClient();
   const manager = canManage(session);
   const [scope, setScope] = useState<DashboardScope>(manager ? "all" : "mine");
@@ -2540,42 +2555,42 @@ function Dashboard({
   }, [scope]);
 
   const summaryQuery = useQuery({
-    queryKey: ["dashboard", session.token, "summary", scope],
+    queryKey: ["dashboard", cacheKey, "summary", scope],
     queryFn: () => client.dashboard(scope),
     enabled: activePage === "overview",
   });
   const analyticsQuery = useQuery({
-    queryKey: ["dashboard", session.token, "analytics", scope],
+    queryKey: ["dashboard", cacheKey, "analytics", scope],
     queryFn: () => client.analytics(scope),
     enabled: activePage === "overview" || activePage === "analytics",
   });
   const providersQuery = useQuery({
-    queryKey: ["dashboard", session.token, "providers"],
+    queryKey: ["dashboard", cacheKey, "providers"],
     queryFn: () => client.providers(),
     enabled: activePage === "settings",
   });
   const usageQuery = useQuery({
-    queryKey: ["dashboard", session.token, "usage", scope, usageLimit],
+    queryKey: ["dashboard", cacheKey, "usage", scope, usageLimit],
     queryFn: () => client.usage(scope, usageLimit),
     enabled: activePage === "usage",
   });
   const emailEventsQuery = useQuery({
-    queryKey: ["dashboard", session.token, "email-events", scope, emailEventsLimit],
+    queryKey: ["dashboard", cacheKey, "email-events", scope, emailEventsLimit],
     queryFn: () => client.emailEvents(scope, emailEventsLimit),
     enabled: activePage === "emails",
   });
   const logsQuery = useQuery({
-    queryKey: ["dashboard", session.token, "logs", scope, logsLimit],
+    queryKey: ["dashboard", cacheKey, "logs", scope, logsLimit],
     queryFn: () => client.logs(scope, logsLimit),
     enabled: activePage === "logs",
   });
   const usersQuery = useQuery({
-    queryKey: ["dashboard", session.token, "users"],
+    queryKey: ["dashboard", cacheKey, "users"],
     queryFn: () => client.users(),
     enabled: activePage === "users" && manager,
   });
   const apiKeysQuery = useQuery({
-    queryKey: ["dashboard", session.token, "api-keys"],
+    queryKey: ["dashboard", cacheKey, "api-keys"],
     queryFn: () => client.apiKeys(),
     enabled: activePage === "users" && manager,
   });
@@ -2583,7 +2598,7 @@ function Dashboard({
     mutationFn: (event: EmailEvent) => client.resendEmailEvent(event.id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["dashboard", session.token],
+        queryKey: ["dashboard", cacheKey],
       });
     },
   });
@@ -2592,7 +2607,7 @@ function Dashboard({
       client.updateProviders(config),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["dashboard", session.token],
+        queryKey: ["dashboard", cacheKey],
       });
     },
   });
@@ -2601,7 +2616,7 @@ function Dashboard({
     onSuccess: async () => {
       setRenewedKey(null);
       await queryClient.invalidateQueries({
-        queryKey: ["dashboard", session.token],
+        queryKey: ["dashboard", cacheKey],
       });
     },
   });
@@ -2610,7 +2625,7 @@ function Dashboard({
     onSuccess: async (response) => {
       setRenewedKey(response);
       await queryClient.invalidateQueries({
-        queryKey: ["dashboard", session.token],
+        queryKey: ["dashboard", cacheKey],
       });
     },
   });
@@ -2655,11 +2670,15 @@ function Dashboard({
 
   async function refresh() {
     await queryClient.invalidateQueries({
-      queryKey: ["dashboard", session.token],
+      queryKey: ["dashboard", cacheKey],
     });
   }
 
   function renderPage() {
+    if (activePage === "tenant") {
+      return <TenantPage cacheKey={cacheKey} client={client} session={session} />;
+    }
+
     if (activePage === "overview") {
       if (summaryQuery.isLoading || analyticsQuery.isLoading)
         return <LoadingDashboard />;
@@ -2886,6 +2905,7 @@ function Dashboard({
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
               <ScopeSwitch
                 scope={scope}
                 disabled={!manager}
@@ -2964,17 +2984,16 @@ function App() {
       setBooting(false);
       return;
     }
-    const client = api.withToken(token);
-    client
-      .me()
-      .then((result) => {
-        setSession({
-          token,
-          user: result.user,
-          scopes: result.auth.scopes,
-        });
+    const loadSession = (tenant: string | null) =>
+      api.withToken(token, tenant).me().then((result) => setSession(toSession(token, result)));
+    const savedTenant = sessionStorage.getItem(tenantKey);
+    loadSession(savedTenant)
+      // The saved tenant may be gone or no longer accessible: fall back.
+      .catch(() => (savedTenant ? loadSession(null) : Promise.reject(new Error("invalid"))))
+      .catch(() => {
+        sessionStorage.removeItem(sessionKey);
+        sessionStorage.removeItem(tenantKey);
       })
-      .catch(() => sessionStorage.removeItem(sessionKey))
       .finally(() => setBooting(false));
   }, []);
 
@@ -3006,8 +3025,10 @@ function App() {
   return (
     <Dashboard
       session={session}
+      onSessionChange={setSession}
       onLogout={() => {
         sessionStorage.removeItem(sessionKey);
+        sessionStorage.removeItem(tenantKey);
         window.history.replaceState(null, "", signInPath);
         setHash(signInPath);
         setSession(null);

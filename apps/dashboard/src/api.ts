@@ -15,10 +15,22 @@ export type AuthUser = {
   role: UserRole;
 };
 
+export type TenantRole = "owner" | "admin" | "member";
+
+export type TenantSummary = {
+  id: string;
+  slug: string;
+  name: string;
+  role: TenantRole;
+};
+
 export type AuthSession = {
   token: string;
   user: AuthUser;
   scopes: string[];
+  method: AuthMethod;
+  tenant: TenantSummary | null;
+  platformAdmin: boolean;
 };
 
 export type AuthResponse = {
@@ -29,7 +41,87 @@ export type AuthResponse = {
     providerId?: string | null;
     scopes: string[];
   };
+  tenant: TenantSummary | null;
+  platformAdmin: boolean;
 };
+
+export type TenantSettings = {
+  requestsPerMinute?: number;
+  emailsPerMinute?: number;
+  allowPlatformProviders?: boolean;
+  enforceVerifiedDomains?: boolean;
+  allowAdhocSmtp?: boolean;
+};
+
+export type Tenant = {
+  id: string;
+  slug: string;
+  name: string;
+  status: "active" | "suspended";
+  settings: TenantSettings;
+  role: TenantRole | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TenantMember = {
+  userId: string;
+  email: string;
+  name: string | null;
+  status: "active" | "disabled";
+  role: TenantRole;
+  apiKeyCount: number;
+  joinedAt: string;
+  lastSeenAt: string | null;
+};
+
+export type TenantDomain = {
+  id: string;
+  domain: string;
+  status: "pending" | "verified";
+  verifiedAt: string | null;
+  createdAt: string;
+  verification: { type: "TXT"; name: string; value: string };
+};
+
+export type TenantProvider = {
+  id: string;
+  name: string;
+  type: "smtp" | "zoho" | "resend";
+  priority: number;
+  enabled: boolean;
+  config: {
+    host?: string;
+    port?: number;
+    user?: string;
+    endpoint?: string;
+    defaultFrom?: string;
+  };
+  hasSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateTenantProviderInput = {
+  name: string;
+  type: TenantProvider["type"];
+  priority?: number;
+  enabled?: boolean;
+  config: TenantProvider["config"];
+  secret: string;
+};
+
+/** Build the session object the dashboard keeps from an /auth/me response. */
+export function toSession(token: string, response: AuthResponse): AuthSession {
+  return {
+    token,
+    user: response.user,
+    scopes: response.auth.scopes,
+    method: response.auth.method,
+    tenant: response.tenant,
+    platformAdmin: response.platformAdmin,
+  };
+}
 
 export type ProviderStatus = {
   name: "smtp" | "zoho" | "resend";
@@ -139,6 +231,7 @@ export type DashboardUser = {
   email: string;
   name: string | null;
   role: UserRole;
+  tenantRole?: TenantRole;
   status: "active" | "disabled";
   apiKeyCount: number;
   requestCount: number;
@@ -216,16 +309,21 @@ export class ApiClient {
   constructor(
     apiBase = defaultApiBase,
     private readonly token?: string,
+    private readonly tenant?: string,
   ) {
+    const headers: Record<string, string> = {};
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (tenant) headers["x-tenant-id"] = tenant;
     this.client = ky.create({
       prefix: `${apiBase.replace(/\/$/, "")}/api`,
-      headers: token ? { authorization: `Bearer ${token}` } : undefined,
+      headers,
       timeout: 20_000,
     });
   }
 
-  withToken(token: string) {
-    return new ApiClient(defaultApiBase, token);
+  /** A client for `token`, acting on `tenant` (id or slug) when given. */
+  withToken(token: string, tenant?: string | null) {
+    return new ApiClient(defaultApiBase, token, tenant ?? undefined);
   }
 
   private async json<T>(request: Promise<Response>): Promise<T> {
@@ -238,13 +336,15 @@ export class ApiClient {
           .json<{
             error?: { message?: string };
             message?: string;
+            requestId?: string;
           }>()
           .catch(() => null);
-        throw new Error(
+        const message =
           body?.error?.message ??
-            body?.message ??
-            `Request failed with status ${error.response.status}`,
-        );
+          body?.message ??
+          `Request failed with status ${error.response.status}`;
+        const requestId = body?.requestId ?? error.response.headers.get("x-request-id");
+        throw new Error(requestId ? `${message} (request ${requestId})` : message);
       }
       throw error;
     }
@@ -340,6 +440,83 @@ export class ApiClient {
   sendEmail(input: SendEmailInput) {
     return this.json<{ id: string; queued: true }>(
       this.client.post("emails", { json: input }),
+    );
+  }
+
+  /** Tenants the caller belongs to; `all` (platform admins) lists every tenant. */
+  tenants(all = false) {
+    return this.json<{ tenants: Tenant[] }>(
+      this.client.get("tenants", all ? { searchParams: { all: "true" } } : undefined),
+    );
+  }
+
+  createTenant(input: { name: string; slug?: string }) {
+    return this.json<Tenant>(this.client.post("tenants", { json: input }));
+  }
+
+  currentTenant() {
+    return this.json<Tenant>(this.client.get("tenants/current"));
+  }
+
+  updateTenant(input: { name?: string; settings?: TenantSettings }) {
+    return this.json<Tenant>(this.client.patch("tenants/current", { json: input }));
+  }
+
+  tenantMembers() {
+    return this.json<{ members: TenantMember[] }>(this.client.get("tenants/current/members"));
+  }
+
+  addTenantMember(input: { email: string; role: TenantRole }) {
+    return this.json<TenantMember>(this.client.post("tenants/current/members", { json: input }));
+  }
+
+  updateTenantMember(userId: string, role: TenantRole) {
+    return this.json<{ userId: string; role: TenantRole }>(
+      this.client.patch(`tenants/current/members/${userId}`, { json: { role } }),
+    );
+  }
+
+  removeTenantMember(userId: string) {
+    return this.json<{ deleted: true }>(this.client.delete(`tenants/current/members/${userId}`));
+  }
+
+  tenantDomains() {
+    return this.json<{ domains: TenantDomain[] }>(this.client.get("tenants/current/domains"));
+  }
+
+  addTenantDomain(domain: string) {
+    return this.json<TenantDomain>(this.client.post("tenants/current/domains", { json: { domain } }));
+  }
+
+  verifyTenantDomain(id: string) {
+    return this.json<TenantDomain>(this.client.post(`tenants/current/domains/${id}/verify`));
+  }
+
+  removeTenantDomain(id: string) {
+    return this.json<{ deleted: true }>(this.client.delete(`tenants/current/domains/${id}`));
+  }
+
+  tenantProviders() {
+    return this.json<{ providers: TenantProvider[] }>(
+      this.client.get("tenants/current/email-providers"),
+    );
+  }
+
+  createTenantProvider(input: CreateTenantProviderInput) {
+    return this.json<TenantProvider>(
+      this.client.post("tenants/current/email-providers", { json: input }),
+    );
+  }
+
+  updateTenantProvider(id: string, input: Partial<Omit<CreateTenantProviderInput, "type">>) {
+    return this.json<TenantProvider>(
+      this.client.patch(`tenants/current/email-providers/${id}`, { json: input }),
+    );
+  }
+
+  removeTenantProvider(id: string) {
+    return this.json<{ deleted: true }>(
+      this.client.delete(`tenants/current/email-providers/${id}`),
     );
   }
 

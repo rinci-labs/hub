@@ -9,8 +9,12 @@ export function createRinciApiClient(baseUrl: string) {
   return treaty<App>(baseUrl.replace(/\/$/, ""));
 }
 
-export function bearerHeaders(token?: string) {
-  return token ? { authorization: `Bearer ${token}` } : undefined;
+export function bearerHeaders(token?: string, tenant?: string) {
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  // Tenant id or slug. API keys are bound to their tenant and may omit it.
+  if (tenant) headers["x-tenant-id"] = tenant;
+  return Object.keys(headers).length ? headers : undefined;
 }
 
 export function unwrapEden<T>(
@@ -19,7 +23,7 @@ export function unwrapEden<T>(
   if (!result.error && result.data !== null) return result.data;
 
   const error = result.error as {
-    value?: { error?: { message?: string }; message?: string };
+    value?: { error?: { message?: string }; message?: string; requestId?: string };
     message?: string;
   } | null;
   const message =
@@ -28,5 +32,6 @@ export function unwrapEden<T>(
     ?? error?.message
     ?? `Request failed with status ${result.status}`;
 
-  throw new Error(message);
+  const requestId = error?.value?.requestId;
+  throw new Error(requestId ? `${message} (request ${requestId})` : message);
 }

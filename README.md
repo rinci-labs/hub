@@ -8,8 +8,10 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 - **Background Queues**: BullMQ workers backed by Dragonfly/Redis.
 - **Persistence**: Postgres via Drizzle ORM.
 - **Email Providers**: SMTP/Stalwart primary delivery with optional Zoho SMTP and Resend fallback.
-- **Auth Hub**: Service-key auth, generated per-user API keys, and trusted SSO email headers.
-- **Dashboard APIs**: Usage, auth events, application logs, and email event history.
+- **Multi-tenant**: Organizations with members and roles, verified sender domains, and their own SMTP/Zoho/Resend providers. Every key, event and log belongs to one tenant. See [docs/multi-tenancy.md](docs/multi-tenancy.md).
+- **Auth Hub**: Service-key auth, generated per-user API keys bound to a tenant, and trusted SSO email headers.
+- **Dashboard APIs**: Usage, auth events, application logs, and email event history, scoped per tenant.
+- **Structured logs**: JSON logs tagged with request, tenant, user and job ids, with credentials redacted.
 
 ## Architecture
 
@@ -106,6 +108,10 @@ All `/api/*` routes require one of:
 - `Authorization: Bearer <generated hub API key>`
 - A trusted SSO email header such as `cf-access-authenticated-user-email`
 
+API keys act on the tenant they were created in. SSO and service-key callers
+pick a tenant with `x-tenant-id: <tenant id or slug>`; without it, SSO users
+get their first tenant and the service key gets the `default` tenant.
+
 Useful endpoints:
 
 - `GET /api/auth/me`
@@ -117,5 +123,8 @@ Useful endpoints:
 - `GET /api/dashboard?scope=mine`
 - `GET /api/dashboard/usage?scope=mine&limit=50`
 - `GET /api/dashboard/logs?scope=mine&limit=50`
+- `GET /api/tenants`, `POST /api/tenants`
+- `GET|PATCH /api/tenants/current`
+- `/api/tenants/current/members`, `/domains`, `/email-providers`
 
 Full setup and integration docs: [docs/integration.md](docs/integration.md).
