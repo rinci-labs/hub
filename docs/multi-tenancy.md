@@ -8,10 +8,10 @@ tenant, and every query reads only the current tenant's rows.
 
 | Thing | What it is |
 | --- | --- |
-| Tenant | An organization, addressed by id or `slug`. |
+| Tenant | An organization, addressed by id or `slug`. Stored as a Better Auth organization on the same tables. |
 | Member | A user in a tenant with role `owner`, `admin` or `member`. A user can belong to many tenants. |
 | Platform admin | A user whose global role is `admin`, `manager` or `service` (the service key). Can act on any tenant and change platform settings. |
-| Sender domain | A domain the tenant proved it owns by DNS. New tenants can only send from verified domains (subdomains included). |
+| Sender domain | A domain the tenant proved it owns by DNS. New tenants can only send from verified domains (subdomains included). Only a verified domain is unique across tenants: an unverified claim does not block the real owner. |
 | Tenant provider | The tenant's own SMTP, Zoho SMTP or Resend account. Credentials are encrypted at rest with `TENANT_SECRET_KEY`. |
 
 The `default` tenant (`00000000-0000-4000-8000-000000000001`) holds all data
@@ -24,14 +24,53 @@ in-cluster webhook URLs.
 1. **API key** – always the tenant the key was created in. Sending a
    different `x-tenant-id` returns `403`. If the key's owner is removed from
    the tenant the key stops working (and removal revokes it).
-2. **SSO header / service key** – the tenant named by `x-tenant-id` (id or
-   slug). SSO users must be members; platform admins may pick any tenant.
-   Without the header, SSO users get their first tenant, and the service key
-   gets `default`.
-3. **New SSO users** with no membership automatically join, as `member`, a
-   tenant that has verified their email's domain.
+2. **Session (signed-in user) / service key** – the tenant named by
+   `x-tenant-id` (id or slug). Users must be members; platform admins may
+   pick any tenant. Without the header, users get their first tenant, and the
+   service key gets `default`.
+3. **Signed-in users with a verified email** and no membership automatically
+   join, as `member`, a tenant that has verified their email's domain.
 
 Suspended tenants get `403` on every request and their queued emails fail.
+
+## Sign-in (Better Auth)
+
+Dashboard users sign in with [Better Auth](https://www.better-auth.com),
+mounted at `/api/identity`. Trusted SSO headers (Cloudflare Access) no longer
+authenticate anything.
+
+- **Email + password** – email verification is required; passwords are reset
+  by email. `AUTH_DISABLE_SIGNUP=true` turns off self sign-up (invitations and
+  social sign-in still work).
+- **Google / GitHub** – enabled when `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`
+  (or the `GITHUB_*` pair) are set. Callback URLs:
+  `{BETTER_AUTH_URL}/api/identity/callback/google` and `.../callback/github`.
+- **Sessions** are cookies. With the dashboard and API on different
+  subdomains, set `AUTH_COOKIE_DOMAIN` (e.g. `rin.ci`) and list the dashboard
+  origin(s) in `AUTH_TRUSTED_ORIGINS`.
+- **Existing users** have no password: they sign in with Google/GitHub using
+  the same email (accounts link automatically) or use "Forgot password".
+- **API keys** (`hub_...`) are verified by Better Auth's api-key plugin;
+  existing keys keep working. Bearer API keys and the service key remain the
+  way machine clients authenticate.
+
+Other settings: `BETTER_AUTH_URL` (public API URL), `BETTER_AUTH_SECRET`
+(32+ chars, required in production, keep it stable) and `DASHBOARD_URL`
+(links in emails).
+
+### Invitations
+
+Tenant admins invite people by email. Sending and cancelling need a signed-in
+dashboard session (API keys and the service key get `403`):
+
+| Endpoint | |
+| --- | --- |
+| `GET /api/tenants/current/invitations` | Pending invitations |
+| `POST /api/tenants/current/invitations` | `{"email": "...", "role": "member"}` – sends an accept link |
+| `DELETE /api/tenants/current/invitations/:id` | Cancel an invitation |
+
+The email links to `{DASHBOARD_URL}/#/invite/<id>`; invitations expire after
+7 days.
 
 ## Roles
 
@@ -53,7 +92,7 @@ A tenant always keeps at least one owner.
 ```bash
 HUB=https://hub.rin.ci
 
-# 1. Create the tenant (SSO user or service key). The caller becomes owner.
+# 1. Create the tenant (signed-in user or service key). The caller becomes owner.
 curl -X POST $HUB/api/tenants -H "Authorization: Bearer $SERVICE_KEY" \
   -H "Content-Type: application/json" -d '{"name":"Acme","slug":"acme"}'
 
@@ -74,7 +113,7 @@ curl -X POST $HUB/api/tenants/current/email-providers -H "Authorization: Bearer 
     "secret": "<smtp password>"
   }'
 
-# 5. Invite people and issue keys.
+# 5. Add existing users and issue keys (email invitations: see Sign-in above).
 curl -X POST $HUB/api/tenants/current/members -H "Authorization: Bearer $SERVICE_KEY" \
   -H "x-tenant-id: acme" -H "Content-Type: application/json" -d '{"email":"dev@acme.com","role":"admin"}'
 curl -X POST $HUB/api/auth/register -H "Authorization: Bearer $SERVICE_KEY" \
@@ -82,7 +121,7 @@ curl -X POST $HUB/api/auth/register -H "Authorization: Bearer $SERVICE_KEY" \
   -d '{"email":"app@acme.com","scopes":["emails:send"]}'
 ```
 
-The dashboard has the same controls on the **Tenant** page and a tenant
+The dashboard has the same controls (plus invitations) on the **Tenant** page and a tenant
 switcher in the header.
 
 ## How email is delivered
@@ -157,13 +196,20 @@ production), `LOG_PRETTY`, `LOG_TO_DATABASE`, `NODE_ENV`.
 
 1. Set `TENANT_SECRET_KEY` (32+ random characters) in `api-secret` for both
    the API and the worker. Keep it stable.
-2. Let the email and task queues drain, then deploy and run
-   `bun run db:migrate`. Migration `0004_multi_tenancy` creates the tenant
-   tables and moves all existing users, keys and events into `default`
-   (`admin`/`service` → owner, `manager` → admin, `user` → member).
-3. BullMQ 6 removed the legacy repeatable-job API that cron tasks used.
-   Re-send existing cron tasks to `POST /api/tasks` so they are re-created as
-   Job Schedulers (their ids now include the tenant id), then remove any old
-   repeat entries left in Redis.
-4. Clients that only use API keys need no change. SSO and service-key
-   callers that work with a tenant other than `default` send `x-tenant-id`.
+2. Set the Better Auth settings (see [Sign-in](#sign-in-better-auth)):
+   `BETTER_AUTH_SECRET` in `api-secret`, `BETTER_AUTH_URL`, `DASHBOARD_URL`,
+   `AUTH_TRUSTED_ORIGINS` and `AUTH_COOKIE_DOMAIN` in `api-config`, and the
+   Google/GitHub client ids (config) and secrets (secret) if used. Remove the
+   old `AUTH_SSO_*`, `AUTH_AUTO_PROVISION_SSO_USERS` and
+   `AUTH_TRUST_SSO_HEADERS` settings.
+3. Let the email and task queues drain, then deploy. The `migrate` init
+   container (`bun run src/db/migrate.ts`) runs before the API and worker
+   start: it applies pending migrations and converts legacy BullMQ
+   repeatable cron tasks to Job Schedulers (their ids now include the tenant
+   id). Migration `0004_multi_tenancy` creates the tenant tables and moves
+   all existing users, keys and events into `default` (`admin`/`service` →
+   owner, `manager` → admin, `user` → member); migration `0005` converts
+   existing API key hashes for Better Auth. Locally, run `bun run db:migrate`.
+4. Clients that only use API keys need no change. Signed-in users and
+   service-key callers that work with a tenant other than `default` send
+   `x-tenant-id`.

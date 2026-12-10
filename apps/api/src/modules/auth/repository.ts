@@ -86,7 +86,22 @@ export class AuthRepository {
     return user ?? null;
   }
 
-  static async findApiKeyByHash(keyHash: string): Promise<ApiKeyWithOwner | null> {
+  static async findUserById(id: string): Promise<DbUser | null> {
+    const db = getDatabase();
+    if (!db) return null;
+    const { users } = getTables();
+    const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (user) {
+      await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, id));
+    }
+    return user ?? null;
+  }
+
+  /**
+   * Owner, tenant and membership of a key Better Auth has already verified
+   * (hash, enabled, expiry). Revoked keys and disabled owners don't match.
+   */
+  static async findApiKeyWithOwner(id: string): Promise<ApiKeyWithOwner | null> {
     const db = getDatabase();
     if (!db) return null;
     const { apiKeys, users, tenants, tenantMembers } = getTables();
@@ -102,8 +117,9 @@ export class AuthRepository {
       )
       .where(
         and(
-          eq(apiKeys.keyHash, keyHash),
+          eq(apiKeys.id, id),
           isNull(apiKeys.revokedAt),
+          eq(apiKeys.enabled, true),
           eq(users.status, "active"),
         ),
       )
@@ -112,11 +128,8 @@ export class AuthRepository {
     if (!row) return null;
     if (row.apiKey.expiresAt && row.apiKey.expiresAt < new Date()) return null;
 
-    const now = new Date();
-    await Promise.all([
-      db.update(apiKeys).set({ lastUsedAt: now }).where(eq(apiKeys.id, row.apiKey.id)),
-      db.update(users).set({ lastSeenAt: now }).where(eq(users.id, row.user.id)),
-    ]);
+    // Better Auth already updated the key's last-used time.
+    await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, row.user.id));
 
     return { ...row.apiKey, user: row.user, tenant: row.tenant, memberRole: row.memberRole };
   }
@@ -162,6 +175,11 @@ export class AuthRepository {
         keyPrefix: input.keyPrefix,
         scopes: input.scopes,
         expiresAt: input.expiresAt,
+        // Better Auth apikey fields.
+        prefix: "hub_",
+        enabled: true,
+        rateLimitEnabled: false,
+        metadata: JSON.stringify({ createdBy: input.userId }),
       })
       .returning();
 
@@ -175,7 +193,7 @@ export class AuthRepository {
 
     const [apiKey] = await db
       .update(apiKeys)
-      .set({ revokedAt: new Date() })
+      .set({ revokedAt: new Date(), enabled: false, updatedAt: new Date() })
       .where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId), isNull(apiKeys.revokedAt)))
       .returning();
 

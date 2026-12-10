@@ -9,7 +9,7 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 - **Persistence**: Postgres via Drizzle ORM.
 - **Email Providers**: SMTP/Stalwart primary delivery with optional Zoho SMTP and Resend fallback.
 - **Multi-tenant**: Organizations with members and roles, verified sender domains, and their own SMTP/Zoho/Resend providers. Every key, event and log belongs to one tenant. See [docs/multi-tenancy.md](docs/multi-tenancy.md).
-- **Auth Hub**: Service-key auth, generated per-user API keys bound to a tenant, and trusted SSO email headers.
+- **Auth Hub**: Dashboard sign-in with [Better Auth](https://www.better-auth.com) (email + password, Google, GitHub), email invitations, generated per-user API keys bound to a tenant, and service-key auth.
 - **Dashboard APIs**: Usage, auth events, application logs, and email event history, scoped per tenant.
 - **Structured logs**: JSON logs tagged with request, tenant, user and job ids, with credentials redacted.
 
@@ -71,6 +71,11 @@ The API image is published by GitHub Actions to:
 ghcr.io/rinci-labs/hub-api
 ```
 
+The API and worker pods run a `migrate` init container
+(`bun run src/db/migrate.ts`) that applies pending DB migrations and converts
+legacy BullMQ repeatable cron tasks before the new version starts. The deploy
+workflow updates its image together with the main containers.
+
 ## Email Providers
 
 `EMAIL_PROVIDER_ORDER` seeds the default provider order. Runtime provider state is stored in Redis at `hub:email:providers:config`.
@@ -105,12 +110,28 @@ curl -X PUT http://localhost:3000/api/emails/providers \
 All `/api/*` routes require one of:
 
 - `Authorization: Bearer <SERVICE_KEY>`
-- `Authorization: Bearer <generated hub API key>`
-- A trusted SSO email header such as `cf-access-authenticated-user-email`
+- `Authorization: Bearer <generated hub API key>` (`hub_...`)
+- A Better Auth session cookie (dashboard users)
 
-API keys act on the tenant they were created in. SSO and service-key callers
-pick a tenant with `x-tenant-id: <tenant id or slug>`; without it, SSO users
-get their first tenant and the service key gets the `default` tenant.
+Dashboard users sign in through Better Auth, mounted at `/api/identity`:
+email + password (email verification required, reset by email), and Google
+or GitHub when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` or
+`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` are set. OAuth callback URLs are
+`{BETTER_AUTH_URL}/api/identity/callback/google` and `.../callback/github`.
+Trusted SSO headers (Cloudflare Access) no longer authenticate anything.
+
+Auth settings: `BETTER_AUTH_URL` (public API URL), `BETTER_AUTH_SECRET`
+(32+ chars, required in production, keep it stable), `DASHBOARD_URL` (links
+in emails), `AUTH_TRUSTED_ORIGINS` (dashboard origins, comma separated),
+`AUTH_COOKIE_DOMAIN` (e.g. `rin.ci` when the dashboard and API are on
+different subdomains) and `AUTH_DISABLE_SIGNUP` (`true` turns off email +
+password self sign-up).
+
+API keys act on the tenant they were created in. Signed-in users and the
+service key pick a tenant with `x-tenant-id: <tenant id or slug>`; without
+it, users get their first tenant and the service key gets the `default`
+tenant. Existing users have no password: they sign in with Google/GitHub
+using the same email (accounts link automatically) or use "Forgot password".
 
 Useful endpoints:
 
@@ -125,6 +146,6 @@ Useful endpoints:
 - `GET /api/dashboard/logs?scope=mine&limit=50`
 - `GET /api/tenants`, `POST /api/tenants`
 - `GET|PATCH /api/tenants/current`
-- `/api/tenants/current/members`, `/domains`, `/email-providers`
+- `/api/tenants/current/members`, `/domains`, `/invitations`, `/email-providers`
 
 Full setup and integration docs: [docs/integration.md](docs/integration.md).

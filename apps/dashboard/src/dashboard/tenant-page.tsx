@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, MailIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { sessionCacheId } from "../api";
 import type {
   ApiClient,
   AuthSession,
@@ -513,6 +514,139 @@ function MembersCard({
   );
 }
 
+// ---------------------------------------------------------------- invitations
+
+function InvitationsCard({
+  client,
+  cacheKey,
+  session,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  session: AuthSession;
+}) {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<TenantRole>("member");
+  const key = ["tenant", cacheKey, "invitations"];
+  const invitationsQuery = useQuery({ queryKey: key, queryFn: () => client.tenantInvitations() });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: key });
+  const canGrantOwner = session.platformAdmin || session.tenant?.role === "owner";
+  // Invitations record who invited, so the API only accepts them from a signed-in account.
+  const signedIn = session.method === "session";
+
+  const invite = useMutation({
+    mutationFn: () => client.inviteTenantMember({ email: email.trim(), role }),
+    onSuccess: async () => {
+      setEmail("");
+      await invalidate();
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: (id: string) => client.cancelTenantInvitation(id),
+    onSuccess: invalidate,
+  });
+
+  const invitations = invitationsQuery.data?.invitations ?? [];
+  const roles: TenantRole[] = canGrantOwner ? ["member", "admin", "owner"] : ["member", "admin"];
+
+  return (
+    <Card className="shadow-none">
+      <CardHeader>
+        <CardTitle>Invitations</CardTitle>
+        <CardDescription>
+          Invite people by email. They get a link to sign in or create an account and join.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {signedIn ? (
+          <form
+            className="flex flex-wrap gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (email.trim()) invite.mutate();
+            }}
+          >
+            <Input
+              aria-label="Invite email"
+              className="max-w-xs"
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="person@example.com"
+              type="email"
+              value={email}
+            />
+            <select
+              aria-label="Invited role"
+              className={selectClass}
+              onChange={(event) => setRole(event.target.value as TenantRole)}
+              value={role}
+            >
+              {roles.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+            <Button disabled={invite.isPending || !email.trim()} type="submit">
+              <MailIcon data-icon="inline-start" />
+              {invite.isPending ? "Sending..." : "Send invite"}
+            </Button>
+          </form>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Invitations are sent from a signed-in account. Sign in with your email, Google or
+            GitHub to invite people; API keys can only list them.
+          </p>
+        )}
+        <ErrorLine error={invite.error ?? cancel.error ?? invitationsQuery.error} />
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Email</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead>Expires</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {invitations.length === 0 ? (
+              <EmptyRow columns={4}>No pending invitations.</EmptyRow>
+            ) : (
+              invitations.map((invitation) => (
+                <TableRow key={invitation.id}>
+                  <TableCell className="font-medium">{invitation.email}</TableCell>
+                  <TableCell>
+                    <Badge variant="secondary">{invitation.role}</Badge>
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {new Date(invitation.expiresAt).toLocaleString()}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      aria-label={`Cancel invitation for ${invitation.email}`}
+                      disabled={!signedIn || cancel.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Cancel the invitation for ${invitation.email}?`)) {
+                          cancel.mutate(invitation.id);
+                        }
+                      }}
+                      size="icon"
+                      title={signedIn ? "Cancel invitation" : "Sign in with an account to cancel"}
+                      variant="ghost"
+                    >
+                      <XIcon />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function TenantPage({
   client,
   session,
@@ -537,6 +671,7 @@ export function TenantPage({
       <DomainsCard cacheKey={cacheKey} client={client} />
       <ProvidersCard cacheKey={cacheKey} client={client} />
       <MembersCard cacheKey={cacheKey} client={client} session={session} />
+      <InvitationsCard cacheKey={cacheKey} client={client} session={session} />
     </div>
   );
 }
@@ -556,7 +691,7 @@ export function TenantSwitcher({
 }) {
   const fixed = session.method === "api_key";
   const tenantsQuery = useQuery({
-    queryKey: ["tenants", session.token, session.platformAdmin],
+    queryKey: ["tenants", sessionCacheId(session), session.platformAdmin],
     queryFn: () => client.tenants(session.platformAdmin),
     enabled: !fixed,
   });

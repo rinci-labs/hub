@@ -5,6 +5,7 @@ import {
   apiKeys,
   tenantDomains,
   tenantEmailProviders,
+  tenantInvitations,
   tenantMembers,
   tenants,
   users,
@@ -213,6 +214,27 @@ export class TenantRepository {
         );
       return true;
     });
+  }
+
+  // ------------------------------------------------------------ invitations
+
+  static async findInvitation(tenantId: string, id: string) {
+    const db = requireDb();
+    const [row] = await db
+      .select()
+      .from(tenantInvitations)
+      .where(and(eq(tenantInvitations.tenantId, tenantId), eq(tenantInvitations.id, id)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  static async listPendingInvitations(tenantId: string) {
+    const db = requireDb();
+    return db
+      .select()
+      .from(tenantInvitations)
+      .where(and(eq(tenantInvitations.tenantId, tenantId), eq(tenantInvitations.status, "pending")))
+      .orderBy(asc(tenantInvitations.createdAt));
   }
 
   // ---------------------------------------------------------------- domains

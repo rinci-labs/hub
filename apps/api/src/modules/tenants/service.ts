@@ -1,4 +1,6 @@
 import { resolveTxt } from "node:dns/promises";
+import { APIError } from "better-auth/api";
+import { getAuth } from "../../libs/auth";
 import { env } from "../../config/env";
 import { DEFAULT_TENANT_ID, type TenantSettings } from "../../db/schema";
 import { assertProviderDestination, BlockedDestinationError } from "../../libs/outbound";
@@ -115,6 +117,23 @@ function assertSettingsAllowed(auth: AuthContext, settings: TenantSettings | und
   const restricted = PLATFORM_ONLY_SETTINGS.filter((key) => settings[key] !== undefined);
   if (restricted.length > 0) {
     throw ErrorResponses.forbidden(`Only platform admins may set: ${restricted.join(", ")}`);
+  }
+}
+
+/** Run a Better Auth server call, turning its errors into hub errors. */
+async function callAuth<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof APIError) {
+      const status = typeof error.statusCode === "number" ? error.statusCode : 400;
+      const message = error.body?.message ?? error.message;
+      if (status === 403) throw ErrorResponses.forbidden(message);
+      if (status === 404) throw ErrorResponses.notFound("Invitation");
+      if (status === 409) throw ErrorResponses.conflict(message);
+      throw ErrorResponses.validationError(message);
+    }
+    throw error;
   }
 }
 
@@ -294,6 +313,63 @@ export class TenantService {
     }
     await TenantRepository.removeMember(tenant.id, userId);
     await audit(auth, tenant.id, "member_removed", { memberUserId: userId });
+  }
+
+  // ------------------------------------------------------------ invitations
+
+  static async listInvitations(auth: AuthContext): Promise<TenantModel["invitation"][]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const rows = await TenantRepository.listPendingInvitations(tenant.id);
+    return rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      status: row.status,
+      expiresAt: iso(row.expiresAt),
+      createdAt: iso(row.createdAt),
+    }));
+  }
+
+  /**
+   * Invite by email through Better Auth, which emails an accept link. Needs a
+   * signed-in tenant admin: the invitation records who invited.
+   */
+  static async invite(
+    auth: AuthContext,
+    request: Request,
+    input: TenantModel["inviteBody"],
+  ): Promise<TenantModel["invitation"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    this.assertCanGrant(auth, input.role);
+    if (auth.method !== "session") {
+      throw ErrorResponses.forbidden("Invitations are sent from a signed-in dashboard session");
+    }
+    const invitation = await callAuth(() =>
+      getAuth().api.createInvitation({
+        headers: request.headers,
+        body: { email: input.email, role: input.role, organizationId: tenant.id },
+      }),
+    );
+    await audit(auth, tenant.id, "invitation_sent", { invitationId: invitation.id, role: input.role });
+    return {
+      id: invitation.id,
+      email: invitation.email,
+      role: invitation.role as TenantRole,
+      status: invitation.status,
+      expiresAt: new Date(invitation.expiresAt).toISOString(),
+      createdAt: new Date(invitation.createdAt ?? Date.now()).toISOString(),
+    };
+  }
+
+  static async cancelInvitation(auth: AuthContext, request: Request, id: string): Promise<void> {
+    const tenant = requireTenantRole(auth, "admin");
+    if (auth.method !== "session") {
+      throw ErrorResponses.forbidden("Invitations are managed from a signed-in dashboard session");
+    }
+    // Only invitations of the tenant this request acts on.
+    if (!(await TenantRepository.findInvitation(tenant.id, id))) throw ErrorResponses.notFound("Invitation");
+    await callAuth(() => getAuth().api.cancelInvitation({ headers: request.headers, body: { invitationId: id } }));
+    await audit(auth, tenant.id, "invitation_cancelled", { invitationId: id });
   }
 
   // ---------------------------------------------------------------- domains

@@ -120,6 +120,8 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
       return {
         apiKeys: apiKeys.map((apiKey) => ({
           ...apiKey,
+          // Inner join on users: always set for listed keys.
+          userId: apiKey.userId ?? "",
           createdAt: toIsoString(apiKey.createdAt),
           lastUsedAt: toNullableIsoString(apiKey.lastUsedAt),
           expiresAt: toNullableIsoString(apiKey.expiresAt),

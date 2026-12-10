@@ -24,8 +24,8 @@ import pino from "pino";
 
 const tenantAuth = (role: "owner" | "admin" | "member", settings = {}): AuthContext => ({
   user: { id: "user-1", email: "a@acme.test", role: "user" },
-  method: "sso_header",
-  provider: "sso",
+  method: "session",
+  provider: "better-auth",
   scopes: ["user", "emails:send"],
   tenant: { id: "tenant-1", slug: "acme", name: "Acme", role, settings },
 });
@@ -117,6 +117,21 @@ describe("tenant service rules", () => {
     await expect(
       TenantService.create({ ...tenantAuth("owner"), method: "api_key" }, { name: "Other" }),
     ).rejects.toThrow("API keys are bound to one tenant");
+  });
+
+  it("only sends or cancels invitations from a signed-in session", async () => {
+    const apiKeyOwner: AuthContext = { ...tenantAuth("owner"), method: "api_key", provider: "internal" };
+    const request = new Request("https://hub.test/api/tenants/current/invitations");
+
+    await expect(
+      TenantService.invite(apiKeyOwner, request, { email: "new@acme.test", role: "member" }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    await expect(TenantService.cancelInvitation(apiKeyOwner, request, "invite-1")).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    await expect(
+      TenantService.invite({ ...apiKeyOwner, method: "service_key" }, request, { email: "new@acme.test", role: "member" }),
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it("protects the last owner", async () => {
@@ -274,10 +289,12 @@ describe("env booleans", () => {
   it('treats the string "false" as false', () => {
     const env = parseEnv({
       SERVICE_KEY: "change-this-to-a-long-random-secret",
-      AUTH_AUTO_PROVISION_SSO_USERS: "false",
-      AUTH_TRUST_SSO_HEADERS: "0",
+      AUTH_DISABLE_SIGNUP: "false",
+      LOG_TO_DATABASE: "0",
+      AUTH_TRUSTED_ORIGINS: "https://a.test, https://b.test",
     });
-    expect(env.AUTH_AUTO_PROVISION_SSO_USERS).toBe(false);
-    expect(env.AUTH_TRUST_SSO_HEADERS).toBe(false);
+    expect(env.AUTH_DISABLE_SIGNUP).toBe(false);
+    expect(env.LOG_TO_DATABASE).toBe(false);
+    expect(env.AUTH_TRUSTED_ORIGINS).toEqual(["https://a.test", "https://b.test"]);
   });
 });

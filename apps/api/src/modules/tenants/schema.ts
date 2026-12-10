@@ -71,6 +71,15 @@ const ProviderSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 
+const InvitationSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  role: TenantRoleSchema,
+  status: z.string(),
+  expiresAt: z.string().datetime(),
+  createdAt: z.string().datetime(),
+});
+
 export const TenantModel = {
   tenant: TenantSchema,
   listQuery: z.object({
@@ -110,6 +119,12 @@ export const TenantModel = {
   domain: DomainSchema,
   domainsResponse: z.object({ domains: z.array(DomainSchema) }),
   addDomainBody: z.object({ domain: z.string().trim().min(3).max(253) }),
+  invitation: InvitationSchema,
+  invitationsResponse: z.object({ invitations: z.array(InvitationSchema) }),
+  inviteBody: z.object({
+    email: z.string().email(),
+    role: TenantRoleSchema.default("member"),
+  }),
   provider: ProviderSchema,
   providersResponse: z.object({ providers: z.array(ProviderSchema) }),
   createProviderBody: z
@@ -149,6 +164,8 @@ export type TenantModel = {
   updateBody: z.infer<typeof TenantModel.updateBody>;
   member: z.infer<typeof TenantModel.member>;
   addMemberBody: z.infer<typeof TenantModel.addMemberBody>;
+  invitation: z.infer<typeof TenantModel.invitation>;
+  inviteBody: z.infer<typeof TenantModel.inviteBody>;
   domain: z.infer<typeof TenantModel.domain>;
   provider: z.infer<typeof TenantModel.provider>;
   createProviderBody: z.infer<typeof TenantModel.createProviderBody>;

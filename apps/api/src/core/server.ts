@@ -10,6 +10,7 @@ import { getDatabase, pingDatabase, resetDatabase } from "../db/client";
 import { getRedisClient } from "../libs/redis";
 import { getContext, newRequestId, runWithContext, sanitizeRequestId } from "../libs/context";
 import { logger } from "../libs/logger";
+import { AUTH_BASE_PATH, getAuth, isIdentityRoute } from "../libs/auth";
 import { env } from "../config/env";
 import z from "zod";
 
@@ -252,11 +253,25 @@ export function createServer(opts: ServerOptions = {}) {
       detail: { hide: true },
     })
     .use(cors({
-      origin: dashboardOrigins,
+      // Dashboard origins: the built-in list plus AUTH_TRUSTED_ORIGINS.
+      origin: [...dashboardOrigins, ...env.AUTH_TRUSTED_ORIGINS],
       credentials: true,
       allowedHeaders: ["authorization", "content-type", "idempotency-key", "x-idempotency-key", "x-request-id", TENANT_HEADER],
       exposeHeaders: ["x-request-id", "retry-after"],
     }))
+    // Better Auth: sign-in, sessions, email verification, invitations.
+    // Only the identity routes are exposed; see libs/auth.ts.
+    .all(
+      `${AUTH_BASE_PATH}/*`,
+      ({ request, set }) => {
+        if (!isIdentityRoute(new URL(request.url).pathname)) {
+          set.status = 404;
+          return createErrorResponse(ErrorResponses.notFound("Route"), request);
+        }
+        return getAuth().handler(request);
+      },
+      { parse: "none", detail: { hide: true } },
+    )
     .group("/api", (api) => {
       return api.use(routes);
     });

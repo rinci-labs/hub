@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AsciiField, PixelLogo, ScrambleText } from "@rinci/brand/react";
+import { PixelLogo, ScrambleText } from "@rinci/brand/react";
 import { useForm } from "@tanstack/react-form";
 import {
   QueryClient,
@@ -19,7 +19,6 @@ import {
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
-  KeyRoundIcon,
   LogOutIcon,
   MailIcon,
   PowerIcon,
@@ -40,8 +39,16 @@ import {
 } from "./dashboard/routes";
 import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
 import {
+  InvitePage,
+  inviteIdFromHash,
+  ResetPasswordPage,
+  resetPasswordPath,
+  SignInPage,
+} from "./dashboard/auth-pages";
+import { loadSession, rememberTenant, restoreSession, signOut } from "./session";
+import {
   api,
-  toSession,
+  sessionCacheId,
   ApiClient,
   type AppLog,
   type AuthSession,
@@ -119,8 +126,6 @@ import { cn } from "@/lib/utils";
 import { Landing, signInPath } from "./landing";
 import "./styles.css";
 
-const sessionKey = "rinci-hub-token";
-const tenantKey = "rinci-hub-tenant";
 const numberFormatter = new Intl.NumberFormat("en");
 const percentFormatter = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,
@@ -244,158 +249,6 @@ function emailStatusTone(
   if (status === "processing") return "warn";
   if (status === "queued") return "neutral";
   return "good";
-}
-
-function LoginPanel({ onLogin }: { onLogin: (session: AuthSession) => void }) {
-  const [error, setError] = useState<string | null>(null);
-  const form = useForm({
-    defaultValues: { token: "" },
-    onSubmit: async ({ value }) => {
-      const token = value.token.trim();
-      setError(null);
-      try {
-        const client = api.withToken(token);
-        const result = await client.login(token);
-        sessionStorage.setItem(sessionKey, token);
-        if (result.tenant) sessionStorage.setItem(tenantKey, result.tenant.slug);
-        onLogin(toSession(token, result));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Login failed");
-      }
-    },
-  });
-
-  return (
-    <main className="grid min-h-[100dvh] bg-ink lg:grid-cols-[minmax(0,1fr)_480px]">
-      <section className="relative isolate hidden overflow-hidden border-r border-line p-10 lg:flex lg:flex-col lg:justify-between">
-        <div className="ascii-backdrop absolute inset-0 -z-10">
-          <AsciiField />
-        </div>
-        <a
-          aria-label="Rinci Hub home"
-          className="brand-in flex w-fit items-center gap-3"
-          href="#/"
-          style={brandDelay(60)}
-        >
-          <PixelLogo label="Rinci" width={82} />
-          <span className="pixel-type text-[11px] text-signal">Hub</span>
-        </a>
-        <div className="brand-in max-w-xl" style={brandDelay(160)}>
-          <p className="pixel-type mb-4 text-[11px] text-faint">
-            Transactional email API
-          </p>
-          <h1 className="max-w-[18ch] text-[40px] leading-[1.08] font-medium tracking-tight text-balance">
-            Sends, API usage and failed deliveries in one place.
-          </h1>
-        </div>
-        <dl className="brand-in grid max-w-xl" style={brandDelay(260)}>
-          {[
-            ["Email API", "Queue requests and inspect delivery state"],
-            ["Provider routing", "Manage SMTP, Zoho, and Resend failover"],
-            ["Audit logs", "Track API errors and failed sends"],
-          ].map(([label, value]) => (
-            <div
-              className="flex items-center justify-between gap-4 border-t border-line py-3"
-              key={label}
-            >
-              <dt className="pixel-type text-[11px] text-paper">{label}</dt>
-              <dd className="text-right text-sm text-dim">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <section className="flex items-center justify-center px-4 py-10 sm:p-8">
-        <div className="brand-in w-full max-w-sm" style={brandDelay(120)}>
-          <a
-            aria-label="Rinci Hub home"
-            className="mb-10 flex w-fit items-center gap-3 lg:hidden"
-            href="#/"
-          >
-            <PixelLogo label="Rinci" width={72} />
-            <span className="pixel-type text-[11px] text-signal">Hub</span>
-          </a>
-          <p className="pixel-type text-[11px] text-faint">Sign in</p>
-          <h2 className="mt-3 text-[28px] leading-tight font-medium tracking-tight">
-            Rinci Hub
-          </h2>
-          <p className="mt-2 text-sm text-dim">
-            Sign in with a service key or generated Hub API key.
-          </p>
-          <div className="mt-8">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                void form.handleSubmit();
-              }}
-            >
-              <FieldGroup>
-                <form.Field
-                  name="token"
-                  validators={{
-                    onChange: ({ value }) =>
-                      value.trim().length >= 16
-                        ? undefined
-                        : "Enter a valid token.",
-                  }}
-                >
-                  {(field) => (
-                    <Field data-invalid={field.state.meta.errors.length > 0}>
-                      <FieldLabel htmlFor={field.name}>API token</FieldLabel>
-                      <Input
-                        className="h-10 font-mono text-sm"
-                        id={field.name}
-                        type="password"
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={(event) =>
-                          field.handleChange(event.target.value)
-                        }
-                        placeholder="hub_... or service key"
-                        autoComplete="current-password"
-                        aria-invalid={field.state.meta.errors.length > 0}
-                      />
-                      <FieldError errors={field.state.meta.errors} />
-                    </Field>
-                  )}
-                </form.Field>
-                {error ? (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                ) : null}
-                <form.Subscribe
-                  selector={(state) => [
-                    state.canSubmit,
-                    state.isSubmitting,
-                    state.values.token,
-                  ]}
-                >
-                  {([canSubmit, isSubmitting, token]) => {
-                    const tokenValue = String(token);
-                    return (
-                      <Button
-                        className="pixel-type h-10 text-[12px]"
-                        type="submit"
-                        disabled={
-                          !canSubmit ||
-                          Boolean(isSubmitting) ||
-                          tokenValue.trim().length < 16
-                        }
-                      >
-                        <KeyRoundIcon data-icon="inline-start" />
-                        {isSubmitting ? "Checking..." : "Open dashboard"}
-                      </Button>
-                    );
-                  }}
-                </form.Subscribe>
-              </FieldGroup>
-            </form>
-          </div>
-        </div>
-      </section>
-    </main>
-  );
 }
 
 function MetricCard({
@@ -2502,18 +2355,19 @@ function Dashboard({
   onSessionChange: (session: AuthSession) => void;
 }) {
   const tenantSlug = session.tenant?.slug ?? null;
+  // No token means a signed-in user: requests carry the session cookie.
   const client = useMemo(
     () => api.withToken(session.token, tenantSlug),
     [session.token, tenantSlug],
   );
-  // Cached data is per token *and* tenant, so switching tenants never shows
-  // another tenant's rows.
-  const cacheKey = `${session.token}:${session.tenant?.id ?? "none"}`;
+  // Cached data is per token (or user) *and* tenant, so switching tenants
+  // never shows another tenant's rows.
+  const cacheKey = `${sessionCacheId(session)}:${session.tenant?.id ?? "none"}`;
 
   async function switchTenant(slug: string) {
-    const result = await api.withToken(session.token, slug).me();
-    sessionStorage.setItem(tenantKey, slug);
-    onSessionChange(toSession(session.token, result));
+    const next = await loadSession(session.token || null, slug);
+    rememberTenant(next);
+    onSessionChange(next);
   }
   const queryClient = useQueryClient();
   const manager = canManage(session);
@@ -2871,7 +2725,11 @@ function Dashboard({
               </div>
               <div className="flex items-center gap-2 text-muted-foreground">
                 <ShieldCheckIcon data-icon="inline-start" />
-                <span>Tokens remain in session storage only.</span>
+                <span>
+                  {session.method === "session"
+                    ? "Signed in with your account (session cookie)."
+                    : "Tokens remain in session storage only."}
+                </span>
               </div>
             </CardContent>
           </Card>
@@ -2978,24 +2836,28 @@ function App() {
     if (!session) document.title = "Rinci Hub";
   }, [session]);
 
+  // A stored API/service key wins; otherwise use the Better Auth session cookie.
   useEffect(() => {
-    const token = sessionStorage.getItem(sessionKey);
-    if (!token) {
-      setBooting(false);
-      return;
-    }
-    const loadSession = (tenant: string | null) =>
-      api.withToken(token, tenant).me().then((result) => setSession(toSession(token, result)));
-    const savedTenant = sessionStorage.getItem(tenantKey);
-    loadSession(savedTenant)
-      // The saved tenant may be gone or no longer accessible: fall back.
-      .catch(() => (savedTenant ? loadSession(null) : Promise.reject(new Error("invalid"))))
-      .catch(() => {
-        sessionStorage.removeItem(sessionKey);
-        sessionStorage.removeItem(tenantKey);
+    let cancelled = false;
+    restoreSession()
+      .then((restored) => {
+        if (!cancelled && restored) setSession(restored);
       })
-      .finally(() => setBooting(false));
+      .finally(() => {
+        if (!cancelled) setBooting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  async function logout() {
+    await signOut();
+    queryClient.clear();
+    window.history.replaceState(null, "", signInPath);
+    setHash(signInPath);
+    setSession(null);
+  }
 
   if (booting) {
     return (
@@ -3008,10 +2870,32 @@ function App() {
     );
   }
 
+  if (hash.startsWith(resetPasswordPath)) return <ResetPasswordPage />;
+
+  const invitationId = inviteIdFromHash(hash);
+  if (invitationId) {
+    return (
+      <InvitePage
+        invitationId={invitationId}
+        onSession={(nextSession) => {
+          setHash(window.location.hash);
+          setSession(nextSession);
+        }}
+        onSignOut={() => {
+          void signOut().then(() => {
+            queryClient.clear();
+            setSession(null);
+          });
+        }}
+        session={session}
+      />
+    );
+  }
+
   if (!session) {
     if (!wantsSignIn(hash)) return <Landing />;
     return (
-      <LoginPanel
+      <SignInPage
         onLogin={(nextSession) => {
           if (window.location.hash === signInPath) {
             window.history.replaceState(null, "", dashboardPagePath("overview"));
@@ -3024,15 +2908,9 @@ function App() {
 
   return (
     <Dashboard
-      session={session}
+      onLogout={() => void logout()}
       onSessionChange={setSession}
-      onLogout={() => {
-        sessionStorage.removeItem(sessionKey);
-        sessionStorage.removeItem(tenantKey);
-        window.history.replaceState(null, "", signInPath);
-        setHash(signInPath);
-        setSession(null);
-      }}
+      session={session}
     />
   );
 }

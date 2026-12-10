@@ -22,8 +22,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@better-auth/api-key": "1.7.30",
+    "@better-auth/drizzle-adapter": "1.7.30",
     "@elysiajs/cors": "^1.4.3",
     "@elysiajs/openapi": "^1.4.17",
+    "better-auth": "1.7.30",
     "bullmq": "^6.7.13",
     "drizzle-orm": "^0.45.4",
     "elysia": "^1.4.32",
