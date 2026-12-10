@@ -149,3 +149,12 @@ Useful endpoints:
 - `/api/tenants/current/members`, `/domains`, `/invitations`, `/email-providers`
 
 Full setup and integration docs: [docs/integration.md](docs/integration.md).
+
+## License
+
+Rinci Hub is free software, licensed under the
+[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+
+You may use, modify and self-host it. If you run a modified version as a
+network service, the AGPL requires you to offer its users the corresponding
+source code of your version.
