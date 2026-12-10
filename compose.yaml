@@ -1,4 +1,4 @@
-# Self-hosted Rinci Hub: Postgres, Redis, migrations, API, worker, and the
+# Self-hosted Rinci Hub: Postgres, Valkey, migrations, API, worker, and the
 # dashboard behind Caddy. Setup and operations: docs/self-hosting.md
 #
 #   cp .env.selfhost.example .env   # then fill in the secrets
@@ -13,7 +13,8 @@
 x-hub-env: &hub-env
   NODE_ENV: production
   DATABASE_URL: postgres://hub:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/hub
-  REDIS_URL: redis://redis:6379
+  # Valkey speaks the Redis protocol, so the URL scheme and variable name stay.
+  REDIS_URL: redis://valkey:6379
   # One public URL serves both the dashboard and the API (see deploy/Caddyfile).
   BETTER_AUTH_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
   DASHBOARD_URL: ${PUBLIC_URL}
@@ -52,14 +53,14 @@ services:
       retries: 20
     restart: unless-stopped
 
-  redis:
-    image: redis:7-alpine
+  valkey:
+    image: valkey/valkey:8-alpine
     # Persist queues and schedules across restarts.
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["valkey-server", "--appendonly", "yes"]
     volumes:
-      - redis-data:/data
+      - valkey-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -77,7 +78,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_healthy
     restart: "no"
 
@@ -121,5 +122,5 @@ services:
 
 volumes:
   postgres-data:
-  redis-data:
+  valkey-data:
   caddy-data:

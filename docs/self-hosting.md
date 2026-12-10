@@ -1,6 +1,6 @@
 # Self-hosting Rinci Hub
 
-Run the whole hub (dashboard, API, worker, Postgres, Redis) on one machine with
+Run the whole hub (dashboard, API, worker, Postgres, Valkey) on one machine with
 Docker Compose. The files involved are `compose.yaml`, `compose.tls.yaml`,
 `.env.selfhost.example` and `deploy/Caddyfile`. For Kubernetes, see
 [Kubernetes](#kubernetes) at the end.
@@ -15,7 +15,7 @@ Facts this guide could not confirm from the repository are marked
 | Service | Image | What it does |
 | --- | --- | --- |
 | `postgres` | `postgres:17-alpine` | Database `hub`, user `hub`, data in the `postgres-data` volume. |
-| `redis` | `redis:7-alpine` | Queues and schedules, with append-only persistence in the `redis-data` volume. |
+| `valkey` | `valkey/valkey:8-alpine` | Queues, schedules and rate-limit counters, with append-only persistence in the `valkey-data` volume. [Valkey](https://valkey.io) is the open source fork of Redis and speaks the same protocol. |
 | `migrate` | `rinci-hub-api` (built from `apps/api/Dockerfile`) | One-shot: applies database migrations and converts legacy queue schedules, then exits. `api` and `worker` start only after it succeeds. |
 | `api` | `rinci-hub-api` | The HTTP API on port 3000 inside the network. Health-checked on `/live`. |
 | `worker` | `rinci-hub-api` | Background jobs: email delivery, scheduled tasks, workflow runs. |
@@ -23,7 +23,7 @@ Facts this guide could not confirm from the repository are marked
 | `mailpit` | `axllent/mailpit` | Optional (`--profile mail-test`): catches every email the hub sends; inbox at http://localhost:8025. |
 
 Only `web` (and `mailpit`, when enabled) publish ports on the host. Postgres
-and Redis are reachable only inside the Compose network.
+and Valkey are reachable only inside the Compose network.
 
 **Single origin.** One address, `PUBLIC_URL`, serves both the dashboard and
 the API: the dashboard image is built with `VITE_API_BASE_URL=same-origin`, so
@@ -172,7 +172,7 @@ These come from `compose.yaml` and override anything in `.env`:
 | --- | --- |
 | `NODE_ENV` | `production` (secure cookies, `BETTER_AUTH_SECRET` required) |
 | `DATABASE_URL` | `postgres://hub:${POSTGRES_PASSWORD}@postgres:5432/hub` |
-| `REDIS_URL` | `redis://redis:6379` |
+| `REDIS_URL` | `redis://valkey:6379` (the variable keeps its name; Valkey uses the Redis protocol and URL scheme) |
 | `BETTER_AUTH_URL` | `${PUBLIC_URL}` (OAuth callbacks are built from it) |
 | `DASHBOARD_URL` | `${PUBLIC_URL}` (links in verification, reset and invitation emails) |
 | `AUTH_TRUSTED_ORIGINS` | `${PUBLIC_URL}` |
@@ -209,7 +209,7 @@ application instead.
 | `SMTP_DEFAULT_USER` | (empty, required) | | SMTP login, usually an email address. |
 | `SMTP_DEFAULT_PASS` | (empty) | | Without it the platform SMTP account is not configured. |
 | `SMTP_DEFAULT_FROM` | (empty) | `SMTP_DEFAULT_USER` | Default sender: an address, `Name <address>`, or a display name. The resulting address needs a dotted domain (`hub@example.com`, not `hello@localhost`). |
-| `EMAIL_PROVIDER_ORDER` | `smtp` | `smtp,zoho,resend` | Platform providers in fallback order (`smtp`, `zoho`, `resend`). Seeds the routing stored in Redis; platform admins change it at runtime with `PUT /api/emails/providers`. |
+| `EMAIL_PROVIDER_ORDER` | `smtp` | `smtp,zoho,resend` | Platform providers in fallback order (`smtp`, `zoho`, `resend`). Seeds the routing stored in Valkey; platform admins change it at runtime with `PUT /api/emails/providers`. |
 | `RESEND_API_KEY` | (empty) | | Enables the Resend fallback. |
 | `RESEND_DEFAULT_FROM` | (empty) | `noreply@send.rin.ci` | Set this if you enable Resend. |
 | `ZOHO_SMTP_USER`, `ZOHO_SMTP_PASS`, `ZOHO_SMTP_FROM` | (empty) | | Zoho SMTP fallback (`smtp.zoho.com:465` unless `ZOHO_SMTP_HOST`/`ZOHO_SMTP_PORT` are set). |
@@ -436,7 +436,7 @@ docker compose up -d --build
 Also keep a copy of `.env`, especially `TENANT_SECRET_KEY` and
 `BETTER_AUTH_SECRET`. Losing `TENANT_SECRET_KEY` makes every stored tenant
 provider credential unreadable; a different `BETTER_AUTH_SECRET` signs
-everyone out. Redis (`redis-data` volume) holds queued jobs, job schedulers
+everyone out. Valkey (`valkey-data` volume) holds queued jobs, job schedulers
 and the runtime email provider routing; a database backup alone does not
 include them.
 
@@ -457,7 +457,7 @@ on the dashboard's **Logs** page. Details: [multi-tenancy.md](multi-tenancy.md#l
 
 ```bash
 curl $HUB/live      # process is up: {"name":"@rinci/hub","status":"healthy"}
-curl $HUB/health    # also pings Postgres and Redis; 503 when unhealthy
+curl $HUB/health    # also pings Postgres and Valkey; 503 when unhealthy
 docker compose ps   # health of each container
 ```
 
@@ -479,9 +479,9 @@ on Docker DNS returning all replica addresses].
 
 ### Resources
 
-Postgres and Redis use their image defaults; the hub sets no memory limits in
+Postgres and Valkey use their image defaults; the hub sets no memory limits in
 Compose. The Kubernetes manifests request 64 MiB and cap the API and worker at
-512 MiB each, which is a reasonable starting point to size a host. Redis
+512 MiB each, which is a reasonable starting point to size a host. Valkey
 memory grows with queued jobs and retained job history.
 
 ## Security checklist
@@ -499,7 +499,7 @@ memory grows with queued jobs and retained job history.
   cluster addresses from task webhooks, workflow `http` steps, AI provider
   base URLs or email provider hosts. Only give trusted users access to the
   `default` tenant, which is not restricted.
-- Keep Postgres and Redis unexposed. Compose does not publish their ports; do
+- Keep Postgres and Valkey unexposed. Compose does not publish their ports; do
   not add `ports:` for them.
 - Rotate API keys (renew or revoke on the dashboard, or
   `POST /api/auth/api-keys/:id/renew`, `DELETE /api/auth/api-keys/:id`), and
@@ -557,7 +557,7 @@ The manifests in `infra/kubernetes/hub` (applied with Kustomize) run the API
 starts, plus the route, network policy and CI RBAC. Configuration comes from
 the `api-config` ConfigMap (`api-configmap.yaml`) and the `api-secret` Secret
 (`api-secret.example.yaml` shows the keys and a `kubectl create secret`
-command); Postgres and Redis are expected to exist already. These manifests
+command); Postgres and Valkey are expected to exist already. These manifests
 do not include the dashboard: when it is served from another subdomain, set
 `BETTER_AUTH_URL`, `DASHBOARD_URL`, `AUTH_TRUSTED_ORIGINS` and
 `AUTH_COOKIE_DOMAIN` as described in

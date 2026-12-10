@@ -5,7 +5,7 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 ## Features
 
 - **Bun API**: Elysia HTTP server running in Kubernetes.
-- **Background Queues**: BullMQ workers backed by Dragonfly/Redis.
+- **Background Queues**: BullMQ workers backed by Valkey (or any Redis-protocol server, such as Dragonfly).
 - **Persistence**: Postgres via Drizzle ORM.
 - **Email Providers**: SMTP/Stalwart primary delivery with optional Zoho SMTP and Resend fallback.
 - **AI gateway**: One API (`/api/ai/chat`, streaming too) in front of Anthropic, OpenAI-compatible servers (OpenRouter, Groq, vLLM, Ollama) and Gemini, with per-tenant keys, fallback across providers, quotas and token/cost metering. See [docs/ai-hub.md](docs/ai-hub.md).
@@ -27,7 +27,7 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 
 ## Self-hosting
 
-Run the dashboard, API, worker, Postgres and Redis on one machine with
+Run the dashboard, API, worker, Postgres and Valkey on one machine with
 Docker Compose, behind Caddy on a single URL (automatic HTTPS optional):
 
 ```bash
