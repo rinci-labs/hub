@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ScrambleText } from "@rinci/brand/react";
 import { branding } from "@/branding";
 import { BrandMark } from "@/components/brand";
 import { useForm } from "@tanstack/react-form";
@@ -87,7 +86,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Separator } from "@/components/ui/separator";
 import {
   Sidebar,
   SidebarContent,
@@ -187,10 +185,6 @@ function BrandLogo() {
       <BrandMark size={22} />
     </span>
   );
-}
-
-function brandDelay(ms: number) {
-  return { "--brand-delay": `${ms}ms` } as React.CSSProperties;
 }
 
 function TableFrame({ children, className }: React.ComponentProps<"div">) {
@@ -2732,12 +2726,9 @@ export function Dashboard({
             <div className="order-1 flex min-w-0 flex-1 items-center gap-2.5">
               <SidebarTrigger className="-ml-1 shrink-0" />
               <div className="min-w-0">
-                <ScrambleText
-                  as="h1"
-                  className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]"
-                  key={activePageMeta.id}
-                  text={activePageMeta.label}
-                />
+                <h1 className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]">
+                  {activePageMeta.label}
+                </h1>
                 <p className="hidden truncate text-xs text-dim md:block">
                   {activePageMeta.description}
                 </p>
@@ -2778,9 +2769,7 @@ export function Dashboard({
         </header>
 
         <section
-          className="brand-in flex min-w-0 flex-col gap-4 p-3 sm:gap-5 sm:p-6 lg:p-8"
-          key={activePage}
-          style={brandDelay(40)}
+          className="flex min-w-0 flex-col gap-4 p-3 sm:gap-5 sm:p-6 lg:p-8"
         >
           {error ? (
             <Alert variant="destructive">
