@@ -1,7 +1,9 @@
 import {
   ActivityIcon,
   BarChart3Icon,
+  BotIcon,
   Building2Icon,
+  WorkflowIcon,
   FileTextIcon,
   GaugeIcon,
   MailIcon,
@@ -15,6 +17,8 @@ export type DashboardPage =
   | "analytics"
   | "users"
   | "tenant"
+  | "ai"
+  | "workflows"
   | "emails"
   | "usage"
   | "logs"
@@ -52,6 +56,18 @@ export const dashboardPages: Array<{
     description: "Sender domains, email providers and members",
     icon: Building2Icon,
     managerOnly: true,
+  },
+  {
+    id: "ai",
+    label: "AI gateway",
+    description: "AI providers, playground and usage",
+    icon: BotIcon,
+  },
+  {
+    id: "workflows",
+    label: "Workflows",
+    description: "Orchestrate AI, HTTP and email steps",
+    icon: WorkflowIcon,
   },
   {
     id: "emails",

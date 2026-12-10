@@ -278,7 +278,7 @@ export class AuthRepository {
 
     await db.insert(emailEvents).values({
       tenantId: input.auth?.tenant?.id ?? input.tenantId,
-      userId: input.auth?.user.id ?? input.userId,
+      userId: input.auth?.user.id || input.userId,
       apiKeyId: input.auth?.apiKeyId ?? input.apiKeyId,
       requestId: input.requestId,
       jobId: input.jobId,

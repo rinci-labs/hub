@@ -1,29 +1,31 @@
 import type { TenantSettings } from "../../db/schema";
 import { DEFAULT_TENANT_ID } from "../../db/schema";
-import type { AuthContext, AuthTenant, TenantRole } from "../auth/types";
+import type { AuthContext, AuthScope, AuthTenant, TenantRole } from "../auth/types";
 import { isPlatformAdmin } from "../auth/types";
 import { ErrorResponses } from "../../libs/errors";
 
 /** Settings a brand-new tenant starts with: isolated until it configures itself. */
-export const NEW_TENANT_SETTINGS: Required<
-  Pick<TenantSettings, "allowPlatformProviders" | "enforceVerifiedDomains" | "allowAdhocSmtp">
-> = {
+type PolicyFlags = "allowPlatformProviders" | "enforceVerifiedDomains" | "allowAdhocSmtp" | "allowPlatformAi";
+
+export const NEW_TENANT_SETTINGS: Required<Pick<TenantSettings, PolicyFlags>> = {
   allowPlatformProviders: false,
   enforceVerifiedDomains: true,
   allowAdhocSmtp: false,
+  allowPlatformAi: false,
 };
 
 /** Effective settings, filling unset flags. The default tenant keeps legacy behaviour. */
-export function effectiveSettings(tenantId: string, settings: TenantSettings): Required<
-  Pick<TenantSettings, "allowPlatformProviders" | "enforceVerifiedDomains" | "allowAdhocSmtp">
-> &
-  TenantSettings {
+export function effectiveSettings(
+  tenantId: string,
+  settings: TenantSettings,
+): Required<Pick<TenantSettings, PolicyFlags>> & TenantSettings {
   const legacy = tenantId === DEFAULT_TENANT_ID;
   return {
     ...settings,
     allowPlatformProviders: settings.allowPlatformProviders ?? legacy,
     enforceVerifiedDomains: settings.enforceVerifiedDomains ?? !legacy,
     allowAdhocSmtp: settings.allowAdhocSmtp ?? legacy,
+    allowPlatformAi: settings.allowPlatformAi ?? legacy,
   };
 }
 
@@ -98,4 +100,15 @@ export function verificationRecordName(domain: string): string {
 
 export function verificationRecordValue(token: string): string {
   return `rinci-hub-verify=${token}`;
+}
+
+/**
+ * API keys need `scope`; signed-in dashboard sessions, which only carry the "user"
+ * scope, may act when they are tenant admins.
+ */
+export function requireScopeOrTenantAdmin(auth: AuthContext, scope: AuthScope): AuthTenant {
+  const tenant = requireTenant(auth);
+  if (auth.scopes.includes("*") || auth.scopes.includes(scope)) return tenant;
+  if (auth.method === "session") return requireTenantRole(auth, "admin");
+  throw ErrorResponses.forbidden(`Missing required scope: ${scope}`);
 }

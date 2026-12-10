@@ -38,6 +38,8 @@ import {
   type DashboardPage,
 } from "./dashboard/routes";
 import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
+import { AiPage } from "./dashboard/ai-page";
+import { WorkflowsPage } from "./dashboard/workflows-page";
 import {
   InvitePage,
   inviteIdFromHash,
@@ -617,6 +619,8 @@ function RegisterUserPanel({
       name: "",
       sendScope: true,
       taskScope: false,
+      aiScope: false,
+      workflowScope: false,
     },
     onSubmit: async ({ value, formApi }) => {
       setResult(null);
@@ -624,6 +628,8 @@ function RegisterUserPanel({
       const scopes = ["user"];
       if (value.sendScope) scopes.push("emails:send");
       if (value.taskScope) scopes.push("tasks:enqueue");
+      if (value.aiScope) scopes.push("ai:invoke");
+      if (value.workflowScope) scopes.push("workflows:run");
       const response = await client.registerUser({
         email: value.email.trim(),
         name: value.name.trim() || undefined,
@@ -742,6 +748,44 @@ function RegisterUserPanel({
                         <FieldLabel>Task enqueue</FieldLabel>
                         <FieldDescription>
                           Allow scheduled task creation.
+                        </FieldDescription>
+                      </div>
+                    </Field>
+                  )}
+                </form.Field>
+                <form.Field name="aiScope">
+                  {(field) => (
+                    <Field orientation="horizontal">
+                      <Checkbox
+                        checked={field.state.value}
+                        disabled={disabled}
+                        onCheckedChange={(checked) =>
+                          field.handleChange(checked === true)
+                        }
+                      />
+                      <div>
+                        <FieldLabel>AI gateway</FieldLabel>
+                        <FieldDescription>
+                          Allow POST /api/ai/chat (uses the tenant AI budget).
+                        </FieldDescription>
+                      </div>
+                    </Field>
+                  )}
+                </form.Field>
+                <form.Field name="workflowScope">
+                  {(field) => (
+                    <Field orientation="horizontal">
+                      <Checkbox
+                        checked={field.state.value}
+                        disabled={disabled}
+                        onCheckedChange={(checked) =>
+                          field.handleChange(checked === true)
+                        }
+                      />
+                      <div>
+                        <FieldLabel>Workflow runs</FieldLabel>
+                        <FieldDescription>
+                          Allow starting and reading workflow runs.
                         </FieldDescription>
                       </div>
                     </Field>
@@ -2531,6 +2575,12 @@ function Dashboard({
   function renderPage() {
     if (activePage === "tenant") {
       return <TenantPage cacheKey={cacheKey} client={client} session={session} />;
+    }
+    if (activePage === "ai") {
+      return <AiPage cacheKey={cacheKey} client={client} session={session} />;
+    }
+    if (activePage === "workflows") {
+      return <WorkflowsPage cacheKey={cacheKey} client={client} session={session} />;
     }
 
     if (activePage === "overview") {

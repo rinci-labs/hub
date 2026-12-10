@@ -34,6 +34,15 @@ export const emailProvider = pgEnum("email_provider", ["smtp", "zoho", "resend"]
 export const tenantStatus = pgEnum("tenant_status", ["active", "suspended"]);
 export const tenantRole = pgEnum("tenant_role", ["owner", "admin", "member"]);
 export const domainStatus = pgEnum("domain_status", ["pending", "verified"]);
+export const aiProvider = pgEnum("ai_provider", ["anthropic", "openai", "gemini"]);
+export const usageKind = pgEnum("usage_kind", ["email", "ai", "task", "workflow"]);
+export const workflowRunStatus = pgEnum("workflow_run_status", [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "cancelled",
+]);
 
 /** Well-known id of the tenant that owns all pre-multi-tenant data. */
 export const DEFAULT_TENANT_ID = "00000000-0000-4000-8000-000000000001";
@@ -49,6 +58,12 @@ export interface TenantSettings {
   enforceVerifiedDomains?: boolean;
   /** Allow per-request ad-hoc SMTP credentials in POST /emails/send. */
   allowAdhocSmtp?: boolean;
+  /** Fall back to the platform (env-configured) AI providers when the tenant has none. */
+  allowPlatformAi?: boolean;
+  /** AI requests (gateway calls and workflow LLM steps) per minute. */
+  aiRequestsPerMinute?: number;
+  /** Input + output tokens per rolling 24h window; 0 = unlimited. */
+  aiTokensPerDay?: number;
 }
 
 export const tenants = pgTable(
@@ -205,6 +220,171 @@ export const tenantEmailProviders = pgTable(
     tenantNameIdx: uniqueIndex("tenant_email_providers_tenant_name_idx").on(
       table.tenantId,
       table.name,
+    ),
+  }),
+);
+
+export interface TenantAiProviderConfig {
+  /** Override the API base URL (proxies, OpenAI-compatible servers). */
+  baseUrl?: string;
+  /** Models this provider may serve; empty means any. */
+  models?: string[];
+  /** Model used when a request names this provider but no model. */
+  defaultModel?: string;
+  /** Optional prices (USD per million tokens) so usage records carry a cost. */
+  pricing?: Record<string, { inputPerMTok: number; outputPerMTok: number }>;
+}
+
+export const tenantAiProviders = pgTable(
+  "tenant_ai_providers",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    type: aiProvider("type").notNull(),
+    priority: integer("priority").notNull().default(0),
+    enabled: boolean("enabled").notNull().default(true),
+    config: jsonb("config").$type<TenantAiProviderConfig>().notNull().default({}),
+    /** AES-256-GCM encrypted API key (see libs/secrets). */
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantPriorityIdx: index("tenant_ai_providers_tenant_priority_idx").on(
+      table.tenantId,
+      table.priority,
+    ),
+    tenantNameIdx: uniqueIndex("tenant_ai_providers_tenant_name_idx").on(table.tenantId, table.name),
+  }),
+);
+
+/** One metered unit of work, for every channel: an email, an AI call, a task, a workflow run. */
+export const usageRecords = pgTable(
+  "usage_records",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+    kind: usageKind("kind").notNull(),
+    provider: text("provider"),
+    model: text("model"),
+    units: integer("units").notNull().default(1),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    /** Cost in micro-USD, when the provider has pricing configured. */
+    costMicros: integer("cost_micros"),
+    success: boolean("success").notNull().default(true),
+    durationMs: integer("duration_ms"),
+    requestId: text("request_id"),
+    /** Job id, workflow run id, or another reference for the unit. */
+    refId: text("ref_id"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantKindCreatedIdx: index("usage_records_tenant_kind_created_idx").on(
+      table.tenantId,
+      table.kind,
+      table.createdAt,
+    ),
+    createdIdx: index("usage_records_created_idx").on(table.createdAt),
+  }),
+);
+
+export interface WorkflowSchedule {
+  cron: string;
+  timezone?: string;
+  /** Input every scheduled run starts with. */
+  input?: Record<string, unknown>;
+}
+
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    /** Validated WorkflowDefinition (see modules/workflows/definition). */
+    definition: jsonb("definition").$type<Record<string, unknown>>().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    schedule: jsonb("schedule").$type<WorkflowSchedule | null>(),
+    version: integer("version").notNull().default(1),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantNameIdx: uniqueIndex("workflows_tenant_name_idx").on(table.tenantId, table.name),
+  }),
+);
+
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    workflowVersion: integer("workflow_version").notNull(),
+    /** Snapshot of the definition the run executes; later edits don't change it. */
+    definition: jsonb("definition").$type<Record<string, unknown>>().notNull(),
+    status: workflowRunStatus("status").notNull().default("queued"),
+    trigger: text("trigger").notNull().default("api"),
+    input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
+    /** Per-step state keyed by step id. */
+    steps: jsonb("steps").$type<Record<string, unknown>>().notNull().default({}),
+    output: jsonb("output").$type<unknown>(),
+    error: text("error"),
+    requestId: text("request_id"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantCreatedIdx: index("workflow_runs_tenant_created_idx").on(table.tenantId, table.createdAt),
+    workflowCreatedIdx: index("workflow_runs_workflow_created_idx").on(
+      table.workflowId,
+      table.createdAt,
     ),
   }),
 );
@@ -527,6 +707,10 @@ export const schema = {
   tenantMembers,
   tenantDomains,
   tenantEmailProviders,
+  tenantAiProviders,
+  usageRecords,
+  workflows,
+  workflowRuns,
   users,
   apiKeys,
   authSessions,
@@ -547,4 +731,7 @@ export const schema = {
   tenantStatus,
   tenantRole,
   domainStatus,
+  aiProvider,
+  usageKind,
+  workflowRunStatus,
 };

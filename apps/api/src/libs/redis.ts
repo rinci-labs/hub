@@ -6,6 +6,7 @@ export interface RedisLike {
   ping(): Promise<string>;
   get(key: string): Promise<string | null>;
   incr(key: string): Promise<number>;
+  incrby(key: string, increment: number): Promise<number>;
   pttl(key: string): Promise<number>;
   pexpire(key: string, ttl: number): Promise<number>;
   set(key: string, value: string): Promise<unknown>;

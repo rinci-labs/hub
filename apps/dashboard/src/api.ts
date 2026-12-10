@@ -1,8 +1,17 @@
 import ky, { HTTPError, type KyInstance } from "ky";
 
-export const defaultApiBase =
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.PROD ? "https://hub.rin.ci" : "http://localhost:8080");
+/**
+ * Where the hub API lives. "same-origin" (used by the self-host image, where
+ * one proxy serves the dashboard and /api) means the page's own origin.
+ */
+function resolveApiBase(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (configured === "same-origin") return window.location.origin;
+  if (configured) return configured;
+  return import.meta.env.PROD ? "https://hub.rin.ci" : "http://localhost:8080";
+}
+
+export const defaultApiBase = resolveApiBase();
 
 export type UserRole = "admin" | "manager" | "user" | "service";
 export type AuthMethod = "service_key" | "api_key" | "session";
@@ -321,6 +330,132 @@ export type SendEmailInput = {
   tags?: Array<{ name: string; value: string }>;
 };
 
+export type AiProviderType = "anthropic" | "openai" | "gemini";
+
+export type AiProvider = {
+  id: string;
+  name: string;
+  type: AiProviderType;
+  priority: number;
+  enabled: boolean;
+  config: {
+    baseUrl?: string;
+    models?: string[];
+    defaultModel?: string;
+    pricing?: Record<string, { inputPerMTok: number; outputPerMTok: number }>;
+  };
+  hasSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateAiProviderInput = {
+  name: string;
+  type: AiProviderType;
+  priority?: number;
+  enabled?: boolean;
+  config?: AiProvider["config"];
+  secret: string;
+};
+
+export type AiModels = {
+  defaultModel: string | null;
+  providers: Array<{
+    source: "tenant" | "platform";
+    name: string;
+    type: AiProviderType;
+    models: string[];
+    defaultModel: string | null;
+  }>;
+};
+
+export type AiChatInput = {
+  model?: string;
+  fallbackModels?: string[];
+  prompt?: string;
+  system?: string;
+  maxTokens?: number;
+  temperature?: number;
+  json?: boolean;
+};
+
+export type AiChatResult = {
+  text: string;
+  json?: unknown;
+  model: string;
+  provider: AiProviderType;
+  providerName: string;
+  source: "tenant" | "platform";
+  finishReason: string | null;
+  usage: { inputTokens: number; outputTokens: number; totalTokens: number };
+  costUsd: number | null;
+  latencyMs: number;
+  attempts: Array<{ provider: string; model: string; error: string }>;
+};
+
+export type WorkflowSchedule = { cron: string; timezone?: string; input?: Record<string, unknown> };
+
+export type Workflow = {
+  id: string;
+  name: string;
+  description: string | null;
+  definition: Record<string, unknown>;
+  enabled: boolean;
+  schedule: WorkflowSchedule | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkflowStepState = {
+  status: "pending" | "running" | "succeeded" | "failed" | "skipped";
+  output?: unknown;
+  error?: string;
+  attempts?: number;
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+};
+
+export type WorkflowRun = {
+  id: string;
+  workflowId: string;
+  workflowVersion: number;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  trigger: string;
+  input: Record<string, unknown>;
+  steps: Record<string, WorkflowStepState>;
+  output: unknown;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type WorkflowInput = {
+  name: string;
+  description?: string | null;
+  definition: Record<string, unknown>;
+  enabled?: boolean;
+  schedule?: WorkflowSchedule | null;
+};
+
+export type UsageReport = {
+  days: number;
+  rows: Array<{
+    kind: "email" | "ai" | "task" | "workflow";
+    provider: string | null;
+    model: string | null;
+    units: number;
+    failures: number;
+    inputTokens: number;
+    outputTokens: number;
+    costUsd: number;
+  }>;
+  daily: Array<{ day: string; kind: string; units: number; tokens: number }>;
+  aiTokens: { used: number; limit: number; resetAt: string };
+};
+
 export class ApiClient {
   private readonly client: KyInstance;
 
@@ -560,6 +695,80 @@ export class ApiClient {
     return this.json<{ deleted: true }>(
       this.client.delete(`tenants/current/email-providers/${id}`),
     );
+  }
+
+  // ------------------------------------------------------------- AI gateway
+
+  aiModels() {
+    return this.json<AiModels>(this.client.get("ai/models"));
+  }
+
+  aiProviders() {
+    return this.json<{ providers: AiProvider[] }>(this.client.get("ai/providers"));
+  }
+
+  createAiProvider(input: CreateAiProviderInput) {
+    return this.json<AiProvider>(this.client.post("ai/providers", { json: input }));
+  }
+
+  updateAiProvider(id: string, input: Partial<Omit<CreateAiProviderInput, "type">>) {
+    return this.json<AiProvider>(this.client.patch(`ai/providers/${id}`, { json: input }));
+  }
+
+  removeAiProvider(id: string) {
+    return this.json<{ deleted: true }>(this.client.delete(`ai/providers/${id}`));
+  }
+
+  aiChat(input: AiChatInput) {
+    return this.json<AiChatResult>(this.client.post("ai/chat", { json: input, timeout: 180_000 }));
+  }
+
+  usageReport(days = 30) {
+    return this.json<UsageReport>(this.client.get("usage", { searchParams: { days } }));
+  }
+
+  // -------------------------------------------------------------- workflows
+
+  workflows() {
+    return this.json<{ workflows: Workflow[] }>(this.client.get("workflows"));
+  }
+
+  validateWorkflow(definition: Record<string, unknown>) {
+    return this.json<{ ok: boolean; errors: string[]; order: string[] }>(
+      this.client.post("workflows/validate", { json: { definition } }),
+    );
+  }
+
+  createWorkflow(input: WorkflowInput) {
+    return this.json<Workflow>(this.client.post("workflows", { json: input }));
+  }
+
+  updateWorkflow(id: string, input: Partial<WorkflowInput>) {
+    return this.json<Workflow>(this.client.patch(`workflows/${id}`, { json: input }));
+  }
+
+  removeWorkflow(id: string) {
+    return this.json<{ deleted: true }>(this.client.delete(`workflows/${id}`));
+  }
+
+  runWorkflow(id: string, input: Record<string, unknown>, waitMs = 0) {
+    return this.json<WorkflowRun>(
+      this.client.post(`workflows/${id}/runs`, { json: { input, waitMs }, timeout: waitMs + 20_000 }),
+    );
+  }
+
+  workflowRuns(workflowId?: string, limit = 50) {
+    return this.json<{ runs: WorkflowRun[] }>(
+      this.client.get(workflowId ? `workflows/${workflowId}/runs` : "workflows/runs", { searchParams: { limit } }),
+    );
+  }
+
+  workflowRun(runId: string) {
+    return this.json<WorkflowRun>(this.client.get(`workflows/runs/${runId}`));
+  }
+
+  cancelWorkflowRun(runId: string) {
+    return this.json<{ cancelled: boolean }>(this.client.post(`workflows/runs/${runId}/cancel`));
   }
 
   resendEmailEvent(id: string) {

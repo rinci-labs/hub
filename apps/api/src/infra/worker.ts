@@ -1,12 +1,14 @@
-import { Worker, type Job } from "bullmq";
+import { Worker, type Job, type Processor, type WorkerOptions } from "bullmq";
 import { logger } from "../libs/logger";
 import { runWithContext } from "../libs/context";
 import { processEmail } from "./processor";
 import { processTaskQueueJob } from "./task-processor";
+import { processWorkflowJob } from "./workflow-processor";
 import type { EmailSendJob } from "../modules/email/schema";
 import type { TaskQueueJob } from "../modules/tasks/schema";
-import { EMAIL_QUEUE_NAME, TASK_QUEUE_NAME } from "../libs/queue-names";
-import { getEmailQueueEvents, getTaskQueueEvents } from "../libs/queue";
+import type { WorkflowQueueJob } from "../modules/workflows/types";
+import { EMAIL_QUEUE_NAME, TASK_QUEUE_NAME, WORKFLOW_QUEUE_NAME, queueLabel } from "../libs/queue-names";
+import { closeQueues, getQueueEvents } from "../libs/queue";
 import { getBullMqConnectionOptions } from "../libs/redis";
 import { AuthRepository } from "../modules/auth/repository";
 import { closeDatabase } from "../db/client";
@@ -19,12 +21,17 @@ type TenantJobData = {
   requestId?: string | null;
 };
 
+/** One queue the worker consumes. Every channel (email, tasks, workflows) is declared the same way. */
+interface QueueDefinition<T extends TenantJobData> {
+  name: string;
+  process: (job: Job<T>) => Promise<unknown>;
+  options: Omit<WorkerOptions, "connection">;
+  /** Fields copied into the permanent-failure log. */
+  describe: (job: Job<T> | undefined) => Record<string, unknown>;
+}
+
 /** Run a job inside a logging context carrying its queue, job and tenant ids. */
-function inJobContext<T extends TenantJobData, R>(
-  queue: string,
-  job: Job<T>,
-  fn: () => Promise<R>,
-): Promise<R> {
+function inJobContext<T extends TenantJobData, R>(queue: string, job: Job<T>, fn: () => Promise<R>): Promise<R> {
   return runWithContext(
     {
       queue,
@@ -61,7 +68,7 @@ function recordFailure(queue: string, job: Job<TenantJobData> | undefined, err: 
       void AuthRepository.safe(
         AuthRepository.recordLog({
           level: "error",
-          message: `${queue === "email" ? "Email" : "Task"} job failed: ${err.message}`,
+          message: `${queue} job failed: ${err.message}`,
           tenantId: job?.data?.tenantId ?? null,
           userId: job?.data?.userId ?? null,
           requestId: job?.data?.requestId ?? null,
@@ -73,42 +80,61 @@ function recordFailure(queue: string, job: Job<TenantJobData> | undefined, err: 
   );
 }
 
-getEmailQueueEvents();
-getTaskQueueEvents();
-
 const emailRatePerSecond = env.EMAIL_RATE_LIMIT_PER_SECOND;
 
-const emailWorker = new Worker<EmailSendJob>(
-  EMAIL_QUEUE_NAME,
-  (job) => inJobContext("email", job, () => processEmail(job.data, job.id)),
+const QUEUES = [
   {
+    name: EMAIL_QUEUE_NAME,
+    process: (job: Job<EmailSendJob>) => processEmail(job.data, job.id),
+    options: { concurrency: emailRatePerSecond, limiter: { max: emailRatePerSecond, duration: 1000 } },
+    describe: (job: Job<EmailSendJob> | undefined) => ({ to: job?.data?.to, subject: job?.data?.subject }),
+  } satisfies QueueDefinition<EmailSendJob>,
+  {
+    name: TASK_QUEUE_NAME,
+    process: (job: Job<TaskQueueJob>) => processTaskQueueJob(job.data, job.id),
+    options: { concurrency: 5 },
+    describe: (job: Job<TaskQueueJob> | undefined) => ({ kind: job?.data?.kind, taskName: job?.data?.name }),
+  } satisfies QueueDefinition<TaskQueueJob>,
+  {
+    name: WORKFLOW_QUEUE_NAME,
+    process: (job: Job<WorkflowQueueJob>) => processWorkflowJob(job.data),
+    // Runs wait on providers most of the time, so long locks avoid false stalls.
+    options: { concurrency: env.WORKFLOW_CONCURRENCY, lockDuration: 60_000 },
+    describe: (job: Job<WorkflowQueueJob> | undefined) => ({
+      kind: job?.data?.kind,
+      runId: job?.data?.kind === "run" ? job.data.runId : undefined,
+      workflowId: job?.data?.kind === "scheduled" ? job.data.workflowId : undefined,
+    }),
+  } satisfies QueueDefinition<WorkflowQueueJob>,
+] as const;
+
+function startWorker<T extends TenantJobData>(definition: QueueDefinition<T>): Worker<T> {
+  const label = queueLabel(definition.name);
+  getQueueEvents(definition.name);
+  const processor: Processor<T> = (job) => inJobContext(label, job, () => definition.process(job));
+  const worker = new Worker<T>(definition.name, processor, {
     connection: getBullMqConnectionOptions(),
-    concurrency: emailRatePerSecond,
-    limiter: { max: emailRatePerSecond, duration: 1000 },
+    ...definition.options,
+  });
+  worker.on("error", (err) => logger.error({ err, queue: label }, "Worker error"));
+  worker.on("failed", (job, err) => {
+    // Only log once retries are exhausted (or the error was unrecoverable).
+    if (job && job.attemptsMade < (job.opts.attempts ?? 1) && err.name !== "UnrecoverableError") return;
+    recordFailure(label, job as Job<TenantJobData> | undefined, err, definition.describe(job));
+  });
+  return worker;
+}
+
+const workers = QUEUES.map((definition) => startWorker(definition as unknown as QueueDefinition<TenantJobData>));
+
+logger.info(
+  {
+    queues: QUEUES.map((definition) => queueLabel(definition.name)),
+    emailConcurrency: emailRatePerSecond,
+    workflowConcurrency: env.WORKFLOW_CONCURRENCY,
   },
+  "Queue workers started",
 );
-
-const taskWorker = new Worker<TaskQueueJob>(
-  TASK_QUEUE_NAME,
-  (job) => inJobContext("task", job, () => processTaskQueueJob(job.data, job.id)),
-  { connection: getBullMqConnectionOptions(), concurrency: 5 },
-);
-
-emailWorker.on("error", (err) => logger.error({ err, queue: "email" }, "Email worker error"));
-taskWorker.on("error", (err) => logger.error({ err, queue: "task" }, "Task worker error"));
-
-emailWorker.on("failed", (job, err) => {
-  // Only log once retries are exhausted (or the error was unrecoverable).
-  if (job && job.attemptsMade < (job.opts.attempts ?? 1) && err.name !== "UnrecoverableError") return;
-  recordFailure("email", job, err, { to: job?.data?.to, subject: job?.data?.subject });
-});
-
-taskWorker.on("failed", (job, err) => {
-  if (job && job.attemptsMade < (job.opts.attempts ?? 1) && err.name !== "UnrecoverableError") return;
-  recordFailure("task", job, err, { kind: job?.data?.kind, taskName: job?.data?.name });
-});
-
-logger.info({ emailConcurrency: emailRatePerSecond }, "Queue workers started");
 
 let shuttingDown = false;
 async function shutdown(signal: string) {
@@ -116,7 +142,8 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   logger.info({ signal }, "Shutting down workers; waiting for active jobs");
   try {
-    await Promise.all([emailWorker.close(), taskWorker.close()]);
+    await Promise.all(workers.map((worker) => worker.close()));
+    await closeQueues();
     await closeDatabase();
   } catch (error) {
     logger.error({ err: error }, "Error during worker shutdown");

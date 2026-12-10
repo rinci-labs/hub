@@ -3,6 +3,9 @@ import { z } from "zod";
 export const EmailProviderNameSchema = z.enum(["smtp", "zoho", "resend"]);
 export type EmailProviderName = z.infer<typeof EmailProviderNameSchema>;
 
+export const AiProviderNameSchema = z.enum(["anthropic", "openai", "gemini"]);
+export type AiProviderName = z.infer<typeof AiProviderNameSchema>;
+
 export const SmtpCredentialsSchema = z.object({
   id: z.string().describe("Stable account id used by API requests (e.g. 'hello', 'ryu')"),
   user: z.string().optional().describe("SMTP login username, usually a full email address"),
@@ -83,12 +86,36 @@ export const EnvSchema = z.object({
   TENANT_DEFAULT_EMAILS_PER_MINUTE: z.coerce.number().int().min(1).default(120),
   /** Max tenants a non-admin user may own. */
   TENANT_MAX_OWNED_PER_USER: z.coerce.number().int().min(0).default(5),
+
+  // ------------------------------------------------------------------ AI hub
+  /** Platform AI providers: used by the default tenant and tenants allowed platform AI. */
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  ANTHROPIC_BASE_URL: z.string().url().default("https://api.anthropic.com"),
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  /** Any OpenAI-compatible endpoint: OpenAI, OpenRouter, Groq, vLLM, Ollama (…/v1). */
+  OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_BASE_URL: z.string().url().default("https://generativelanguage.googleapis.com/v1beta"),
+  /** Order platform AI providers are tried in when a model names no provider. */
+  AI_PROVIDER_ORDER: z.string().min(1).default("anthropic,openai,gemini"),
+  /** Model used when a request names none, e.g. "anthropic/claude-sonnet-5-5". */
+  AI_DEFAULT_MODEL: z.string().min(1).optional(),
+  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(120_000),
+  /** Default per-tenant AI request budget (requests/minute) when the tenant sets none. */
+  TENANT_DEFAULT_AI_REQUESTS_PER_MINUTE: z.coerce.number().int().min(1).default(60),
+  /** Default per-tenant token budget (input + output per rolling 24h); 0 disables it. */
+  TENANT_DEFAULT_AI_TOKENS_PER_DAY: z.coerce.number().int().min(0).default(1_000_000),
+  /** Workflow runs processed in parallel per worker process. */
+  WORKFLOW_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
+  /** Hard limit on one workflow run's wall time. */
+  WORKFLOW_MAX_RUN_MS: z.coerce.number().int().min(1000).default(15 * 60_000),
 });
 
 type RawEnv = z.infer<typeof EnvSchema>;
 
-export type Env = Omit<RawEnv, "EMAIL_PROVIDER_ORDER"> & {
+export type Env = Omit<RawEnv, "EMAIL_PROVIDER_ORDER" | "AI_PROVIDER_ORDER"> & {
   EMAIL_PROVIDER_ORDER: EmailProviderName[];
+  AI_PROVIDER_ORDER: AiProviderName[];
   SMTP_ACCOUNTS: SmtpCredentials[];
 };
 
@@ -144,6 +171,14 @@ export function parseEmailProviderOrder(value: string): EmailProviderName[] {
   return [...new Set(parsed)];
 }
 
+export function parseAiProviderOrder(value: string): AiProviderName[] {
+  const providers = value
+    .split(",")
+    .map((provider) => provider.trim().toLowerCase())
+    .filter(Boolean);
+  return [...new Set(z.array(AiProviderNameSchema).nonempty().parse(providers))];
+}
+
 export function parseEnv(source: Record<string, string | undefined>): Env {
   const keys = Object.keys(EnvSchema.shape) as Array<keyof z.input<typeof EnvSchema>>;
   const currentEnv = keys.reduce(
@@ -157,6 +192,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   return {
     ...parsed,
     EMAIL_PROVIDER_ORDER: parseEmailProviderOrder(parsed.EMAIL_PROVIDER_ORDER),
+    AI_PROVIDER_ORDER: parseAiProviderOrder(parsed.AI_PROVIDER_ORDER),
     SMTP_ACCOUNTS: buildSmtpAccounts(parsed),
   };
 }

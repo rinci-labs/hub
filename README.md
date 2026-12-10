@@ -8,6 +8,9 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 - **Background Queues**: BullMQ workers backed by Dragonfly/Redis.
 - **Persistence**: Postgres via Drizzle ORM.
 - **Email Providers**: SMTP/Stalwart primary delivery with optional Zoho SMTP and Resend fallback.
+- **AI gateway**: One API (`/api/ai/chat`, streaming too) in front of Anthropic, OpenAI-compatible servers (OpenRouter, Groq, vLLM, Ollama) and Gemini, with per-tenant keys, fallback across providers, quotas and token/cost metering. See [docs/ai-hub.md](docs/ai-hub.md).
+- **Workflows**: DAGs of `llm`, `http`, `email` and `transform` steps with templated data passing, branching, retries and cron schedules, run on the queue.
+- **Usage metering**: Emails, AI calls, tasks and workflow runs recorded per tenant (`/api/usage`).
 - **Multi-tenant**: Organizations with members and roles, verified sender domains, and their own SMTP/Zoho/Resend providers. Every key, event and log belongs to one tenant. See [docs/multi-tenancy.md](docs/multi-tenancy.md).
 - **Auth Hub**: Dashboard sign-in with [Better Auth](https://www.better-auth.com) (email + password, Google, GitHub), email invitations, generated per-user API keys bound to a tenant, and service-key auth.
 - **Dashboard APIs**: Usage, auth events, application logs, and email event history, scoped per tenant.
@@ -20,6 +23,19 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 - `packages/api-client`: Eden client and shared API response types.
 - `infra/kubernetes/mail`: internal Postgres, Dragonfly, and Stalwart services.
 - `infra/kubernetes/hub`: API, worker, routing, network policy, and CI deploy RBAC.
+
+## Self-hosting
+
+Run the dashboard, API, worker, Postgres and Redis on one machine with
+Docker Compose, behind Caddy on a single URL (automatic HTTPS optional):
+
+```bash
+cp .env.selfhost.example .env   # fill in PUBLIC_URL, secrets and SMTP
+docker compose up -d --build    # http://localhost:8080
+```
+
+Setup, HTTPS, configuration reference, backups, upgrades and
+troubleshooting: [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Local Development
 
