@@ -188,7 +188,7 @@ TenantRepository.listForUser = async () => [{ tenant: defaultTenant, role: "memb
 TenantRepository.getMembership = async () => "member";
 TenantRepository.addMemberIfAbsent = async () => {};
 TenantRepository.listVerifiedDomainNames = async () => [];
-TenantRepository.findDomainByName = async () => null;
+TenantRepository.findVerifiedDomain = async () => null;
 
 AuthRepository.upsertUser = async (
   input: UpsertUserInput,

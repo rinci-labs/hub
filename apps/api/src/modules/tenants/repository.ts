@@ -236,12 +236,13 @@ export class TenantRepository {
     return domain ?? null;
   }
 
-  static async findDomainByName(domain: string): Promise<DbTenantDomain | null> {
+  /** The verified claim on a domain, if any tenant holds one (pending claims are ignored). */
+  static async findVerifiedDomain(domain: string): Promise<DbTenantDomain | null> {
     const db = requireDb();
     const [row] = await db
       .select()
       .from(tenantDomains)
-      .where(eq(tenantDomains.domain, domain.toLowerCase()))
+      .where(and(eq(tenantDomains.domain, domain.toLowerCase()), eq(tenantDomains.status, "verified")))
       .limit(1);
     return row ?? null;
   }

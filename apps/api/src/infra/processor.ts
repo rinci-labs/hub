@@ -7,6 +7,8 @@ import { AuthRepository } from "../modules/auth/repository";
 import { planDelivery, type DeliveryRoute } from "../modules/email/routing";
 import { emailDomain, isDomainCovered } from "../modules/tenants/policy";
 import { UnrecoverableError } from "bullmq";
+import { DEFAULT_TENANT_ID } from "../db/schema";
+import { assertProviderDestination } from "../libs/outbound";
 
 const FROM_DISPLAY_NAME = "Rinci";
 
@@ -265,6 +267,8 @@ export class EmailProcessor {
       (configuredFrom ? formatEmailFromWithDisplayName(configuredFrom, this.displayName()) : undefined);
     if (!from) throw new SenderNotAllowedError(`Provider "${route.name}" has no default sender`);
     this.assertSenderAllowed(from);
+    // Checked again at send time: DNS can change after the provider was saved.
+    await assertProviderDestination(this.tenantId ?? DEFAULT_TENANT_ID, DEFAULT_TENANT_ID, route.config);
 
     if (route.provider === "resend") {
       const transport = new ResendTransport({

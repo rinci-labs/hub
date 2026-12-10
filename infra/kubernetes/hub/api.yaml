@@ -27,6 +27,29 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Applies pending DB migrations before the new version starts.
+        - name: migrate
+          image: ghcr.io/rinci-labs/hub-api:latest
+          imagePullPolicy: Always
+          command: ["bun", "run", "src/db/migrate.ts"]
+          envFrom:
+            - configMapRef:
+                name: api-config
+            - secretRef:
+                name: api-secret
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
       containers:
         - name: api
           image: ghcr.io/rinci-labs/hub-api:latest
@@ -112,6 +135,29 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Applies pending DB migrations before the new version starts.
+        - name: migrate
+          image: ghcr.io/rinci-labs/hub-api:latest
+          imagePullPolicy: Always
+          command: ["bun", "run", "src/db/migrate.ts"]
+          envFrom:
+            - configMapRef:
+                name: api-config
+            - secretRef:
+                name: api-secret
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
       containers:
         - name: worker
           image: ghcr.io/rinci-labs/hub-api:latest

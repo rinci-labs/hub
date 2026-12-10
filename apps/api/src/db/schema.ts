@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -143,8 +143,12 @@ export const tenantDomains = pgTable(
       .notNull(),
   },
   (table) => ({
-    // A domain can only be claimed by one tenant.
-    domainIdx: uniqueIndex("tenant_domains_domain_idx").on(table.domain),
+    // Only one tenant can hold a verified domain. Pending claims don't block
+    // anyone: the tenant that proves DNS ownership first wins.
+    verifiedDomainIdx: uniqueIndex("tenant_domains_verified_domain_idx")
+      .on(table.domain)
+      .where(sql`${table.status} = 'verified'`),
+    tenantDomainIdx: uniqueIndex("tenant_domains_tenant_domain_idx").on(table.tenantId, table.domain),
     tenantIdx: index("tenant_domains_tenant_idx").on(table.tenantId),
   }),
 );

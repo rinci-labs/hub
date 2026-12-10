@@ -74,7 +74,8 @@ ALTER TABLE "tenant_domains" ADD CONSTRAINT "tenant_domains_tenant_id_tenants_id
 ALTER TABLE "tenant_email_providers" ADD CONSTRAINT "tenant_email_providers_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tenant_members" ADD CONSTRAINT "tenant_members_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tenant_members" ADD CONSTRAINT "tenant_members_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "tenant_domains_domain_idx" ON "tenant_domains" USING btree ("domain");--> statement-breakpoint
+CREATE UNIQUE INDEX "tenant_domains_verified_domain_idx" ON "tenant_domains" USING btree ("domain") WHERE "tenant_domains"."status" = 'verified';--> statement-breakpoint
+CREATE UNIQUE INDEX "tenant_domains_tenant_domain_idx" ON "tenant_domains" USING btree ("tenant_id","domain");--> statement-breakpoint
 CREATE INDEX "tenant_domains_tenant_idx" ON "tenant_domains" USING btree ("tenant_id");--> statement-breakpoint
 CREATE INDEX "tenant_email_providers_tenant_priority_idx" ON "tenant_email_providers" USING btree ("tenant_id","priority");--> statement-breakpoint
 CREATE UNIQUE INDEX "tenant_email_providers_tenant_name_idx" ON "tenant_email_providers" USING btree ("tenant_id","name");--> statement-breakpoint

@@ -1,5 +1,5 @@
 import { env } from "../../config/env";
-import { getContext, newRequestId, sanitizeRequestId, setContext } from "../../libs/context";
+import { requestIdFor, setContext } from "../../libs/context";
 import { ErrorResponses } from "../../libs/errors";
 import { logger } from "../../libs/logger";
 import { emailDomain, roleAtLeast } from "../tenants/policy";
@@ -120,8 +120,8 @@ async function resolveUserTenant(request: Request, user: AuthUser): Promise<Auth
 
   const domain = emailDomain(user.email);
   if (domain) {
-    const claimed = await AuthRepository.safe(TenantRepository.findDomainByName(domain), null);
-    if (claimed?.status === "verified") {
+    const claimed = await AuthRepository.safe(TenantRepository.findVerifiedDomain(domain), null);
+    if (claimed) {
       const tenant = await AuthRepository.safe(TenantRepository.findById(claimed.tenantId), null);
       if (tenant?.status === "active") {
         await AuthRepository.safe(TenantRepository.addMemberIfAbsent(tenant.id, user.id, "member"), undefined);
@@ -157,11 +157,7 @@ export class AuthManager {
    * x-request-id header, else a fresh id.
    */
   static getRequestId(request: Request): string {
-    return (
-      getContext()?.requestId ??
-      sanitizeRequestId(request.headers.get("x-request-id")) ??
-      newRequestId()
-    );
+    return requestIdFor(request);
   }
 
   static getRequestMeta(request: Request) {
@@ -377,6 +373,14 @@ export class AuthManager {
     input: AuthModel["registerBody"],
   ): Promise<AuthModel["registerResponse"]> {
     const tenant = this.requireManager(caller);
+    // Issuing a key for someone who already exists would let a tenant admin
+    // act as that user (and as a platform admin, if they are one).
+    const existing = await AuthRepository.safe(TenantRepository.findUserByEmail(input.email), null);
+    if (existing && (isPlatformAdmin(existing) || !isPlatformAdmin(caller.user))) {
+      throw ErrorResponses.conflict(
+        "This user already exists. Add them as a member; they can create their own API keys.",
+      );
+    }
     const user = await AuthRepository.safe(
       AuthRepository.upsertUser({
         email: input.email,

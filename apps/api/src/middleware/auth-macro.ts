@@ -43,13 +43,13 @@ export const authMacro = new Elysia({ name: "auth-macro" }).macro({
       } catch (error) {
         if (error instanceof AppError) {
           logger.warn({ code: error.code, reason: error.message }, "Tenant resolution rejected request");
-          return status(error.statusCode as 403, createErrorResponse(error, request.url) as never);
+          return status(error.statusCode as 403, createErrorResponse(error, request) as never);
         }
         throw error;
       }
 
       if (!auth) {
-        return status(401, createErrorResponse(ErrorResponses.unauthorized(), request.url));
+        return status(401, createErrorResponse(ErrorResponses.unauthorized(), request));
       }
 
       const identityRate = await identityRateLimiter.increment(identityKey(auth));
@@ -91,7 +91,7 @@ export const authMacro = new Elysia({ name: "auth-macro" }).macro({
             ErrorResponses.validationError(
               exceeded === identityRate ? "API key limit exceeded" : "Tenant request limit exceeded",
             ),
-            request.url,
+            request,
           ),
         );
       }

@@ -47,3 +47,22 @@ export function setContext(fields: Partial<RequestContext>): void {
     }
   }
 }
+
+const requestIds = new WeakMap<Request, string>();
+
+/**
+ * The request's id, stable for its whole lifetime: the active context's id,
+ * else one remembered for this Request object (when the app is served
+ * without withRequestContext, e.g. app.fetch in tests or adapters), else a
+ * sanitized x-request-id header or a new id.
+ */
+export function requestIdFor(request: Request): string {
+  const fromContext = storage.getStore()?.requestId;
+  if (fromContext) return fromContext;
+  let id = requestIds.get(request);
+  if (!id) {
+    id = sanitizeRequestId(request.headers.get("x-request-id")) ?? newRequestId();
+    requestIds.set(request, id);
+  }
+  return id;
+}

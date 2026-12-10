@@ -1,6 +1,7 @@
 import { resolveTxt } from "node:dns/promises";
 import { env } from "../../config/env";
-import type { TenantSettings } from "../../db/schema";
+import { DEFAULT_TENANT_ID, type TenantSettings } from "../../db/schema";
+import { assertProviderDestination, BlockedDestinationError } from "../../libs/outbound";
 import { ErrorResponses } from "../../libs/errors";
 import { logger } from "../../libs/logger";
 import { getSecretBox } from "../../libs/secrets";
@@ -114,6 +115,18 @@ function assertSettingsAllowed(auth: AuthContext, settings: TenantSettings | und
   const restricted = PLATFORM_ONLY_SETTINGS.filter((key) => settings[key] !== undefined);
   if (restricted.length > 0) {
     throw ErrorResponses.forbidden(`Only platform admins may set: ${restricted.join(", ")}`);
+  }
+}
+
+async function assertDestinationAllowed(
+  tenantId: string,
+  config: { host?: string; endpoint?: string },
+): Promise<void> {
+  try {
+    await assertProviderDestination(tenantId, DEFAULT_TENANT_ID, config);
+  } catch (error) {
+    if (error instanceof BlockedDestinationError) throw ErrorResponses.validationError(error.message);
+    throw error;
   }
 }
 
@@ -295,6 +308,10 @@ export class TenantService {
     const tenant = requireTenantRole(auth, "admin");
     const domain = normalizeDomain(rawDomain);
     if (!isValidDomain(domain)) throw ErrorResponses.validationError(`"${rawDomain}" is not a valid domain`);
+    const verifiedElsewhere = await TenantRepository.findVerifiedDomain(domain);
+    if (verifiedElsewhere && verifiedElsewhere.tenantId !== tenant.id) {
+      throw ErrorResponses.conflict(`Domain "${domain}" is already verified by another tenant`);
+    }
 
     try {
       const row = await TenantRepository.createDomain({
@@ -306,7 +323,7 @@ export class TenantService {
       return toDomainResponse(row);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw ErrorResponses.conflict(`Domain "${domain}" is already claimed`);
+        throw ErrorResponses.conflict(`Domain "${domain}" is already added to this tenant`);
       }
       throw error;
     }
@@ -338,7 +355,16 @@ export class TenantService {
       );
     }
 
-    const verified = await TenantRepository.markDomainVerified(tenant.id, id);
+    let verified: DbTenantDomain | null;
+    try {
+      verified = await TenantRepository.markDomainVerified(tenant.id, id);
+    } catch (error) {
+      // Another tenant proved ownership first.
+      if (isUniqueViolation(error)) {
+        throw ErrorResponses.conflict(`Domain "${domain.domain}" is already verified by another tenant`);
+      }
+      throw error;
+    }
     if (!verified) throw ErrorResponses.notFound("Domain");
     await audit(auth, tenant.id, "domain_verified", { domain: domain.domain });
     return toDomainResponse(verified);
@@ -374,6 +400,7 @@ export class TenantService {
     input: TenantModel["createProviderBody"],
   ): Promise<TenantModel["provider"]> {
     const tenant = requireTenantRole(auth, "admin");
+    await assertDestinationAllowed(tenant.id, input.config);
     const box = this.secretBox();
     const id = crypto.randomUUID();
 
@@ -411,6 +438,7 @@ export class TenantService {
     if (existing.type !== "resend" && config && (!config.host || !config.port || !config.user)) {
       throw ErrorResponses.validationError("SMTP providers need config.host, config.port and config.user");
     }
+    if (config) await assertDestinationAllowed(tenant.id, config);
 
     const updated = await TenantRepository.updateProvider(tenant.id, id, {
       ...(input.name !== undefined ? { name: input.name } : {}),

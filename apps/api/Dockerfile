@@ -14,6 +14,8 @@ COPY --from=deps /app/apps/api/node_modules ./apps/api/node_modules
 COPY package.json ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/api/src ./apps/api/src
+# Applied by the migrate init container (src/db/migrate.ts) before each rollout.
+COPY apps/api/drizzle ./apps/api/drizzle
 
 ENV PORT=3000
 EXPOSE 3000

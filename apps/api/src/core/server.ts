@@ -179,7 +179,7 @@ export function createServer(opts: ServerOptions = {}) {
         set.status = 400;
         return createErrorResponse(
           ErrorResponses.validationError(error.message || "Validation failed"),
-          request.url,
+          request,
         );
       }
 
@@ -187,7 +187,7 @@ export function createServer(opts: ServerOptions = {}) {
         set.status = 404;
         return createErrorResponse(
           ErrorResponses.notFound("Route"),
-          request.url,
+          request,
         );
       }
 
@@ -228,7 +228,7 @@ export function createServer(opts: ServerOptions = {}) {
         );
       }
 
-      return createErrorResponse(error, request.url);
+      return createErrorResponse(error, request);
     })
     .get(
       "/",
