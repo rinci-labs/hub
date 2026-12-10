@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { AsciiField, PixelLogo } from "@rinci/brand/react";
+import { branding } from "@/branding";
+import { BrandAscii, BrandWordmark } from "@/components/brand";
 import { useForm, type AnyFieldApi } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -78,16 +79,15 @@ function AuthShell({
     <main className="relative isolate flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden bg-ink px-4 py-10">
       {/* The brand mark, faint, behind the form. Decoration only. */}
       <div aria-hidden="true" className="ascii-backdrop absolute inset-0 -z-10 hidden sm:block">
-        <AsciiField />
+        <BrandAscii />
       </div>
       <a
-        aria-label="Rinci Hub home"
+        aria-label={`${branding.name} home`}
         className="brand-in mb-8 flex items-center gap-3"
         href="#/"
         style={brandDelay(60)}
       >
-        <PixelLogo label="Rinci" width={76} />
-        <span className="pixel-type text-[11px] text-signal">Hub</span>
+        <BrandWordmark height={26} />
       </a>
       <section
         aria-label={eyebrow}
@@ -650,7 +650,7 @@ function AuthForms({
       <p className="text-sm text-dim">
         {mode === "sign-in" ? (
           <>
-            New to Rinci Hub?{" "}
+            New to {branding.name}?{" "}
             <button
               className="text-paper underline-offset-4 hover:text-signal hover:underline"
               onClick={() => onModeChange("sign-up")}
@@ -699,12 +699,16 @@ function AuthForms({
 const modeCopy: Record<AuthMode, { eyebrow: string; title: string; description: string }> = {
   "sign-in": {
     eyebrow: "Sign in",
-    title: "Rinci Hub",
+    get title() {
+      return branding.name;
+    },
     description: "Sign in with your email, Google or GitHub.",
   },
   "sign-up": {
     eyebrow: "Create account",
-    title: "Rinci Hub",
+    get title() {
+      return branding.name;
+    },
     description: "We'll email you a link to verify your address.",
   },
   forgot: {

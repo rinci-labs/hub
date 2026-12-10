@@ -1,12 +1,14 @@
 import type React from "react";
 import { useId, useRef, useState } from "react";
-import { AsciiField, PixelLogo, ScrambleText } from "@rinci/brand/react";
+import { ScrambleText } from "@rinci/brand/react";
+import { branding, isDefaultBrand } from "./branding";
+import { BrandAscii, BrandMark } from "./components/brand";
 import { defaultApiBase } from "./config";
-import { signInPath } from "./paths";
+import { docsPath, signInPath } from "./paths";
 
 
-const REPO_URL = "https://github.com/rinci-labs/hub";
-const API_DOCS_URL = `${defaultApiBase.replace(/\/$/, "")}/openapi`;
+const API_ORIGIN = defaultApiBase.replace(/\/$/, "");
+const API_DOCS_URL = `${API_ORIGIN}/openapi`;
 
 /** One real request per API, with the shape of the answer. Values are examples. */
 const apis = [
@@ -15,7 +17,7 @@ const apis = [
     label: "Email",
     summary: "Queue a transactional email. The hub picks the provider and retries.",
     request: [
-      "curl https://hub.rin.ci/api/emails \\",
+      `curl ${API_ORIGIN}/api/emails \\`,
       '  -H "Authorization: Bearer $HUB_API_KEY" \\',
       '  -H "Content-Type: application/json" \\',
       "  -d '{",
@@ -32,7 +34,7 @@ const apis = [
     label: "AI",
     summary: "One chat API in front of Anthropic, OpenAI-compatible servers and Gemini.",
     request: [
-      "curl https://hub.rin.ci/api/ai/chat \\",
+      `curl ${API_ORIGIN}/api/ai/chat \\`,
       '  -H "Authorization: Bearer $HUB_API_KEY" \\',
       '  -H "Content-Type: application/json" \\',
       "  -d '{",
@@ -55,7 +57,7 @@ const apis = [
     label: "Workflows",
     summary: "Chain AI, HTTP and email steps. Run on demand or on a schedule.",
     request: [
-      "curl https://hub.rin.ci/api/workflows/$WORKFLOW_ID/runs \\",
+      `curl ${API_ORIGIN}/api/workflows/$WORKFLOW_ID/runs \\`,
       '  -H "Authorization: Bearer $HUB_API_KEY" \\',
       '  -H "Content-Type: application/json" \\',
       "  -d '{",
@@ -73,7 +75,7 @@ const apis = [
       "}",
     ],
   },
-] as const;
+];
 
 const steps = [
   {
@@ -210,17 +212,26 @@ export function Landing() {
     <div className="min-h-[100dvh] bg-ink text-paper">
       <header className="sticky top-0 z-40 border-b border-line bg-ink/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-6 px-5 sm:px-8">
-          <a className="group flex items-center gap-3" href="#/" aria-label="Rinci Hub home">
-            <PixelLogo label="RINCI" mark width={16} />
-            <span className="pixel-type text-[12px] text-paper transition-colors group-hover:text-signal">
-              Hub
-            </span>
+          <a className="group flex items-center gap-3" href="#/" aria-label={`${branding.name} home`}>
+            <BrandMark size={isDefaultBrand() ? 16 : 22} />
+            {isDefaultBrand() ? (
+              <span className="pixel-type text-[12px] text-paper transition-colors group-hover:text-signal">
+                Hub
+              </span>
+            ) : (
+              <span className="text-[14px] font-medium text-paper">{branding.name}</span>
+            )}
           </a>
           <nav aria-label="Main">
             <ul className="flex items-center gap-5 text-[13px] sm:gap-7">
               <li className="hidden sm:block">
                 <a className="text-dim transition-colors hover:text-paper" href="#how-it-works">
                   How it works
+                </a>
+              </li>
+              <li>
+                <a className="text-dim transition-colors hover:text-paper" href={docsPath}>
+                  Docs
                 </a>
               </li>
               <li>
@@ -237,7 +248,7 @@ export function Landing() {
         <section className="relative isolate overflow-hidden border-b border-line">
           {/* The RINCI mark, drawn live in ASCII by the brand package. */}
           <div aria-hidden="true" className="ascii-hero absolute inset-0 -z-10 hidden lg:block">
-            <AsciiField />
+            <BrandAscii />
           </div>
           <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-5 pt-14 pb-16 sm:px-8 md:pt-20 md:pb-24 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
             <div>
@@ -245,14 +256,19 @@ export function Landing() {
                 className="brand-in max-w-[21ch] text-[38px] leading-[1.05] font-medium tracking-tight text-balance sm:text-[46px] lg:text-[44px] xl:text-[50px]"
                 style={brandDelay(120)}
               >
-                One API for email, AI and <span className="text-signal">workflows.</span>
+                {branding.landing.headline}
+                {branding.landing.headlineAccent ? (
+                  <>
+                    {" "}
+                    <span className="text-signal">{branding.landing.headlineAccent}</span>
+                  </>
+                ) : null}
               </h1>
               <p
                 className="brand-in mt-6 max-w-[44ch] text-[17px] leading-relaxed text-dim"
                 style={brandDelay(240)}
               >
-                Send email, call AI models and run multi-step workflows through one key. Every
-                tenant isolated, every call metered.
+                {branding.landing.subtext}
               </p>
               <div
                 className="brand-in mt-9 flex flex-col gap-3 sm:flex-row"
@@ -347,9 +363,20 @@ export function Landing() {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-8 text-[13px] text-faint sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <a className="pixel-type text-[11px] transition-colors hover:text-paper" href="https://rin.ci">
-            RINCI
-          </a>
+          {branding.footer.label ? (
+            branding.footer.url ? (
+              <a
+                className="pixel-type text-[11px] transition-colors hover:text-paper"
+                href={branding.footer.url}
+              >
+                {branding.footer.label}
+              </a>
+            ) : (
+              <span className="pixel-type text-[11px]">{branding.footer.label}</span>
+            )
+          ) : (
+            <span />
+          )}
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
             <li>
               <a className="transition-colors hover:text-paper" href={signInPath}>
@@ -357,15 +384,22 @@ export function Landing() {
               </a>
             </li>
             <li>
+              <a className="transition-colors hover:text-paper" href={docsPath}>
+                Docs
+              </a>
+            </li>
+            <li>
               <a className="transition-colors hover:text-paper" href={API_DOCS_URL}>
                 API reference
               </a>
             </li>
-            <li>
-              <a className="transition-colors hover:text-paper" href={REPO_URL}>
-                Source
-              </a>
-            </li>
+            {branding.footer.sourceUrl ? (
+              <li>
+                <a className="transition-colors hover:text-paper" href={branding.footer.sourceUrl}>
+                  Source
+                </a>
+              </li>
+            ) : null}
           </ul>
         </div>
       </footer>

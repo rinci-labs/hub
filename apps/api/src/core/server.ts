@@ -158,7 +158,7 @@ export function createServer(opts: ServerOptions = {}) {
       openapi({
         mapJsonSchema: { zod: z.toJSONSchema },
         documentation: {
-          info: { title: "@rinci/hub", version: "1.0.0" },
+          info: { title: `${env.APP_NAME} API`, version: "1.0.0" },
           components: {
             securitySchemes: {
               BearerAuth: { type: "http", scheme: "bearer" },

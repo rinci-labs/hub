@@ -1,10 +1,11 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { PixelLogo } from "@rinci/brand/react";
 import type { AuthSession } from "./api";
+import { applyBranding, branding, loadBranding } from "./branding";
+import { BrandMark } from "./components/brand";
 import { dashboardPagePath, dashboardPageIds } from "./paths";
 import { Landing } from "./landing";
-import { inviteIdFromHash, resetPasswordPath, signInPath } from "./paths";
+import { docsPath, inviteIdFromHash, resetPasswordPath, signInPath } from "./paths";
 import "./styles.css";
 
 // Visitors only download the landing page. The dashboard, the sign-in pages,
@@ -16,6 +17,7 @@ const Providers = lazy(providersModule);
 const Dashboard = lazy(() =>
   import("./dashboard-app").then((module) => ({ default: module.Dashboard })),
 );
+const DocsPage = lazy(() => import("./docs-page"));
 const SignInPage = lazy(() =>
   import("./dashboard/auth-pages").then((module) => ({ default: module.SignInPage })),
 );
@@ -44,7 +46,7 @@ function wantsSignIn(hash: string) {
 function LoadingScreen({ label }: { label: string }) {
   return (
     <main className="flex min-h-[100dvh] flex-col items-center justify-center gap-5 bg-ink p-6">
-      <PixelLogo label="Rinci Hub" mark width={36} />
+      <BrandMark size={36} />
       <p className="text-[13px] text-dim" role="status">
         {label}
       </p>
@@ -67,9 +69,11 @@ function App() {
   }, []);
 
   // The dashboard titles each page; signed out, go back to the plain name.
+  // The docs pages set their own title.
+  const onDocs = hash === docsPath || hash.startsWith(`${docsPath}/`);
   useEffect(() => {
-    if (!session) document.title = "Rinci Hub";
-  }, [session]);
+    if (!session && !onDocs) document.title = branding.name;
+  }, [session, onDocs]);
 
   // A stored API/service key wins; otherwise use the Better Auth session cookie.
   useEffect(() => {
@@ -96,9 +100,16 @@ function App() {
     setSession(null);
   }
 
+  // The docs are public and the same for everyone, signed in or not.
+  if (onDocs) {
+    return <DocsPage hash={hash} signedIn={Boolean(session)} />;
+  }
+
   const invitationId = inviteIdFromHash(hash);
   const resetting = hash.startsWith(resetPasswordPath);
-  const publicRoute = !wantsSignIn(hash) && !resetting && !invitationId;
+  // An install can turn the landing page off; visitors then land on sign-in.
+  const publicRoute =
+    branding.landing.enabled && !wantsSignIn(hash) && !resetting && !invitationId;
 
   // The landing page needs no session: show it at once instead of a loader.
   if (booting) {
@@ -147,10 +158,16 @@ function App() {
   return <Providers>{page}</Providers>;
 }
 
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <Suspense fallback={<LoadingScreen label="Loading" />}>
-      <App />
-    </Suspense>
-  </React.StrictMode>,
-);
+// Branding (name, logo, colours) is read once, before the first paint, so the
+// page never flashes the default look. A missing file costs one small request.
+void loadBranding()
+  .then(applyBranding)
+  .finally(() => {
+    createRoot(document.getElementById("root")!).render(
+      <React.StrictMode>
+        <Suspense fallback={<LoadingScreen label="Loading" />}>
+          <App />
+        </Suspense>
+      </React.StrictMode>,
+    );
+  });

@@ -40,6 +40,8 @@ export const EnvSchema = z.object({
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   DATABASE_URL: z.string().url().optional(),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(5),
+  /** Product name in emails the hub sends and in the API reference. */
+  APP_NAME: z.string().trim().min(1).max(60).default("Rinci Hub"),
   // ------------------------------------------------------- Better Auth
   /** Public URL of this API; OAuth callbacks are {BETTER_AUTH_URL}/api/identity/callback/{provider}. */
   BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),

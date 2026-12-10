@@ -2,6 +2,7 @@
 export const signInPath = "#/sign-in";
 export const resetPasswordPath = "#/reset-password";
 export const invitePathPrefix = "#/invite/";
+export const docsPath = "#/docs";
 
 /** Invitation id from `#/invite/<id>`, or null for other routes. */
 export function inviteIdFromHash(hash: string): string | null {

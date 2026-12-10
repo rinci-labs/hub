@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { PixelLogo, ScrambleText } from "@rinci/brand/react";
+import { ScrambleText } from "@rinci/brand/react";
+import { branding } from "@/branding";
+import { BrandMark } from "@/components/brand";
 import { useForm } from "@tanstack/react-form";
 import {
   useMutation,
@@ -186,7 +188,7 @@ function StatusBadge({
 function BrandLogo() {
   return (
     <span className="flex size-8 shrink-0 items-center justify-center">
-      <PixelLogo label="Rinci Hub" mark width={22} />
+      <BrandMark size={22} />
     </span>
   );
 }
@@ -850,14 +852,13 @@ function SendEmailPanel({
   const form = useForm({
     defaultValues: {
       to: "",
-      subject: "Rinci Hub email API test",
-      body: "Sent from the Rinci Hub dashboard.",
+      subject: `${branding.name} test email`,
+      body: `Sent from the ${branding.name} dashboard.`,
       html: false,
     },
     onSubmit: async ({ value }) => {
       setStatus(null);
       const result = await client.sendEmail({
-        from: "Rinci Hub <hello@mail.rin.ci>",
         to: value.to,
         subject: value.subject,
         ...(value.html ? { html: value.body } : { text: value.body }),
@@ -2300,13 +2301,13 @@ function DashboardSidebar({
       <SidebarHeader className="p-3">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" tooltip="Rinci Hub">
+            <SidebarMenuButton asChild size="lg" tooltip={branding.name}>
               <a href={dashboardPagePath("overview")}>
                 <BrandLogo />
                 <span className="grid gap-1 text-left">
-                  <span className="truncate font-medium">Rinci Hub</span>
+                  <span className="truncate font-medium">{branding.name}</span>
                   <span className="truncate text-[11.5px] text-faint">
-                    Email, AI and workflows
+                    {branding.tagline}
                   </span>
                 </span>
               </a>
@@ -2434,7 +2435,7 @@ export function Dashboard({
   }, [activePageMeta.managerOnly, manager]);
 
   useEffect(() => {
-    document.title = `${activePageMeta.label} | Rinci Hub`;
+    document.title = `${activePageMeta.label} | ${branding.name}`;
   }, [activePageMeta.label]);
 
   useEffect(() => {
