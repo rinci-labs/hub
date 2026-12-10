@@ -8,6 +8,9 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 - **Background Queues**: BullMQ workers backed by Dragonfly/Redis.
 - **Persistence**: Postgres via Drizzle ORM.
 - **Email Providers**: SMTP/Stalwart primary delivery with optional Zoho SMTP and Resend fallback.
+- **AI gateway**: One API (`/api/ai/chat`, streaming too) in front of Anthropic, OpenAI-compatible servers (OpenRouter, Groq, vLLM, Ollama) and Gemini, with per-tenant keys, fallback across providers, quotas and token/cost metering. See [docs/ai-hub.md](docs/ai-hub.md).
+- **Workflows**: DAGs of `llm`, `http`, `email` and `transform` steps with templated data passing, branching, retries and cron schedules, run on the queue.
+- **Usage metering**: Emails, AI calls, tasks and workflow runs recorded per tenant (`/api/usage`).
 - **Multi-tenant**: Organizations with members and roles, verified sender domains, and their own SMTP/Zoho/Resend providers. Every key, event and log belongs to one tenant. See [docs/multi-tenancy.md](docs/multi-tenancy.md).
 - **Auth Hub**: Service-key auth, generated per-user API keys bound to a tenant, and trusted SSO email headers.
 - **Dashboard APIs**: Usage, auth events, application logs, and email event history, scoped per tenant.
