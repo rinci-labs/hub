@@ -1,41 +1,28 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 
-import { QueuePublisher } from "../src/libs/queue-publisher";
-import { logger } from "../src/libs/logger";
+import { QueuePublisher, toBullId, type BullQueueLike } from "../src/libs/queue-publisher";
 
-const originalInfo = logger.info.bind(logger);
+type Call =
+  | { type: "add"; name: string; data: { ok: true }; opts?: unknown }
+  | { type: "scheduler"; id: string; repeat: unknown; template: unknown };
 
-afterEach(() => {
-  logger.info = originalInfo;
-});
+function fakeQueue(calls: Call[]): BullQueueLike<{ ok: true }> {
+  return {
+    add: async (name, data, opts) => {
+      calls.push({ type: "add", name, data, opts });
+    },
+    upsertJobScheduler: async (id, repeat, template) => {
+      calls.push({ type: "scheduler", id, repeat, template });
+    },
+  };
+}
 
 describe("QueuePublisher", () => {
-  it("maps cron and delayed schedules to BullMQ job options", async () => {
-    logger.info = (() => {}) as typeof logger.info;
-    const calls: Array<{
-      name: string;
-      data: { ok: true };
-      opts?: {
-        jobId?: string;
-        delay?: number;
-        repeat?: {
-          pattern: string;
-          tz?: string;
-          startDate?: string;
-          endDate?: string;
-          limit?: number;
-          immediately?: boolean;
-          key?: string;
-        };
-      };
-    }> = [];
+  it("maps cron schedules to BullMQ job schedulers and delays to job options", async () => {
+    const calls: Call[] = [];
     const publisher = new QueuePublisher<{ ok: true }>({
       bullQueueName: "task",
-      getBullQueue: async () => ({
-        add: async (name, data, opts) => {
-          calls.push({ name, data, opts });
-        },
-      }),
+      getBullQueue: async () => fakeQueue(calls),
     });
 
     await publisher.enqueue("webhook", { ok: true }, {
@@ -56,28 +43,36 @@ describe("QueuePublisher", () => {
 
     expect(calls).toEqual([
       {
-        name: "webhook",
-        data: { ok: true },
-        opts: {
-          jobId: "cron:job-1",
-          repeat: {
-            pattern: "*/15 * * * *",
-            tz: "Asia/Jakarta",
-            startDate: "2026-06-01T00:00:00.000Z",
-            endDate: "2026-06-30T00:00:00.000Z",
-            limit: 20,
-            immediately: true,
-            key: "daily-digest",
-          },
+        type: "scheduler",
+        id: "cron_job-1",
+        repeat: {
+          pattern: "*/15 * * * *",
+          tz: "Asia/Jakarta",
+          startDate: "2026-06-01T00:00:00.000Z",
+          endDate: "2026-06-30T00:00:00.000Z",
+          limit: 20,
+          immediately: true,
         },
+        template: { name: "webhook", data: { ok: true } },
       },
-      {
-        name: "webhook",
-        data: { ok: true },
-        opts: {
-          delay: 30000,
-        },
-      },
+      { type: "add", name: "webhook", data: { ok: true }, opts: { delay: 30000 } },
     ]);
+  });
+
+  it("strips colons from BullMQ ids", () => {
+    expect(toBullId("cron:tenant:key")).toBe("cron_tenant_key");
+  });
+
+  it("wraps queue failures in a queue error", async () => {
+    const publisher = new QueuePublisher<{ ok: true }>({
+      bullQueueName: "task",
+      getBullQueue: async () => {
+        throw new Error("redis down");
+      },
+    });
+
+    await expect(publisher.enqueue("webhook", { ok: true })).rejects.toMatchObject({
+      code: "QUEUE_ERROR",
+    });
   });
 });

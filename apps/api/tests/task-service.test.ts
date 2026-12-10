@@ -186,7 +186,7 @@ const eventReminderTaskExample = {
     metadata: { eventId: "event-1" },
   },
   schedule: {
-    eventEndsAt: "2026-06-05T12:00:00.000Z",
+    eventEndsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
     offsetsBeforeEnd: [43200, 21600, 10800, 3600, 1800, 0],
     dailyIntervalSeconds: 86400,
     runImmediately: true,
@@ -215,7 +215,7 @@ describe("TaskService event-reminder mode", () => {
     expect(call.payload.schedule?.offsetsBeforeEnd).toEqual([
       43200, 21600, 10800, 3600, 1800, 0,
     ]);
-    expect(call.payload.schedule?.eventEndsAt).toBe("2026-06-05T12:00:00.000Z");
+    expect(call.payload.schedule?.eventEndsAt).toBe(eventReminderTaskExample.schedule.eventEndsAt);
     expect(typeof call.payload.schedule?.reminderCreatedAt).toBe("string");
   });
 

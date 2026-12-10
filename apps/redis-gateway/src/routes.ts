@@ -100,7 +100,8 @@ async function handleClusterOp(
 
 export async function handleRequest(req: Request, ctx: RouteContext): Promise<Response> {
   const url = new URL(req.url);
-  const { pathname, method } = url;
+  const { pathname } = url;
+  const method = req.method;
 
   if (method === "GET" && pathname === "/health") {
     const clusters = await ctx.pool.healthCheck();

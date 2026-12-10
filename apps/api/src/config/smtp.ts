@@ -1,4 +1,4 @@
-import nodemailer, { type Transporter } from "nodemailer";
+import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import type { SmtpCredentials } from "./env";
 
 export interface SmtpServerConfig {
@@ -32,7 +32,7 @@ export class SmtpTransport {
     });
   }
 
-  send(options: nodemailer.SendMailOptions) {
+  send(options: SendMailOptions) {
     // Envelope MAIL FROM must be the authenticated account, otherwise the
     // mail server rejects (e.g. Stalwart 501 5.5.4 "not allowed to send from
     // this address"). The requested `from` is preserved as the header From.
