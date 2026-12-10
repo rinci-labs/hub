@@ -2,6 +2,7 @@
   "name": "@rinci/hub-api",
   "type": "module",
   "private": true,
+  "license": "AGPL-3.0-only",
   "exports": {
     ".": {
       "types": "./src/app.ts",
