@@ -16,10 +16,18 @@ function getPath(request: Request): string {
   return new URL(request.url).pathname;
 }
 
+/**
+ * Hooks are "scoped" so they apply to the routes of every controller that
+ * uses this plugin. Without a scope Elysia keeps hooks local to the plugin
+ * itself, which has no routes: the IP limit and usage recording never ran.
+ */
 export const authHub = new Elysia({ name: "auth-hub" })
   .use(authMacro)
-  .onBeforeHandle(async ({ request, set }) => {
-    const ip = AuthManager.getRequestMeta(request).ip ?? "unknown";
+  .onBeforeHandle({ as: "scoped" }, async ({ request, set }) => {
+    // Callers with no client address (in-cluster, local) would all share one
+    // bucket; they are still covered by the per-key and per-tenant limits.
+    const ip = AuthManager.getRequestMeta(request).ip;
+    if (!ip) return;
     const rate = await authRateLimiter.increment(ip);
 
     set.headers["x-ratelimit-limit"] = String(rate.limit);
@@ -35,18 +43,18 @@ export const authHub = new Elysia({ name: "auth-hub" })
       );
     }
   })
-  .derive(({ request }) => ({
+  .derive({ as: "scoped" }, ({ request }) => ({
     requestMeta: {
       startedAt: Date.now(),
       ...AuthManager.getRequestMeta(request),
     },
   }))
-  .onAfterHandle(async (ctx) => {
+  .onAfterHandle({ as: "scoped" }, (ctx) => {
     const auth = (ctx as typeof ctx & { auth?: AuthContext }).auth;
     if (!auth) return;
 
     const statusCode = Number(ctx.set.status ?? 200);
-    await AuthRepository.safe(
+    void AuthRepository.safe(
       AuthRepository.recordUsage({
         auth,
         requestId: ctx.requestMeta.requestId,
@@ -61,7 +69,7 @@ export const authHub = new Elysia({ name: "auth-hub" })
       undefined,
     );
   })
-  .onError(async (ctx) => {
+  .onError({ as: "scoped" }, (ctx) => {
     const typedCtx = ctx as typeof ctx & {
       auth?: AuthContext;
       requestMeta?: { startedAt: number; requestId: string; ip?: string | null; userAgent?: string | null };
@@ -73,7 +81,7 @@ export const authHub = new Elysia({ name: "auth-hub" })
     const statusCode = ctx.error instanceof AppError ? ctx.error.statusCode : 500;
     const errorCode = ctx.error instanceof AppError ? ctx.error.code : null;
 
-    await AuthRepository.safe(
+    void AuthRepository.safe(
       AuthRepository.recordUsage({
         auth,
         requestId: meta.requestId,

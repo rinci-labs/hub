@@ -20,7 +20,7 @@ import {
   dashboardUrl,
   readCallbackParam,
 } from "../auth-client";
-import { signInPath } from "../landing";
+import { invitePathPrefix, resetPasswordPath, signInPath } from "../paths";
 import { loadSession, rememberTenant, tokenKey } from "../session";
 import { dashboardPagePath } from "./routes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -36,16 +36,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export const resetPasswordPath = "#/reset-password";
-export const invitePathPrefix = "#/invite/";
 const minPasswordLength = 10;
-
-/** Invitation id from `#/invite/<id>`, or null for other routes. */
-export function inviteIdFromHash(hash: string): string | null {
-  if (!hash.startsWith(invitePathPrefix)) return null;
-  const id = hash.slice(invitePathPrefix.length).split(/[?/]/)[0];
-  return id ? decodeURIComponent(id) : null;
-}
 
 function brandDelay(ms: number) {
   return { "--brand-delay": `${ms}ms` } as React.CSSProperties;
@@ -71,7 +62,7 @@ function callbackErrorText(code: string): string {
   }
 }
 
-/** Two-column brand shell shared by the sign-in, reset and invite pages. */
+/** Centered card shared by the sign-in, reset and invite pages. */
 function AuthShell({
   eyebrow,
   title,
@@ -84,61 +75,28 @@ function AuthShell({
   children: React.ReactNode;
 }) {
   return (
-    <main className="grid min-h-[100dvh] bg-ink lg:grid-cols-[minmax(0,1fr)_480px]">
-      <section className="relative isolate hidden overflow-hidden border-r border-line p-10 lg:flex lg:flex-col lg:justify-between">
-        <div className="ascii-backdrop absolute inset-0 -z-10">
-          <AsciiField />
-        </div>
-        <a
-          aria-label="Rinci Hub home"
-          className="brand-in flex w-fit items-center gap-3"
-          href="#/"
-          style={brandDelay(60)}
-        >
-          <PixelLogo label="Rinci" width={82} />
-          <span className="pixel-type text-[11px] text-signal">Hub</span>
-        </a>
-        <div className="brand-in max-w-xl" style={brandDelay(160)}>
-          <p className="pixel-type mb-4 text-[11px] text-faint">
-            Transactional email API
-          </p>
-          <h1 className="max-w-[18ch] text-[40px] leading-[1.08] font-medium tracking-tight text-balance">
-            Sends, API usage and failed deliveries in one place.
-          </h1>
-        </div>
-        <dl className="brand-in grid max-w-xl" style={brandDelay(260)}>
-          {[
-            ["Email API", "Queue requests and inspect delivery state"],
-            ["Provider routing", "Manage SMTP, Zoho, and Resend failover"],
-            ["Audit logs", "Track API errors and failed sends"],
-          ].map(([label, value]) => (
-            <div
-              className="flex items-center justify-between gap-4 border-t border-line py-3"
-              key={label}
-            >
-              <dt className="pixel-type text-[11px] text-paper">{label}</dt>
-              <dd className="text-right text-sm text-dim">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <section className="flex items-center justify-center px-4 py-10 sm:p-8">
-        <div className="brand-in w-full max-w-sm" style={brandDelay(120)}>
-          <a
-            aria-label="Rinci Hub home"
-            className="mb-10 flex w-fit items-center gap-3 lg:hidden"
-            href="#/"
-          >
-            <PixelLogo label="Rinci" width={72} />
-            <span className="pixel-type text-[11px] text-signal">Hub</span>
-          </a>
-          <p className="pixel-type text-[11px] text-faint">{eyebrow}</p>
-          <h2 className="mt-3 text-[28px] leading-tight font-medium tracking-tight">
-            {title}
-          </h2>
-          <div className="mt-2 text-sm text-dim">{description}</div>
-          <div className="mt-8">{children}</div>
-        </div>
+    <main className="relative isolate flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden bg-ink px-4 py-10">
+      {/* The brand mark, faint, behind the form. Decoration only. */}
+      <div aria-hidden="true" className="ascii-backdrop absolute inset-0 -z-10 hidden sm:block">
+        <AsciiField />
+      </div>
+      <a
+        aria-label="Rinci Hub home"
+        className="brand-in mb-8 flex items-center gap-3"
+        href="#/"
+        style={brandDelay(60)}
+      >
+        <PixelLogo label="Rinci" width={76} />
+        <span className="pixel-type text-[11px] text-signal">Hub</span>
+      </a>
+      <section
+        aria-label={eyebrow}
+        className="brand-in w-full max-w-[420px] rounded-2xl border border-line bg-ink-2/95 p-6 sm:p-8"
+        style={brandDelay(140)}
+      >
+        <h1 className="text-[24px] leading-tight font-medium tracking-tight">{title}</h1>
+        <div className="mt-2 text-sm text-dim">{description}</div>
+        <div className="mt-7">{children}</div>
       </section>
     </main>
   );

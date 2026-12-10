@@ -666,12 +666,192 @@ export function TenantPage({
     );
   }
 
+  return <TenantSections cacheKey={cacheKey} client={client} session={session} />;
+}
+
+type TenantTab = "sending" | "people";
+
+/**
+ * What a tenant still has to set up before it can send, worked out from the
+ * same queries the cards below use (so nothing is fetched twice).
+ */
+function TenantSummary({
+  client,
+  session,
+  cacheKey,
+  onOpen,
+}: {
+  client: ApiClient;
+  session: AuthSession;
+  cacheKey: string;
+  onOpen: (tab: TenantTab) => void;
+}) {
+  const tenantQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "current"],
+    queryFn: () => client.currentTenant(),
+  });
+  const domainsQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "domains"],
+    queryFn: () => client.tenantDomains(),
+  });
+  const providersQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "providers"],
+    queryFn: () => client.tenantProviders(),
+  });
+  const membersQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "members"],
+    queryFn: () => client.tenantMembers(),
+  });
+
+  const tenant = tenantQuery.data;
+  const settings = tenant?.settings ?? {};
+  const domains = domainsQuery.data?.domains ?? [];
+  const providers = providersQuery.data?.providers ?? [];
+  const members = membersQuery.data?.members ?? [];
+  const verifiedDomains = domains.filter((domain) => domain.status === "verified").length;
+  const activeProviders = providers.filter((provider) => provider.enabled).length;
+  const loading = tenantQuery.isLoading || domainsQuery.isLoading || providersQuery.isLoading;
+
+  const steps: Array<{ label: string; detail: string; done: boolean; tab: TenantTab }> = [
+    {
+      label: "Verify a sender domain",
+      detail:
+        settings.enforceVerifiedDomains === false
+          ? "Not required for this tenant: it may send from any address."
+          : verifiedDomains > 0
+            ? `${verifiedDomains} verified${domains.length > verifiedDomains ? `, ${domains.length - verifiedDomains} waiting for DNS` : ""}.`
+            : domains.length > 0
+              ? "Added, waiting for the DNS record. Email from it is refused until then."
+              : "Email can only be sent from a domain you have proven you own.",
+      done: settings.enforceVerifiedDomains === false || verifiedDomains > 0,
+      tab: "sending",
+    },
+    {
+      label: "Connect an email provider",
+      detail:
+        activeProviders > 0
+          ? `${activeProviders} active. Lower priority numbers are tried first.`
+          : settings.allowPlatformProviders
+            ? "Using the platform's providers. Add your own to send through your account."
+            : "No provider yet, so emails from this tenant cannot be delivered.",
+      done: activeProviders > 0 || settings.allowPlatformProviders === true,
+      tab: "sending",
+    },
+    {
+      label: "Invite your team",
+      detail:
+        members.length > 1
+          ? `${members.length} members.`
+          : "You are the only member. Invite people by email and pick their role.",
+      done: members.length > 1,
+      tab: "people",
+    },
+  ];
+  const remaining = steps.filter((step) => !step.done).length;
+
+  return (
+    <Card className="shadow-none">
+      <CardHeader className="gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+        <div className="min-w-0">
+          <CardTitle className="truncate text-xl">{tenant?.name ?? session.tenant?.name}</CardTitle>
+          <CardDescription className="mt-1">
+            <code className="font-mono text-[12.5px]">{tenant?.slug ?? session.tenant?.slug}</code>
+            {" · "}
+            You are {session.platformAdmin ? "a platform admin" : `its ${session.tenant?.role}`}.
+          </CardDescription>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {tenant?.status === "suspended" ? <Badge variant="destructive">Suspended</Badge> : null}
+          {!loading ? (
+            <Badge variant={remaining === 0 ? "default" : "outline"}>
+              {remaining === 0 ? "Ready to send" : `${remaining} step${remaining === 1 ? "" : "s"} left`}
+            </Badge>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent>
+        <ErrorLine error={tenantQuery.error} />
+        <ol className="grid gap-2 md:grid-cols-3">
+          {steps.map((step) => (
+            <li key={step.label}>
+              <button
+                className="flex h-full w-full items-start gap-3 rounded-lg border border-line p-3 text-left transition-colors hover:border-signal/60 focus-visible:border-signal"
+                onClick={() => onOpen(step.tab)}
+                type="button"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border ${
+                    step.done ? "border-signal bg-signal text-ink" : "border-line text-transparent"
+                  }`}
+                >
+                  <CheckIcon className="size-3" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">
+                    {step.label}
+                    <span className="sr-only">{step.done ? " (done)" : " (to do)"}</span>
+                  </span>
+                  <span className="mt-1 block text-[13px] leading-snug text-muted-foreground">
+                    {loading ? "Checking…" : step.detail}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TenantSections({
+  client,
+  session,
+  cacheKey,
+}: {
+  client: ApiClient;
+  session: AuthSession;
+  cacheKey: string;
+}) {
+  const [tab, setTab] = useState<TenantTab>("sending");
+  const tabs: Array<{ id: TenantTab; label: string }> = [
+    { id: "sending", label: "Sending" },
+    { id: "people", label: "People" },
+  ];
+
   return (
     <div className="grid gap-4">
-      <DomainsCard cacheKey={cacheKey} client={client} />
-      <ProvidersCard cacheKey={cacheKey} client={client} />
-      <MembersCard cacheKey={cacheKey} client={client} session={session} />
-      <InvitationsCard cacheKey={cacheKey} client={client} session={session} />
+      <TenantSummary cacheKey={cacheKey} client={client} onOpen={setTab} session={session} />
+      <div aria-label="Tenant sections" className="flex gap-1 border-b border-line" role="tablist">
+        {tabs.map((item) => (
+          <button
+            aria-selected={tab === item.id}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+              tab === item.id
+                ? "border-signal text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+            key={item.id}
+            onClick={() => setTab(item.id)}
+            role="tab"
+            type="button"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {tab === "sending" ? (
+        <>
+          <DomainsCard cacheKey={cacheKey} client={client} />
+          <ProvidersCard cacheKey={cacheKey} client={client} />
+        </>
+      ) : (
+        <>
+          <MembersCard cacheKey={cacheKey} client={client} session={session} />
+          <InvitationsCard cacheKey={cacheKey} client={client} session={session} />
+        </>
+      )}
     </div>
   );
 }

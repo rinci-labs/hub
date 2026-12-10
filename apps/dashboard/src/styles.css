@@ -12,6 +12,12 @@
 /* The shadcn tokens, pointed at the brand colours. */
 :root {
   color-scheme: dark;
+  /* Readability: the brand's faint grey is 3.4:1 on ink, too low for the
+     small labels a dashboard is full of. This one is 5:1 (WCAG AA). Both
+     overrides can go once the brand release with rinci-labs/brand#1 is in. */
+  --rinci-faint: #7f857d;
+  /* Hairlines a touch lighter so card edges are visible on ink. */
+  --rinci-line: #242824;
   --background: var(--rinci-ink);
   --foreground: var(--rinci-paper);
   --card: var(--rinci-ink-2);
@@ -82,16 +88,18 @@
   --font-sans: var(--font-brand);
   --font-mono: var(--font-brand-mono);
   --font-heading: var(--font-brand);
-  /* All-sharp. Pixels do not have rounded corners. */
-  --radius: 0px;
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-2xl: 0px;
-  --radius-3xl: 0px;
-  --radius-4xl: 0px;
+  /* Soft corners on one scale: controls 8px, cards 14px, pills for badges.
+     Reads the brand package's scale (rinci-labs/brand#1) once a release
+     ships it; the fallbacks are the same values. */
+  --radius: var(--rinci-radius-lg, 10px);
+  --radius-xs: var(--rinci-radius-xs, 4px);
+  --radius-sm: var(--rinci-radius-sm, 6px);
+  --radius-md: var(--rinci-radius-md, 8px);
+  --radius-lg: var(--rinci-radius-lg, 10px);
+  --radius-xl: var(--rinci-radius-xl, 14px);
+  --radius-2xl: var(--rinci-radius-2xl, 18px);
+  --radius-3xl: 22px;
+  --radius-4xl: 999px;
 }
 
 @layer base {
@@ -126,38 +134,16 @@
   }
 }
 
-/* Landing hero ASCII: a clear hole behind the copy; the field frames the edges. */
-@utility ascii-hero {
-  opacity: 0.4;
-  -webkit-mask-image:
-    radial-gradient(ellipse 95% 85% at 50% 36%, transparent 0%, transparent 48%, rgb(0 0 0 / 0.25) 68%, #000 100%),
-    linear-gradient(to bottom, #000 42%, transparent 88%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    radial-gradient(ellipse 95% 85% at 50% 36%, transparent 0%, transparent 48%, rgb(0 0 0 / 0.25) 68%, #000 100%),
-    linear-gradient(to bottom, #000 42%, transparent 88%);
-  mask-composite: intersect;
-}
-
-/* Soft ink pool behind the hero type, so dim text stays readable. */
-@layer components {
-  .hero-copy {
-    isolation: isolate;
-  }
-
-  .hero-copy::before {
-    content: "";
-    position: absolute;
-    inset: -18% -18% -10%;
-    z-index: -1;
-    background: radial-gradient(ellipse 78% 72% at 50% 40%, var(--color-ink) 0%, var(--color-ink) 55%, transparent 78%);
-    pointer-events: none;
-  }
-}
-
-/* Login ASCII: the field frames the right edge and fades out behind the copy. */
+/* Sign-in ASCII: the mark sits behind the form, faint, fading to the edges. */
 @utility ascii-backdrop {
-  opacity: 0.45;
-  -webkit-mask-image: linear-gradient(to right, transparent 10%, #000 70%);
-  mask-image: linear-gradient(to right, transparent 10%, #000 70%);
+  opacity: 0.22;
+  -webkit-mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%);
+  mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%);
+}
+
+/* Landing hero ASCII: fills the right of the hero and fades out towards the copy. */
+@utility ascii-hero {
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, transparent 38%, #000 78%);
+  mask-image: linear-gradient(to right, transparent 0%, transparent 38%, #000 78%);
 }
