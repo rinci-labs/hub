@@ -31,7 +31,7 @@ export const authHub = new Elysia({ name: "auth-hub" })
       set.headers["retry-after"] = String(rate.retryAfterSec);
       return createErrorResponse(
         ErrorResponses.validationError("Too many requests, slow down"),
-        request.url,
+        request,
       );
     }
   })

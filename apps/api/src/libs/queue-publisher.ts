@@ -2,28 +2,27 @@ import { ErrorResponses } from "./errors";
 import { logger } from "./logger";
 import type { TaskSchedule } from "../modules/tasks/schema";
 
-type BullQueueLike<T> = {
-  add: (
-    name: string,
-    data: T,
-    opts?: BullJobOptions,
-  ) => Promise<unknown>;
-};
-
-type BullJobOptions = {
+export type BullJobOptions = {
   jobId?: string;
   delay?: number;
-  repeat?: BullRepeatOptions;
 };
 
-type BullRepeatOptions = {
+export type BullSchedulerRepeatOptions = {
   pattern: string;
   tz?: string;
   startDate?: string;
   endDate?: string;
   limit?: number;
   immediately?: boolean;
-  key?: string;
+};
+
+export type BullQueueLike<T> = {
+  add: (name: string, data: T, opts?: BullJobOptions) => Promise<unknown>;
+  upsertJobScheduler: (
+    schedulerId: string,
+    repeat: BullSchedulerRepeatOptions,
+    template: { name: string; data: T },
+  ) => Promise<unknown>;
 };
 
 type QueuePublisherOptions<T> = {
@@ -31,9 +30,32 @@ type QueuePublisherOptions<T> = {
   getBullQueue: () => Promise<BullQueueLike<T>>;
 };
 
+/**
+ * BullMQ job and scheduler ids must not contain ":" (it is the Redis key
+ * separator BullMQ uses internally).
+ */
+export function toBullId(value: string): string {
+  return value.replaceAll(":", "_");
+}
+
+export function toSchedulerRepeat(schedule: TaskSchedule & { cron: string }): BullSchedulerRepeatOptions {
+  const repeat: BullSchedulerRepeatOptions = { pattern: schedule.cron };
+  if (schedule.timezone) repeat.tz = schedule.timezone;
+  if (schedule.startAt) repeat.startDate = schedule.startAt;
+  if (schedule.endAt) repeat.endDate = schedule.endAt;
+  if (schedule.limit) repeat.limit = schedule.limit;
+  if (schedule.runImmediately) repeat.immediately = true;
+  return repeat;
+}
+
 export class QueuePublisher<T> {
   constructor(private readonly options: QueuePublisherOptions<T>) {}
 
+  /**
+   * Queue a one-off job, a delayed job, or (when `schedule.cron` is set) upsert
+   * a BullMQ Job Scheduler. BullMQ 6 removed legacy repeatable jobs; schedulers
+   * are idempotent by id, so re-sending the same task updates it in place.
+   */
   async enqueue(
     name: string,
     payload: T,
@@ -43,61 +65,32 @@ export class QueuePublisher<T> {
       logContext?: Record<string, unknown>;
     },
   ): Promise<void> {
+    const log = logger.child({ queue: this.options.bullQueueName, ...opts?.logContext });
+
     try {
       const bullQueue = await this.options.getBullQueue();
-      const jobOptions: BullJobOptions = {};
-      if (opts?.jobId) jobOptions.jobId = opts.jobId;
-      if (opts?.schedule?.delaySeconds) {
-        jobOptions.delay = opts.schedule.delaySeconds * 1000;
-      }
-      if (opts?.schedule?.cron) {
-        jobOptions.repeat = {
-          pattern: opts.schedule.cron,
-        };
-        if (opts.schedule.timezone) {
-          jobOptions.repeat.tz = opts.schedule.timezone;
-        }
-        if (opts.schedule.startAt) {
-          jobOptions.repeat.startDate = opts.schedule.startAt;
-        }
-        if (opts.schedule.endAt) {
-          jobOptions.repeat.endDate = opts.schedule.endAt;
-        }
-        if (opts.schedule.limit) {
-          jobOptions.repeat.limit = opts.schedule.limit;
-        }
-        if (opts.schedule.runImmediately) {
-          jobOptions.repeat.immediately = true;
-        }
-        if (opts.schedule.key) {
-          jobOptions.repeat.key = opts.schedule.key;
-        }
+      const schedule = opts?.schedule;
+
+      if (schedule?.cron) {
+        const schedulerId = toBullId(opts?.jobId ?? `${name}-${schedule.key ?? schedule.cron}`);
+        await bullQueue.upsertJobScheduler(
+          schedulerId,
+          toSchedulerRepeat(schedule as TaskSchedule & { cron: string }),
+          { name, data: payload },
+        );
+        log.info({ schedulerId, cron: schedule.cron }, "Job scheduler upserted");
+        return;
       }
 
-      await bullQueue.add(
-        name,
-        payload,
-        Object.keys(jobOptions).length ? jobOptions : undefined,
-      );
-      logger.info(
-        {
-          queue: this.options.bullQueueName,
-          jobId: opts?.jobId,
-          ...opts?.logContext,
-        },
-        "Job queued to BullMQ",
-      );
+      const jobOptions: BullJobOptions = {};
+      if (opts?.jobId) jobOptions.jobId = toBullId(opts.jobId);
+      if (schedule?.delaySeconds) jobOptions.delay = schedule.delaySeconds * 1000;
+
+      await bullQueue.add(name, payload, Object.keys(jobOptions).length ? jobOptions : undefined);
+      log.info({ jobId: jobOptions.jobId, delayMs: jobOptions.delay }, "Job queued");
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : "Unknown error";
-      logger.error(
-        {
-          queue: this.options.bullQueueName,
-          error: errorMsg,
-          stack: error instanceof Error ? error.stack : undefined,
-          ...opts?.logContext,
-        },
-        "Failed to queue job",
-      );
+      log.error({ err: error }, "Failed to queue job");
       throw ErrorResponses.queueError(errorMsg);
     }
   }

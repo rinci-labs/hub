@@ -23,10 +23,14 @@ All application routes are under `/api`.
 Every `/api/*` route requires one of these:
 
 - `Authorization: Bearer <SERVICE_KEY>`
-- `Authorization: Bearer <generated hub API key>`
-- A trusted SSO email header configured by `AUTH_SSO_EMAIL_HEADERS`
+- `Authorization: Bearer <generated hub API key>` (`hub_...`)
+- A Better Auth session cookie (dashboard users)
 
-For server-to-server integrations, use a generated hub API key when possible. Use `SERVICE_KEY` for bootstrap/admin flows.
+For server-to-server integrations, use a generated hub API key when possible. Use `SERVICE_KEY` for bootstrap/admin flows. Trusted SSO headers (Cloudflare Access) no longer authenticate anything.
+
+Dashboard sign-in is handled by Better Auth, mounted at `/api/identity`: email + password (email verification required, reset by email), Google and GitHub. API keys are verified by Better Auth's api-key plugin; existing `hub_...` keys keep working. Existing users have no password: they sign in with Google/GitHub using the same email (accounts link automatically) or use "Forgot password" to set one.
+
+Hub is multi-tenant. An API key always acts on the tenant it was created in. Signed-in users and service-key callers choose a tenant with `x-tenant-id: <tenant id or slug>` (the service key defaults to the `default` tenant). New tenants can only send from DNS-verified domains through their own providers. See [multi-tenancy.md](multi-tenancy.md) for tenants, domains, providers, limits and log fields.
 
 ## Environment Setup
 
@@ -47,6 +51,23 @@ DATABASE_URL=postgres://hub:<password>@postgres.mail.svc.cluster.local:5432/hub
 SMTP_HOST=stalwart.mail.svc.cluster.local
 SMTP_PORT=587
 ```
+
+Sign-in settings (Better Auth):
+
+```bash
+BETTER_AUTH_URL=https://hub.rin.ci
+BETTER_AUTH_SECRET=<32+ random characters>
+DASHBOARD_URL=https://in.rin.ci # set to your dashboard URL
+AUTH_TRUSTED_ORIGINS=https://in.rin.ci # set to your dashboard URL
+AUTH_COOKIE_DOMAIN=rin.ci
+AUTH_DISABLE_SIGNUP=false
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+```
+
+`BETTER_AUTH_URL` is the public API URL; register `{BETTER_AUTH_URL}/api/identity/callback/google` and `{BETTER_AUTH_URL}/api/identity/callback/github` as the OAuth callback URLs. `BETTER_AUTH_SECRET` is required in production and must stay stable. `DASHBOARD_URL` is used in verification, password-reset and invitation emails. Sessions are cookies: when the dashboard and API are on different subdomains, set `AUTH_COOKIE_DOMAIN` to the parent domain and list the dashboard origin(s) in `AUTH_TRUSTED_ORIGINS` (comma separated). Each social provider is enabled only when both its client id and secret are set. `AUTH_DISABLE_SIGNUP=true` turns off email + password self sign-up (invitations and social sign-in still work).
 
 `mail/dragonfly-secret` keeps `INTERNAL_REDIS_URL` for Hub pods. Do not expose Redis through the server public IP.
 
@@ -198,3 +219,5 @@ Successful enqueue response:
 ## Production Notes
 
 Set secrets with Kubernetes secrets or GitHub Actions secrets.
+
+The API and worker pods run a `migrate` init container (`bun run src/db/migrate.ts`) that applies pending DB migrations and converts legacy BullMQ repeatable cron tasks before the new version starts. The deploy workflow updates its image too.

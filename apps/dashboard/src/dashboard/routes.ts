@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   BarChart3Icon,
+  Building2Icon,
   FileTextIcon,
   GaugeIcon,
   MailIcon,
@@ -13,6 +14,7 @@ export type DashboardPage =
   | "overview"
   | "analytics"
   | "users"
+  | "tenant"
   | "emails"
   | "usage"
   | "logs"
@@ -42,6 +44,13 @@ export const dashboardPages: Array<{
     label: "Users",
     description: "Accounts, keys, and recorded activity",
     icon: UsersIcon,
+    managerOnly: true,
+  },
+  {
+    id: "tenant",
+    label: "Tenant",
+    description: "Sender domains, email providers and members",
+    icon: Building2Icon,
     managerOnly: true,
   },
   {

@@ -115,6 +115,8 @@ export type EmailModel = {
 
 export type EmailSendJob = EmailModel["sendBody"] & {
   html?: string;
+  /** Owning tenant. Jobs queued before multi-tenancy have none (default tenant). */
+  tenantId?: string | null;
   requestId?: string | null;
   userId?: string | null;
   apiKeyId?: string | null;

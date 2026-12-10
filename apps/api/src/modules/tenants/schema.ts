@@ -1,0 +1,173 @@
+import { z } from "zod";
+import { SLUG_PATTERN } from "./policy";
+
+const TenantRoleSchema = z.enum(["owner", "admin", "member"]);
+const ProviderTypeSchema = z.enum(["smtp", "zoho", "resend"]);
+
+const TenantSettingsSchema = z
+  .object({
+    requestsPerMinute: z.number().int().min(1).max(100_000).optional(),
+    emailsPerMinute: z.number().int().min(1).max(100_000).optional(),
+    allowPlatformProviders: z.boolean().optional(),
+    enforceVerifiedDomains: z.boolean().optional(),
+    allowAdhocSmtp: z.boolean().optional(),
+  })
+  .strict();
+
+const TenantSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  status: z.enum(["active", "suspended"]),
+  settings: TenantSettingsSchema,
+  role: TenantRoleSchema.nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+const MemberSchema = z.object({
+  userId: z.string(),
+  email: z.string(),
+  name: z.string().nullable(),
+  status: z.enum(["active", "disabled"]),
+  role: TenantRoleSchema,
+  apiKeyCount: z.number(),
+  joinedAt: z.string().datetime(),
+  lastSeenAt: z.string().datetime().nullable(),
+});
+
+const DomainSchema = z.object({
+  id: z.string(),
+  domain: z.string(),
+  status: z.enum(["pending", "verified"]),
+  verifiedAt: z.string().datetime().nullable(),
+  createdAt: z.string().datetime(),
+  verification: z.object({
+    type: z.literal("TXT"),
+    name: z.string(),
+    value: z.string(),
+  }),
+});
+
+const ProviderConfigSchema = z
+  .object({
+    host: z.string().min(1).max(253).optional(),
+    port: z.number().int().min(1).max(65535).optional(),
+    user: z.string().min(1).max(320).optional(),
+    endpoint: z.string().url().optional(),
+    defaultFrom: z.string().min(3).max(320).optional(),
+  })
+  .strict();
+
+const ProviderSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: ProviderTypeSchema,
+  priority: z.number(),
+  enabled: z.boolean(),
+  config: ProviderConfigSchema,
+  hasSecret: z.boolean(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+const InvitationSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  role: TenantRoleSchema,
+  status: z.string(),
+  expiresAt: z.string().datetime(),
+  createdAt: z.string().datetime(),
+});
+
+export const TenantModel = {
+  tenant: TenantSchema,
+  listQuery: z.object({
+    all: z
+      .union([z.boolean(), z.enum(["true", "false"])])
+      .transform((value) => value === true || value === "true")
+      .optional(),
+  }),
+  listResponse: z.object({ tenants: z.array(TenantSchema) }),
+  createBody: z.object({
+    name: z.string().trim().min(1).max(120),
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(SLUG_PATTERN, "Slug must be 1-48 lowercase letters, digits or dashes")
+      .optional(),
+    settings: TenantSettingsSchema.optional(),
+  }),
+  updateBody: z
+    .object({
+      name: z.string().trim().min(1).max(120).optional(),
+      status: z.enum(["active", "suspended"]).optional(),
+      settings: TenantSettingsSchema.optional(),
+    })
+    .strict(),
+  idParams: z.object({ id: z.string().min(1) }),
+  userParams: z.object({ userId: z.string().uuid() }),
+  membersResponse: z.object({ members: z.array(MemberSchema) }),
+  addMemberBody: z.object({
+    email: z.string().email(),
+    name: z.string().trim().min(1).max(120).optional(),
+    role: TenantRoleSchema.default("member"),
+  }),
+  updateMemberBody: z.object({ role: TenantRoleSchema }),
+  member: MemberSchema,
+  domain: DomainSchema,
+  domainsResponse: z.object({ domains: z.array(DomainSchema) }),
+  addDomainBody: z.object({ domain: z.string().trim().min(3).max(253) }),
+  invitation: InvitationSchema,
+  invitationsResponse: z.object({ invitations: z.array(InvitationSchema) }),
+  inviteBody: z.object({
+    email: z.string().email(),
+    role: TenantRoleSchema.default("member"),
+  }),
+  provider: ProviderSchema,
+  providersResponse: z.object({ providers: z.array(ProviderSchema) }),
+  createProviderBody: z
+    .object({
+      name: z.string().trim().min(1).max(64),
+      type: ProviderTypeSchema,
+      priority: z.number().int().min(0).max(1000).default(0),
+      enabled: z.boolean().default(true),
+      config: ProviderConfigSchema.default({}),
+      /** SMTP password, or the API key for Resend. Stored encrypted. */
+      secret: z.string().min(1).max(4096),
+    })
+    .superRefine((value, ctx) => {
+      if (value.type !== "resend" && (!value.config.host || !value.config.port || !value.config.user)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "SMTP providers need config.host, config.port and config.user",
+          path: ["config"],
+        });
+      }
+    }),
+  updateProviderBody: z
+    .object({
+      name: z.string().trim().min(1).max(64).optional(),
+      priority: z.number().int().min(0).max(1000).optional(),
+      enabled: z.boolean().optional(),
+      config: ProviderConfigSchema.optional(),
+      secret: z.string().min(1).max(4096).optional(),
+    })
+    .strict(),
+  deletedResponse: z.object({ deleted: z.literal(true) }),
+};
+
+export type TenantModel = {
+  tenant: z.infer<typeof TenantModel.tenant>;
+  createBody: z.infer<typeof TenantModel.createBody>;
+  updateBody: z.infer<typeof TenantModel.updateBody>;
+  member: z.infer<typeof TenantModel.member>;
+  addMemberBody: z.infer<typeof TenantModel.addMemberBody>;
+  invitation: z.infer<typeof TenantModel.invitation>;
+  inviteBody: z.infer<typeof TenantModel.inviteBody>;
+  domain: z.infer<typeof TenantModel.domain>;
+  provider: z.infer<typeof TenantModel.provider>;
+  createProviderBody: z.infer<typeof TenantModel.createProviderBody>;
+  updateProviderBody: z.infer<typeof TenantModel.updateProviderBody>;
+};

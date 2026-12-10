@@ -1,6 +1,7 @@
 {
   "name": "@rinci/api-client",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": {
@@ -13,6 +14,6 @@
     "@elysia/eden": "1.4.10"
   },
   "devDependencies": {
-    "typescript": "^6.0.3"
+    "typescript": "^7.0.2"
   }
 }

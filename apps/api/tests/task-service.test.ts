@@ -52,6 +52,7 @@ const auth: AuthContext = {
   provider: "internal",
   apiKeyId: "key-1",
   scopes: ["tasks:enqueue"],
+  tenant: { id: "tenant-1", slug: "acme", name: "Acme", role: "member", settings: {} },
 };
 
 const digestNotificationTaskExample = {
@@ -116,7 +117,7 @@ describe("TaskService", () => {
         apiKeyId: "key-1",
       },
       opts: {
-        jobId: "cron:daily-digest",
+        jobId: "cron:tenant-1:daily-digest",
         schedule: {
           cron: "*/15 * * * *",
           timezone: "Asia/Jakarta",
@@ -128,8 +129,6 @@ describe("TaskService", () => {
         },
         logContext: {
           taskName: "notifications.send",
-          requestId: "req-1",
-          userId: "user-1",
         },
       },
     });
@@ -162,7 +161,7 @@ describe("TaskService", () => {
         },
       },
       opts: {
-        jobId: "cron:event-1-telegram-reminders",
+        jobId: "cron:tenant-1:event-1-telegram-reminders",
         schedule: {
           cron: "* * * * *",
           everyMinutes: 1,
@@ -186,7 +185,7 @@ const eventReminderTaskExample = {
     metadata: { eventId: "event-1" },
   },
   schedule: {
-    eventEndsAt: "2026-06-05T12:00:00.000Z",
+    eventEndsAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
     offsetsBeforeEnd: [43200, 21600, 10800, 3600, 1800, 0],
     dailyIntervalSeconds: 86400,
     runImmediately: true,
@@ -209,13 +208,13 @@ describe("TaskService event-reminder mode", () => {
     // event ends in the future; createdAt = now => the "created" point is due now => immediate
     expect(call.opts?.schedule?.delaySeconds).toBeUndefined();
     expect(
-      call.opts?.jobId?.startsWith("event_event-1-telegram-reminders_"),
+      call.opts?.jobId?.startsWith("event_tenant-1_event-1-telegram-reminders_"),
     ).toBe(true);
     // full event schedule carried for the processor, with createdAt stamped
     expect(call.payload.schedule?.offsetsBeforeEnd).toEqual([
       43200, 21600, 10800, 3600, 1800, 0,
     ]);
-    expect(call.payload.schedule?.eventEndsAt).toBe("2026-06-05T12:00:00.000Z");
+    expect(call.payload.schedule?.eventEndsAt).toBe(eventReminderTaskExample.schedule.eventEndsAt);
     expect(typeof call.payload.schedule?.reminderCreatedAt).toBe("string");
   });
 

@@ -41,7 +41,11 @@ const TaskScheduleSchema = z
     eventEndsAt: z.string().datetime().optional(),
     endBeforeSeconds: z.coerce.number().int().min(0).max(31536000).optional(),
     limit: z.coerce.number().int().min(1).max(10000).optional(),
-    runImmediately: z.coerce.boolean().optional(),
+    // z.coerce.boolean() would read the string "false" as true.
+    runImmediately: z
+      .union([z.boolean(), z.enum(["true", "false"])])
+      .transform((value) => value === true || value === "true")
+      .optional(),
     key: z
       .string()
       .min(1)
@@ -136,6 +140,7 @@ export type TaskSchedule = z.infer<typeof TaskScheduleSchema>;
 
 export type WebhookTaskJob = TaskModel["webhookTaskBody"] & {
   kind: "webhook";
+  tenantId?: string | null;
   requestId?: string | null;
   userId?: string | null;
   apiKeyId?: string | null;
@@ -143,6 +148,7 @@ export type WebhookTaskJob = TaskModel["webhookTaskBody"] & {
 
 export type TelegramTaskJob = TaskModel["telegramTaskBody"] & {
   kind: "telegram";
+  tenantId?: string | null;
   requestId?: string | null;
   userId?: string | null;
   apiKeyId?: string | null;

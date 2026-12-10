@@ -3,9 +3,12 @@ import { env, type SmtpCredentials } from "../config/env";
 import { ResendTransport } from "../config/resend";
 import { logger } from "../libs/logger";
 import type { EmailModel, EmailSendJob } from "../modules/email/schema";
-import type { EmailProviderName } from "../config/env.shared";
-import { getEmailProviderOrder } from "../config/email-providers";
 import { AuthRepository } from "../modules/auth/repository";
+import { planDelivery, type DeliveryRoute } from "../modules/email/routing";
+import { emailDomain, isDomainCovered } from "../modules/tenants/policy";
+import { UnrecoverableError } from "bullmq";
+import { DEFAULT_TENANT_ID } from "../db/schema";
+import { assertProviderDestination } from "../libs/outbound";
 
 const FROM_DISPLAY_NAME = "Rinci";
 
@@ -68,6 +71,9 @@ export function resolveZohoSender(
 }
 
 export class EmailProcessor {
+  private tenantId: string | null = null;
+  private allowedDomains: string[] | null = null;
+
   constructor(
     private readonly data: EmailSendJob,
     private readonly jobId?: string,
@@ -156,11 +162,11 @@ export class EmailProcessor {
     const transport = new SmtpTransport(server, credentials);
     const fromFormatted = this.formatFrom(credentials, server);
 
-    logger.debug({
-      accountId: "id" in credentials ? credentials.id : "adhoc",
-      fromFormatted,
-      server,
-    });
+    this.assertSenderAllowed(fromFormatted);
+    logger.debug(
+      { accountId: "id" in credentials ? credentials.id : "adhoc", from: fromFormatted, host: server.host },
+      "Sending through platform SMTP",
+    );
 
     const info = await transport.send({
       from: fromFormatted,
@@ -171,11 +177,7 @@ export class EmailProcessor {
     });
 
     logger.info(
-      {
-        jobId: this.jobId,
-        messageId: info.messageId,
-        accountId: "id" in credentials ? credentials.id : "adhoc",
-      },
+      { messageId: info.messageId, accountId: "id" in credentials ? credentials.id : "adhoc" },
       "Email relayed to SMTP server",
     );
 
@@ -197,10 +199,8 @@ export class EmailProcessor {
     });
     const from = this.resolveZohoFrom();
 
-    logger.info(
-      { jobId: this.jobId, to: this.data.to, from, server },
-      "Processing email transmission through Zoho SMTP",
-    );
+    this.assertSenderAllowed(from);
+    logger.debug({ from, host: server.host }, "Sending through Zoho SMTP");
 
     const info = await transport.send({
       from,
@@ -210,10 +210,7 @@ export class EmailProcessor {
       html: this.data.html,
     });
 
-    logger.info(
-      { jobId: this.jobId, messageId: info.messageId },
-      "Email relayed through Zoho SMTP",
-    );
+    logger.info({ messageId: info.messageId }, "Email relayed through Zoho SMTP");
 
     return info.messageId;
   }
@@ -229,10 +226,8 @@ export class EmailProcessor {
     });
     const from = this.resolveResendFrom();
 
-    logger.info(
-      { jobId: this.jobId, to: this.data.to, from },
-      "Processing email transmission through Resend",
-    );
+    this.assertSenderAllowed(from);
+    logger.debug({ from }, "Sending through Resend");
 
     const info = await transport.send({
       from,
@@ -243,21 +238,81 @@ export class EmailProcessor {
       idempotencyKey: this.jobId ? `hub-email/${this.jobId}` : undefined,
     });
 
-    logger.info(
-      { jobId: this.jobId, messageId: info.messageId },
-      "Email relayed through Resend",
-    );
+    logger.info({ messageId: info.messageId }, "Email relayed through Resend");
 
     return info.messageId;
   }
 
-  private sendWithProvider(provider: EmailProviderName): Promise<string> {
-    if (provider === "smtp") return this.sendWithSmtp();
-    if (provider === "zoho") return this.sendWithZoho();
+  /** Sender domain must be one of the tenant's verified domains when it enforces them. */
+  private assertSenderAllowed(from: string): void {
+    if (!this.allowedDomains) return;
+    const domain = emailDomain(from);
+    if (!domain || !isDomainCovered(domain, this.allowedDomains)) {
+      throw new SenderNotAllowedError(
+        `Sender domain "${domain ?? from}" is not a verified domain of this tenant`,
+      );
+    }
+  }
+
+  private displayName(): string | undefined {
+    return getRequestDisplayName(this.data.from) ?? this.data.userName ?? undefined;
+  }
+
+  private async sendWithTenantProvider(
+    route: Extract<DeliveryRoute, { source: "tenant" }>,
+  ): Promise<string> {
+    const configuredFrom = route.config.defaultFrom ?? route.config.user;
+    const from =
+      formatRequestFrom(this.data.from) ??
+      (configuredFrom ? formatEmailFromWithDisplayName(configuredFrom, this.displayName()) : undefined);
+    if (!from) throw new SenderNotAllowedError(`Provider "${route.name}" has no default sender`);
+    this.assertSenderAllowed(from);
+    // Checked again at send time: DNS can change after the provider was saved.
+    await assertProviderDestination(this.tenantId ?? DEFAULT_TENANT_ID, DEFAULT_TENANT_ID, route.config);
+
+    if (route.provider === "resend") {
+      const transport = new ResendTransport({
+        apiKey: route.secret,
+        endpoint: route.config.endpoint ?? env.RESEND_ENDPOINT,
+      });
+      const info = await transport.send({
+        from,
+        to: this.data.to,
+        subject: this.data.subject,
+        text: this.data.body,
+        html: this.data.html,
+        idempotencyKey: this.jobId ? `hub-email/${this.jobId}` : undefined,
+      });
+      logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant Resend");
+      return info.messageId;
+    }
+
+    if (!route.config.host || !route.config.port || !route.config.user) {
+      throw new Error(`Provider "${route.name}" is missing host, port or user`);
+    }
+    const transport = new SmtpTransport(
+      { host: route.config.host, port: route.config.port },
+      { user: route.config.user, pass: route.secret },
+    );
+    const info = await transport.send({
+      from,
+      to: this.data.to,
+      subject: this.data.subject,
+      text: this.data.body,
+      html: this.data.html,
+    });
+    logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant SMTP");
+    return info.messageId;
+  }
+
+  private sendWithRoute(route: DeliveryRoute): Promise<string> {
+    if (route.source === "tenant") return this.sendWithTenantProvider(route);
+    if (route.provider === "smtp") return this.sendWithSmtp();
+    if (route.provider === "zoho") return this.sendWithZoho();
     return this.sendWithResend();
   }
 
-  private eventMetadata(): Record<string, unknown> {
+  private eventMetadata(route?: DeliveryRoute): Record<string, unknown> {
     const account = this.data.account && this.data.account !== "default"
       ? this.data.account
       : env.SMTP_ACCOUNTS[0]?.id;
@@ -266,7 +321,9 @@ export class EmailProcessor {
       body: this.data.body,
       html: this.data.html ?? null,
       from: this.data.from ?? null,
-      account: account ?? null,
+      account: route?.source === "tenant" ? null : (account ?? null),
+      route: route?.source ?? null,
+      providerName: route?.source === "tenant" ? route.name : null,
       hasAdhocSmtp: Boolean(this.data.smtp),
       smtp: this.data.smtp
         ? {
@@ -280,12 +337,13 @@ export class EmailProcessor {
 
   private async recordEvent(input: {
     status: "processing" | "sent" | "failed";
-    provider?: EmailProviderName | null;
+    route?: DeliveryRoute;
     messageId?: string | null;
     error?: string | null;
   }): Promise<void> {
     await AuthRepository.safe(
       AuthRepository.recordEmailEvent({
+        tenantId: this.tenantId,
         userId: this.data.userId,
         apiKeyId: this.data.apiKeyId,
         requestId: this.data.requestId,
@@ -293,68 +351,74 @@ export class EmailProcessor {
         to: this.data.to,
         subject: this.data.subject,
         status: input.status,
-        provider: input.provider ?? null,
+        provider: input.route?.provider ?? null,
+        providerId: input.route?.source === "tenant" ? input.route.providerId : null,
         messageId: input.messageId ?? null,
         error: input.error ?? null,
-        metadata: this.eventMetadata(),
+        metadata: this.eventMetadata(input.route),
       }),
       undefined,
     );
   }
 
   async process(): Promise<string> {
-    const providerOrder = await getEmailProviderOrder();
+    const plan = await planDelivery(this.data.tenantId);
+    this.tenantId = plan.tenantId;
+    this.allowedDomains = plan.allowedDomains;
+
+    // Ad-hoc SMTP credentials bypass provider routing entirely.
+    const routes: DeliveryRoute[] = this.data.smtp
+      ? [{ source: "platform", provider: "smtp" }]
+      : plan.routes;
 
     logger.info(
-      { jobId: this.jobId, to: this.data.to, providerOrder },
-      "Processing email transmission",
+      { routes: routes.map((route) => (route.source === "tenant" ? `tenant:${route.name}` : route.provider)) },
+      "Processing email",
     );
+
+    if (routes.length === 0) {
+      const reason = plan.emptyReason ?? "No email providers are enabled";
+      await this.recordEvent({ status: "failed", error: reason });
+      throw new UnrecoverableError(reason);
+    }
 
     let lastError: unknown;
 
-    for (const [index, provider] of providerOrder.entries()) {
+    for (const [index, route] of routes.entries()) {
       try {
-        await this.recordEvent({ status: "processing", provider });
-        const messageId = await this.sendWithProvider(provider);
-        await this.recordEvent({ status: "sent", provider, messageId });
+        await this.recordEvent({ status: "processing", route });
+        const messageId = await this.sendWithRoute(route);
+        await this.recordEvent({ status: "sent", route, messageId });
         return messageId;
       } catch (error) {
         lastError = error;
-        const hasNextProvider = index < providerOrder.length - 1;
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        await this.recordEvent({ status: "failed", route, error: errorMessage });
 
-        await this.recordEvent({
-          status: "failed",
-          provider,
-          error: errorMessage,
-        });
+        // A sender-policy violation fails the same way on every provider.
+        if (error instanceof SenderNotAllowedError) {
+          logger.warn({ provider: route.provider, error: errorMessage }, "Email rejected by sender policy");
+          throw new UnrecoverableError(errorMessage);
+        }
 
         logger.warn(
-          {
-            jobId: this.jobId,
-            provider,
-            error: errorMessage,
-          },
-          hasNextProvider
-            ? "Email provider failed, trying next provider"
-            : "Email provider failed",
+          { provider: route.provider, source: route.source, error: errorMessage },
+          index < routes.length - 1 ? "Email provider failed, trying next provider" : "Email provider failed",
         );
       }
-    }
-
-    if (providerOrder.length === 0) {
-      await this.recordEvent({
-        status: "failed",
-        provider: null,
-        error: "No email providers are enabled",
-      });
-      throw new Error("No email providers are enabled");
     }
 
     throw lastError instanceof Error
       ? lastError
       : new Error("No email provider completed the transmission");
+  }
+}
+
+/** The From address is not allowed for the tenant: retrying cannot help. */
+export class SenderNotAllowedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SenderNotAllowedError";
   }
 }
 

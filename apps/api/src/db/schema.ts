@@ -1,7 +1,9 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
+  boolean,
   index,
   integer,
+  primaryKey,
   jsonb,
   pgEnum,
   pgTable,
@@ -13,7 +15,8 @@ import {
 
 export const userRole = pgEnum("user_role", ["admin", "manager", "user", "service"]);
 export const userStatus = pgEnum("user_status", ["active", "disabled"]);
-export const authMethod = pgEnum("auth_method", ["service_key", "api_key", "sso_header"]);
+// "sso_header" is kept for events recorded before Better Auth replaced header SSO.
+export const authMethod = pgEnum("auth_method", ["service_key", "api_key", "sso_header", "session"]);
 export const authEventType = pgEnum("auth_event_type", [
   "login",
   "api_key_created",
@@ -28,6 +31,53 @@ export const emailEventStatus = pgEnum("email_event_status", [
   "failed",
 ]);
 export const emailProvider = pgEnum("email_provider", ["smtp", "zoho", "resend"]);
+export const tenantStatus = pgEnum("tenant_status", ["active", "suspended"]);
+export const tenantRole = pgEnum("tenant_role", ["owner", "admin", "member"]);
+export const domainStatus = pgEnum("domain_status", ["pending", "verified"]);
+
+/** Well-known id of the tenant that owns all pre-multi-tenant data. */
+export const DEFAULT_TENANT_ID = "00000000-0000-4000-8000-000000000001";
+
+export interface TenantSettings {
+  /** Requests per minute across all API keys of the tenant. */
+  requestsPerMinute?: number;
+  /** Emails accepted per minute for the tenant. */
+  emailsPerMinute?: number;
+  /** Fall back to the platform (env-configured) providers when the tenant has none. */
+  allowPlatformProviders?: boolean;
+  /** Require the From address to use one of the tenant's verified domains. */
+  enforceVerifiedDomains?: boolean;
+  /** Allow per-request ad-hoc SMTP credentials in POST /emails/send. */
+  allowAdhocSmtp?: boolean;
+}
+
+export const tenants = pgTable(
+  "tenants",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    status: tenantStatus("status").notNull().default("active"),
+    settings: jsonb("settings").$type<TenantSettings>().notNull().default({}),
+    /** Better Auth organization fields. */
+    logo: text("logo"),
+    metadata: text("metadata"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    slugIdx: uniqueIndex("tenants_slug_idx").on(table.slug),
+  }),
+);
 
 export const users = pgTable(
   "users",
@@ -38,6 +88,9 @@ export const users = pgTable(
       .primaryKey(),
     email: text("email").notNull(),
     name: text("name"),
+    /** Better Auth user fields. */
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
     role: userRole("role").notNull().default("user"),
     status: userStatus("status").notNull().default("active"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -56,6 +109,106 @@ export const users = pgTable(
   }),
 );
 
+export const tenantMembers = pgTable(
+  "tenant_members",
+  {
+    /** Better Auth member id; the (tenant, user) pair stays the primary key. */
+    id: uuid("id").defaultRandom().$defaultFn(() => crypto.randomUUID()).notNull(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: tenantRole("role").notNull().default("member"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.tenantId, table.userId] }),
+    idIdx: uniqueIndex("tenant_members_id_idx").on(table.id),
+    userIdx: index("tenant_members_user_idx").on(table.userId),
+  }),
+);
+
+export const tenantDomains = pgTable(
+  "tenant_domains",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    domain: text("domain").notNull(),
+    status: domainStatus("status").notNull().default("pending"),
+    verificationToken: text("verification_token").notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    // Only one tenant can hold a verified domain. Pending claims don't block
+    // anyone: the tenant that proves DNS ownership first wins.
+    verifiedDomainIdx: uniqueIndex("tenant_domains_verified_domain_idx")
+      .on(table.domain)
+      .where(sql`${table.status} = 'verified'`),
+    tenantDomainIdx: uniqueIndex("tenant_domains_tenant_domain_idx").on(table.tenantId, table.domain),
+    tenantIdx: index("tenant_domains_tenant_idx").on(table.tenantId),
+  }),
+);
+
+export interface TenantProviderConfig {
+  host?: string;
+  port?: number;
+  user?: string;
+  endpoint?: string;
+  defaultFrom?: string;
+}
+
+export const tenantEmailProviders = pgTable(
+  "tenant_email_providers",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    type: emailProvider("type").notNull(),
+    priority: integer("priority").notNull().default(0),
+    enabled: boolean("enabled").notNull().default(true),
+    config: jsonb("config").$type<TenantProviderConfig>().notNull().default({}),
+    /** AES-256-GCM encrypted SMTP password or API key (see libs/secrets). */
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantPriorityIdx: index("tenant_email_providers_tenant_priority_idx").on(
+      table.tenantId,
+      table.priority,
+    ),
+    tenantNameIdx: uniqueIndex("tenant_email_providers_tenant_name_idx").on(
+      table.tenantId,
+      table.name,
+    ),
+  }),
+);
+
 export const apiKeys = pgTable(
   "api_keys",
   {
@@ -63,11 +216,15 @@ export const apiKeys = pgTable(
       .defaultRandom()
       .$defaultFn(() => crypto.randomUUID())
       .primaryKey(),
-    userId: uuid("user_id")
+    tenantId: uuid("tenant_id")
       .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Key creator. Nullable only because Better Auth's own insert path never sets it; the hub always does. */
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    /** First characters of the key, shown in the UI (Better Auth `start`). */
     keyPrefix: text("key_prefix").notNull(),
+    /** SHA-256 of the key, base64url without padding (Better Auth `key`). */
     keyHash: text("key_hash").notNull(),
     scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -77,10 +234,29 @@ export const apiKeys = pgTable(
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // Remaining Better Auth apikey fields.
+    configId: text("config_id").notNull().default("default"),
+    prefix: text("prefix"),
+    enabled: boolean("enabled").notNull().default(true),
+    rateLimitEnabled: boolean("rate_limit_enabled").notNull().default(false),
+    rateLimitTimeWindow: integer("rate_limit_time_window"),
+    rateLimitMax: integer("rate_limit_max"),
+    requestCount: integer("request_count").notNull().default(0),
+    remaining: integer("remaining"),
+    refillInterval: integer("refill_interval"),
+    refillAmount: integer("refill_amount"),
+    lastRefillAt: timestamp("last_refill_at", { withTimezone: true }),
+    permissions: text("permissions"),
+    metadata: text("metadata"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
   },
   (table) => ({
     hashIdx: uniqueIndex("api_keys_hash_idx").on(table.keyHash),
     userIdx: index("api_keys_user_idx").on(table.userId),
+    tenantIdx: index("api_keys_tenant_idx").on(table.tenantId),
   }),
 );
 
@@ -91,6 +267,7 @@ export const apiUsageEvents = pgTable(
       .defaultRandom()
       .$defaultFn(() => crypto.randomUUID())
       .primaryKey(),
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
     authMethod: authMethod("auth_method"),
@@ -113,6 +290,7 @@ export const apiUsageEvents = pgTable(
     // Supports the all-scope analytics window (filter is `created_at > since`
     // with no user/path predicate) — avoids a full table scan.
     createdIdx: index("api_usage_events_created_idx").on(table.createdAt),
+    tenantCreatedIdx: index("api_usage_events_tenant_created_idx").on(table.tenantId, table.createdAt),
   }),
 );
 
@@ -123,6 +301,7 @@ export const authEvents = pgTable(
       .defaultRandom()
       .$defaultFn(() => crypto.randomUUID())
       .primaryKey(),
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     type: authEventType("type").notNull(),
     method: authMethod("method"),
@@ -138,6 +317,7 @@ export const authEvents = pgTable(
   (table) => ({
     userCreatedIdx: index("auth_events_user_created_idx").on(table.userId, table.createdAt),
     typeCreatedIdx: index("auth_events_type_created_idx").on(table.type, table.createdAt),
+    tenantCreatedIdx: index("auth_events_tenant_created_idx").on(table.tenantId, table.createdAt),
   }),
 );
 
@@ -148,6 +328,7 @@ export const appLogs = pgTable(
       .defaultRandom()
       .$defaultFn(() => crypto.randomUUID())
       .primaryKey(),
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
     level: logLevel("level").notNull(),
     message: text("message").notNull(),
     requestId: text("request_id"),
@@ -162,6 +343,7 @@ export const appLogs = pgTable(
   (table) => ({
     createdIdx: index("app_logs_created_idx").on(table.createdAt),
     userCreatedIdx: index("app_logs_user_created_idx").on(table.userId, table.createdAt),
+    tenantCreatedIdx: index("app_logs_tenant_created_idx").on(table.tenantId, table.createdAt),
   }),
 );
 
@@ -172,6 +354,7 @@ export const emailEvents = pgTable(
       .defaultRandom()
       .$defaultFn(() => crypto.randomUUID())
       .primaryKey(),
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
     requestId: text("request_id"),
@@ -180,6 +363,10 @@ export const emailEvents = pgTable(
     subject: text("subject").notNull(),
     status: emailEventStatus("status").notNull(),
     provider: emailProvider("provider"),
+    /** Tenant provider used, when the send went through a tenant-owned provider. */
+    providerId: uuid("provider_id").references(() => tenantEmailProviders.id, {
+      onDelete: "set null",
+    }),
     messageId: text("message_id"),
     error: text("error"),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
@@ -194,10 +381,24 @@ export const emailEvents = pgTable(
     statusCreatedIdx: index("email_events_status_created_idx").on(table.status, table.createdAt),
     // All-scope analytics window (`created_at > since`, no user predicate).
     createdIdx: index("email_events_created_idx").on(table.createdAt),
+    tenantCreatedIdx: index("email_events_tenant_created_idx").on(table.tenantId, table.createdAt),
   }),
 );
 
+export const tenantsRelations = relations(tenants, ({ many }) => ({
+  members: many(tenantMembers),
+  domains: many(tenantDomains),
+  emailProviders: many(tenantEmailProviders),
+  apiKeys: many(apiKeys),
+}));
+
+export const tenantMembersRelations = relations(tenantMembers, ({ one }) => ({
+  tenant: one(tenants, { fields: [tenantMembers.tenantId], references: [tenants.id] }),
+  user: one(users, { fields: [tenantMembers.userId], references: [users.id] }),
+}));
+
 export const usersRelations = relations(users, ({ many }) => ({
+  memberships: many(tenantMembers),
   apiKeys: many(apiKeys),
   usageEvents: many(apiUsageEvents),
   authEvents: many(authEvents),
@@ -205,15 +406,133 @@ export const usersRelations = relations(users, ({ many }) => ({
   emailEvents: many(emailEvents),
 }));
 
+// ------------------------------------------------------------- Better Auth
+
+export const authSessions = pgTable(
+  "auth_sessions",
+  {
+    id: uuid("id").defaultRandom().$defaultFn(() => crypto.randomUUID()).primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    token: text("token").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    activeOrganizationId: uuid("active_organization_id").references(() => tenants.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tokenIdx: uniqueIndex("auth_sessions_token_idx").on(table.token),
+    userIdx: index("auth_sessions_user_idx").on(table.userId),
+  }),
+);
+
+export const authAccounts = pgTable(
+  "auth_accounts",
+  {
+    id: uuid("id").defaultRandom().$defaultFn(() => crypto.randomUUID()).primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    scope: text("scope"),
+    /** Password hash for the "credential" provider. */
+    password: text("password"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    userIdx: index("auth_accounts_user_idx").on(table.userId),
+    providerAccountIdx: uniqueIndex("auth_accounts_provider_account_idx").on(table.providerId, table.accountId),
+  }),
+);
+
+export const authVerifications = pgTable(
+  "auth_verifications",
+  {
+    id: uuid("id").defaultRandom().$defaultFn(() => crypto.randomUUID()).primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    identifierIdx: index("auth_verifications_identifier_idx").on(table.identifier),
+  }),
+);
+
+export const tenantInvitations = pgTable(
+  "tenant_invitations",
+  {
+    id: uuid("id").defaultRandom().$defaultFn(() => crypto.randomUUID()).primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: tenantRole("role").notNull().default("member"),
+    status: text("status").notNull().default("pending"),
+    inviterId: uuid("inviter_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("tenant_invitations_tenant_idx").on(table.tenantId),
+    emailIdx: index("tenant_invitations_email_idx").on(table.email),
+  }),
+);
+
 export const apiKeysRelations = relations(apiKeys, ({ one, many }) => ({
   user: one(users, { fields: [apiKeys.userId], references: [users.id] }),
+  tenant: one(tenants, { fields: [apiKeys.tenantId], references: [tenants.id] }),
   usageEvents: many(apiUsageEvents),
   emailEvents: many(emailEvents),
 }));
 
 export const schema = {
+  tenants,
+  tenantMembers,
+  tenantDomains,
+  tenantEmailProviders,
   users,
   apiKeys,
+  authSessions,
+  authAccounts,
+  authVerifications,
+  tenantInvitations,
   apiUsageEvents,
   authEvents,
   appLogs,
@@ -225,4 +544,7 @@ export const schema = {
   logLevel,
   emailEventStatus,
   emailProvider,
+  tenantStatus,
+  tenantRole,
+  domainStatus,
 };

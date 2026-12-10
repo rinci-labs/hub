@@ -2,9 +2,10 @@ import { z } from "zod";
 
 const UsageEvent = z.object({
   id: z.string(),
+  tenantId: z.string().nullable(),
   userId: z.string().nullable(),
   apiKeyId: z.string().nullable(),
-  authMethod: z.enum(["service_key", "api_key", "sso_header"]).nullable(),
+  authMethod: z.enum(["service_key", "api_key", "sso_header", "session"]).nullable(),
   requestId: z.string(),
   method: z.string(),
   path: z.string(),
@@ -18,6 +19,7 @@ const UsageEvent = z.object({
 
 const AppLog = z.object({
   id: z.string(),
+  tenantId: z.string().nullable(),
   level: z.enum(["debug", "info", "warn", "error"]),
   message: z.string(),
   requestId: z.string().nullable(),
@@ -29,6 +31,7 @@ const AppLog = z.object({
 
 const EmailEvent = z.object({
   id: z.string(),
+  tenantId: z.string().nullable(),
   userId: z.string().nullable(),
   apiKeyId: z.string().nullable(),
   requestId: z.string().nullable(),
@@ -37,6 +40,7 @@ const EmailEvent = z.object({
   subject: z.string(),
   status: z.enum(["queued", "processing", "sent", "failed"]),
   provider: z.enum(["smtp", "zoho", "resend"]).nullable(),
+  providerId: z.string().nullable(),
   messageId: z.string().nullable(),
   error: z.string().nullable(),
   metadata: z.record(z.string(), z.unknown()),
@@ -48,6 +52,7 @@ const DashboardUser = z.object({
   email: z.string().email(),
   name: z.string().nullable(),
   role: z.enum(["admin", "manager", "user", "service"]),
+  tenantRole: z.enum(["owner", "admin", "member"]),
   status: z.enum(["active", "disabled"]),
   apiKeyCount: z.number(),
   requestCount: z.number(),

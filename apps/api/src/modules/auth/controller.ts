@@ -10,8 +10,7 @@ export const authController = new Elysia({ prefix: "/auth" })
     async ({ request, body }): Promise<AuthModelType["registerResponse"]> => {
       const auth = await AuthManager.authenticate(request);
       if (!auth) throw ErrorResponses.unauthorized();
-      AuthManager.requireManager(auth);
-      return AuthManager.register(body);
+      return AuthManager.register(auth, body);
     },
     {
       body: AuthModel.registerBody,
@@ -22,10 +21,15 @@ export const authController = new Elysia({ prefix: "/auth" })
         403: ErrorModel.forbidden,
         429: ErrorModel.badRequest,
         404: ErrorModel.notFound,
+        409: ErrorModel.conflict,
         500: ErrorModel.internal,
         503: ErrorModel.serviceUnavailable,
       },
-      detail: { tags: ["Auth"], summary: "Register a user and issue an API key" },
+      detail: {
+        tags: ["Auth"],
+        summary: "Add a user to the current tenant and issue an API key",
+        description: "Requires the tenant admin or owner role (or a platform admin).",
+      },
     },
   )
   .post(

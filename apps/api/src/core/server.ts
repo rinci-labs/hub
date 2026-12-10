@@ -5,10 +5,33 @@ import { openapi } from "@elysiajs/openapi";
 import { routes } from "../routes";
 import { createErrorResponse, AppError, ErrorResponses } from "../libs/errors";
 import { AuthRepository } from "../modules/auth/repository";
-import { AuthManager } from "../modules/auth/service";
+import { AuthManager, TENANT_HEADER } from "../modules/auth/service";
 import { getDatabase, pingDatabase, resetDatabase } from "../db/client";
 import { getRedisClient } from "../libs/redis";
+import { getContext, newRequestId, runWithContext, sanitizeRequestId } from "../libs/context";
+import { logger } from "../libs/logger";
+import { AUTH_BASE_PATH, getAuth, isIdentityRoute } from "../libs/auth";
+import { env } from "../config/env";
 import z from "zod";
+
+const QUIET_PATHS = new Set(["/", "/health", "/live", "/favicon.ico"]);
+const requestStartedAt = new WeakMap<Request, number>();
+
+/**
+ * Run one HTTP request inside a logging context: every log line written while
+ * handling it carries the request id (and, once authenticated, tenant/user).
+ */
+export function withRequestContext(request: Request, handle: (request: Request) => Response | Promise<Response>) {
+  const url = new URL(request.url);
+  return runWithContext(
+    {
+      requestId: sanitizeRequestId(request.headers.get("x-request-id")) ?? newRequestId(),
+      method: request.method,
+      path: url.pathname,
+    },
+    () => handle(request),
+  );
+}
 
 /**
  * Options for creating the server, allowing adapter injection
@@ -113,6 +136,24 @@ export function createServer(opts: ServerOptions = {}) {
   };
 
   const app = new Elysia({ adapter: opts.adapter })
+    .onRequest(({ request, set }) => {
+      requestStartedAt.set(request, performance.now());
+      set.headers["x-request-id"] = AuthManager.getRequestId(request);
+    })
+    .onAfterResponse(({ request, set }) => {
+      const startedAt = requestStartedAt.get(request);
+      const path = new URL(request.url).pathname;
+      const statusCode = Number(set.status ?? 200);
+      const fields = {
+        method: request.method,
+        path,
+        statusCode,
+        durationMs: startedAt === undefined ? undefined : Math.round(performance.now() - startedAt),
+      };
+      if (statusCode >= 500) logger.error(fields, "Request completed");
+      else if (QUIET_PATHS.has(path)) logger.debug(fields, "Request completed");
+      else logger.info(fields, "Request completed");
+    })
     .use(
       openapi({
         mapJsonSchema: { zod: z.toJSONSchema },
@@ -139,7 +180,7 @@ export function createServer(opts: ServerOptions = {}) {
         set.status = 400;
         return createErrorResponse(
           ErrorResponses.validationError(error.message || "Validation failed"),
-          request.url,
+          request,
         );
       }
 
@@ -147,31 +188,48 @@ export function createServer(opts: ServerOptions = {}) {
         set.status = 404;
         return createErrorResponse(
           ErrorResponses.notFound("Route"),
-          request.url,
+          request,
         );
       }
 
       set.status = error instanceof AppError ? error.statusCode : 500;
+      const statusCode = Number(set.status);
+      const path = new URL(request.url).pathname;
+      const level = statusCode >= 500 ? "error" : "warn";
+      const appError = error instanceof AppError ? error : undefined;
 
-      const requestId = AuthManager.getRequestId(request);
-      const logLevel = (error instanceof AppError && error.statusCode < 500) ? "warn" : "error";
-      void AuthRepository.safe(
-        AuthRepository.recordLog({
-          level: logLevel,
-          message: error instanceof Error ? error.message : "Unhandled error",
-          requestId,
-          path: new URL(request.url).pathname,
-          metadata: {
-            code,
-            statusCode: set.status,
-            stack: error instanceof Error ? error.stack : undefined,
-          },
-        }),
-        undefined,
+      logger[level](
+        {
+          err: error,
+          code: appError?.code ?? code,
+          statusCode,
+        },
+        appError ? appError.message : "Unhandled error",
       );
 
-      const errorResponse = createErrorResponse(error, request.url);
-      return errorResponse;
+      // 5xx errors are persisted for the dashboard; 4xx are client mistakes and
+      // already visible in usage events.
+      if (statusCode >= 500 && env.LOG_TO_DATABASE) {
+        const context = getContext();
+        void AuthRepository.safe(
+          AuthRepository.recordLog({
+            level,
+            message: error instanceof Error ? error.message : "Unhandled error",
+            requestId: AuthManager.getRequestId(request),
+            tenantId: context?.tenantId,
+            userId: context?.userId,
+            path,
+            metadata: {
+              code: appError?.code ?? code,
+              statusCode,
+              stack: error instanceof Error ? error.stack : undefined,
+            },
+          }),
+          undefined,
+        );
+      }
+
+      return createErrorResponse(error, request);
     })
     .get(
       "/",
@@ -195,9 +253,25 @@ export function createServer(opts: ServerOptions = {}) {
       detail: { hide: true },
     })
     .use(cors({
-      origin: dashboardOrigins,
+      // Dashboard origins: the built-in list plus AUTH_TRUSTED_ORIGINS.
+      origin: [...dashboardOrigins, ...env.AUTH_TRUSTED_ORIGINS],
       credentials: true,
+      allowedHeaders: ["authorization", "content-type", "idempotency-key", "x-idempotency-key", "x-request-id", TENANT_HEADER],
+      exposeHeaders: ["x-request-id", "retry-after"],
     }))
+    // Better Auth: sign-in, sessions, email verification, invitations.
+    // Only the identity routes are exposed; see libs/auth.ts.
+    .all(
+      `${AUTH_BASE_PATH}/*`,
+      ({ request, set }) => {
+        if (!isIdentityRoute(new URL(request.url).pathname)) {
+          set.status = 404;
+          return createErrorResponse(ErrorResponses.notFound("Route"), request);
+        }
+        return getAuth().handler(request);
+      },
+      { parse: "none", detail: { hide: true } },
+    )
     .group("/api", (api) => {
       return api.use(routes);
     });

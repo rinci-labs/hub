@@ -18,18 +18,17 @@ const defaultJobOptions = {
 };
 
 function attachQueueEvents(queueName: string, queueEvents: QueueEvents) {
-  queueEvents.on("added", ({ jobId }) =>
-    logger.info({ jobId, queue: queueName }, "Job added"),
-  );
-  queueEvents.on("active", ({ jobId }) =>
-    logger.info({ jobId, queue: queueName }, "Job started"),
-  );
+  // Workers log job outcomes with full tenant context; these are cluster-wide
+  // queue signals, so keep them at debug to avoid duplicate lines.
+  queueEvents.on("added", ({ jobId }) => logger.debug({ jobId, queue: queueName }, "Queue event: added"));
+  queueEvents.on("active", ({ jobId }) => logger.debug({ jobId, queue: queueName }, "Queue event: active"));
   queueEvents.on("completed", ({ jobId }) =>
-    logger.info({ jobId, queue: queueName }, "Job completed"),
+    logger.debug({ jobId, queue: queueName }, "Queue event: completed"),
   );
   queueEvents.on("failed", ({ jobId, failedReason }) =>
-    logger.error({ jobId, queue: queueName, reason: failedReason }, "Job failed"),
+    logger.debug({ jobId, queue: queueName, reason: failedReason }, "Queue event: failed"),
   );
+  queueEvents.on("error", (err) => logger.error({ err, queue: queueName }, "Queue events connection error"));
 }
 
 export const getEmailQueue = () => {

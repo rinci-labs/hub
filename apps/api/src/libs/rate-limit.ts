@@ -51,7 +51,7 @@ class RedisRateLimitStore {
 
       return { count, resetAt: now + ttl };
     } catch (error) {
-      logger.warn({ error }, "Redis rate-limit error, using memory fallback");
+      logger.warn({ err: error }, "Redis rate-limit error, using memory fallback");
       return null;
     }
   }
@@ -70,24 +70,25 @@ export class RateLimiter {
     this.windowMs = options.windowMs;
   }
 
-  async increment(key: string): Promise<RateLimitResult> {
+  /** Count one hit for `key`. `limit` overrides the default (e.g. per-tenant budgets). */
+  async increment(key: string, limit = this.limit): Promise<RateLimitResult> {
     const now = Date.now();
     const fullKey = `${this.keyPrefix}:${key}`;
     const state =
       (await this.redisStore.increment(fullKey, now, this.windowMs)) ??
       this.memoryStore.increment(fullKey, now, this.windowMs);
 
-    return this.toResult(state, now);
+    return this.toResult(state, now, limit);
   }
 
-  private toResult(state: RateLimitState, now: number): RateLimitResult {
-    const remaining = Math.max(0, this.limit - state.count);
+  private toResult(state: RateLimitState, now: number, limit: number): RateLimitResult {
+    const remaining = Math.max(0, limit - state.count);
     return {
       ...state,
-      limit: this.limit,
+      limit,
       remaining,
       retryAfterSec: Math.max(1, Math.ceil((state.resetAt - now) / 1000)),
-      exceeded: state.count > this.limit,
+      exceeded: state.count > limit,
     };
   }
 }

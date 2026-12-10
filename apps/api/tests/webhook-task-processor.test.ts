@@ -47,6 +47,7 @@ describe("WebhookTaskProcessor", () => {
       name: "code.clean",
       payload: { repo: "rinci/hub" },
       requestId: "req-1",
+      tenantId: null,
       userId: "user-1",
       apiKeyId: "key-1",
     });

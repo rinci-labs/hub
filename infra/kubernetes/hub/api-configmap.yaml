@@ -4,13 +4,25 @@ metadata:
   name: api-config
   namespace: hub
 data:
+  NODE_ENV: "production"
+  LOG_LEVEL: "info"
+  LOG_TO_DATABASE: "true"
   PORT: "3000"
   REDIS_URL: "redis://dragonfly.mail.svc.cluster.local:6379"
   DATABASE_POOL_SIZE: "5"
-  AUTH_SSO_EMAIL_HEADERS: "cf-access-authenticated-user-email,x-auth-user-email,x-forwarded-user"
-  AUTH_SSO_NAME_HEADERS: "cf-access-authenticated-user-name,x-auth-user-name"
-  AUTH_AUTO_PROVISION_SSO_USERS: "true"
   AUTH_SYSTEM_EMAIL: "service@rinci.local"
+  # Better Auth (sign-in). OAuth callbacks: https://hub.rin.ci/api/identity/callback/{google,github}
+  BETTER_AUTH_URL: "https://hub.rin.ci"
+  DASHBOARD_URL: "https://in.rin.ci" # set to your dashboard URL
+  AUTH_TRUSTED_ORIGINS: "https://in.rin.ci" # set to your dashboard URL (comma separated)
+  AUTH_COOKIE_DOMAIN: "rin.ci"
+  AUTH_DISABLE_SIGNUP: "false"
+  # Google / GitHub sign-in is enabled when both id and secret are set (secrets in api-secret).
+  GOOGLE_CLIENT_ID: ""
+  GITHUB_CLIENT_ID: ""
+  TENANT_DEFAULT_REQUESTS_PER_MINUTE: "600"
+  TENANT_DEFAULT_EMAILS_PER_MINUTE: "120"
+  TENANT_MAX_OWNED_PER_USER: "5"
   SMTP_HOST: "stalwart.mail.svc.cluster.local"
   SMTP_PORT: "587"
   SMTP_DEFAULT_USER: "hello@mail.rin.ci"
