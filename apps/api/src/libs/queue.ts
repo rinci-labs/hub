@@ -1,13 +1,9 @@
 import { Queue, QueueEvents } from "bullmq";
 import { logger } from "./logger";
 import { getBullMqConnectionOptions } from "./redis";
-import { EMAIL_QUEUE_NAME, TASK_QUEUE_NAME } from "./queue-names";
+import { EMAIL_QUEUE_NAME, TASK_QUEUE_NAME, WORKFLOW_QUEUE_NAME, queueLabel } from "./queue-names";
 import type { TaskQueueJob } from "../modules/tasks/schema";
-
-let _emailQueue: Queue | undefined;
-let _emailQueueEvents: QueueEvents | undefined;
-let _taskQueue: Queue<TaskQueueJob> | undefined;
-let _taskQueueEvents: QueueEvents | undefined;
+import type { WorkflowQueueJob } from "../modules/workflows/types";
 
 const connection = getBullMqConnectionOptions();
 const defaultJobOptions = {
@@ -17,52 +13,55 @@ const defaultJobOptions = {
   removeOnFail: { age: 24 * 3600, count: 500 },
 };
 
-function attachQueueEvents(queueName: string, queueEvents: QueueEvents) {
+// One Queue / QueueEvents per name, shared by every module (email, tasks, workflows).
+const queues = new Map<string, Queue>();
+const queueEvents = new Map<string, QueueEvents>();
+
+function attachQueueEvents(queueName: string, events: QueueEvents) {
   // Workers log job outcomes with full tenant context; these are cluster-wide
   // queue signals, so keep them at debug to avoid duplicate lines.
-  queueEvents.on("added", ({ jobId }) => logger.debug({ jobId, queue: queueName }, "Queue event: added"));
-  queueEvents.on("active", ({ jobId }) => logger.debug({ jobId, queue: queueName }, "Queue event: active"));
-  queueEvents.on("completed", ({ jobId }) =>
-    logger.debug({ jobId, queue: queueName }, "Queue event: completed"),
+  const queue = queueLabel(queueName);
+  events.on("added", ({ jobId }) => logger.debug({ jobId, queue }, "Queue event: added"));
+  events.on("active", ({ jobId }) => logger.debug({ jobId, queue }, "Queue event: active"));
+  events.on("completed", ({ jobId }) => logger.debug({ jobId, queue }, "Queue event: completed"));
+  events.on("failed", ({ jobId, failedReason }) =>
+    logger.debug({ jobId, queue, reason: failedReason }, "Queue event: failed"),
   );
-  queueEvents.on("failed", ({ jobId, failedReason }) =>
-    logger.debug({ jobId, queue: queueName, reason: failedReason }, "Queue event: failed"),
-  );
-  queueEvents.on("error", (err) => logger.error({ err, queue: queueName }, "Queue events connection error"));
+  events.on("error", (err) => logger.error({ err, queue }, "Queue events connection error"));
 }
 
-export const getEmailQueue = () => {
-  if (!_emailQueue) {
-    _emailQueue = new Queue(EMAIL_QUEUE_NAME, {
-      connection,
-      defaultJobOptions,
-    });
+export function getQueue<T = unknown>(name: string): Queue<T> {
+  let queue = queues.get(name);
+  if (!queue) {
+    queue = new Queue(name, { connection, defaultJobOptions });
+    queues.set(name, queue);
   }
-  return _emailQueue;
-};
+  return queue as unknown as Queue<T>;
+}
 
-export const getEmailQueueEvents = () => {
-  if (!_emailQueueEvents) {
-    _emailQueueEvents = new QueueEvents(EMAIL_QUEUE_NAME, { connection });
-    attachQueueEvents("email", _emailQueueEvents);
+export function getQueueEvents(name: string): QueueEvents {
+  let events = queueEvents.get(name);
+  if (!events) {
+    events = new QueueEvents(name, { connection });
+    attachQueueEvents(name, events);
+    queueEvents.set(name, events);
   }
-  return _emailQueueEvents;
-};
+  return events;
+}
 
-export const getTaskQueue = () => {
-  if (!_taskQueue) {
-    _taskQueue = new Queue<TaskQueueJob>(TASK_QUEUE_NAME, {
-      connection,
-      defaultJobOptions,
-    });
-  }
-  return _taskQueue;
-};
+/** Close every queue and event stream opened in this process. */
+export async function closeQueues(): Promise<void> {
+  await Promise.allSettled([
+    ...[...queues.values()].map((queue) => queue.close()),
+    ...[...queueEvents.values()].map((events) => events.close()),
+  ]);
+  queues.clear();
+  queueEvents.clear();
+}
 
-export const getTaskQueueEvents = () => {
-  if (!_taskQueueEvents) {
-    _taskQueueEvents = new QueueEvents(TASK_QUEUE_NAME, { connection });
-    attachQueueEvents("task", _taskQueueEvents);
-  }
-  return _taskQueueEvents;
-};
+export const getEmailQueue = () => getQueue(EMAIL_QUEUE_NAME);
+export const getEmailQueueEvents = () => getQueueEvents(EMAIL_QUEUE_NAME);
+export const getTaskQueue = () => getQueue<TaskQueueJob>(TASK_QUEUE_NAME);
+export const getTaskQueueEvents = () => getQueueEvents(TASK_QUEUE_NAME);
+export const getWorkflowQueue = () => getQueue<WorkflowQueueJob>(WORKFLOW_QUEUE_NAME);
+export const getWorkflowQueueEvents = () => getQueueEvents(WORKFLOW_QUEUE_NAME);

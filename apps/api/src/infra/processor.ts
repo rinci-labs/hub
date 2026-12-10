@@ -7,6 +7,7 @@ import { AuthRepository } from "../modules/auth/repository";
 import { planDelivery, type DeliveryRoute } from "../modules/email/routing";
 import { emailDomain, isDomainCovered } from "../modules/tenants/policy";
 import { UnrecoverableError } from "bullmq";
+import { UsageMeter } from "../modules/usage/meter";
 
 const FROM_DISPLAY_NAME = "Rinci";
 
@@ -385,6 +386,14 @@ export class EmailProcessor {
         await this.recordEvent({ status: "processing", route });
         const messageId = await this.sendWithRoute(route);
         await this.recordEvent({ status: "sent", route, messageId });
+        await UsageMeter.record({
+          tenantId: this.tenantId,
+          kind: "email",
+          provider: route.source === "tenant" ? `tenant:${route.name}` : route.provider,
+          refId: this.jobId ?? null,
+          userId: this.data.userId ?? null,
+          requestId: this.data.requestId ?? null,
+        });
         return messageId;
       } catch (error) {
         lastError = error;

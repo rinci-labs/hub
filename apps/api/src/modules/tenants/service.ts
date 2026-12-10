@@ -107,6 +107,9 @@ const PLATFORM_ONLY_SETTINGS: Array<keyof TenantSettings> = [
   "allowAdhocSmtp",
   "requestsPerMinute",
   "emailsPerMinute",
+  "allowPlatformAi",
+  "aiRequestsPerMinute",
+  "aiTokensPerDay",
 ];
 
 function assertSettingsAllowed(auth: AuthContext, settings: TenantSettings | undefined): void {

@@ -2,6 +2,7 @@ import ky from "ky";
 import { UnrecoverableError } from "bullmq";
 import { DEFAULT_TENANT_ID } from "../db/schema";
 import { logger } from "../libs/logger";
+import { UsageMeter } from "../modules/usage/meter";
 import { assertPublicUrl, BlockedDestinationError } from "../libs/outbound";
 import type {
   TaskQueueJob,
@@ -196,12 +197,23 @@ export async function processTaskQueueJob(
     await processEventReminderJob(data);
     return;
   }
+  const startedAt = performance.now();
   switch (data.kind) {
     case "webhook":
       await new WebhookTaskProcessor(data, id).process();
-      return;
+      break;
     case "telegram":
       await new TelegramTaskProcessor(data, id).process();
-      return;
+      break;
   }
+  await UsageMeter.record({
+    tenantId: data.tenantId ?? null,
+    kind: "task",
+    provider: data.kind,
+    refId: id ?? null,
+    userId: data.userId ?? null,
+    requestId: data.requestId ?? null,
+    durationMs: performance.now() - startedAt,
+    metadata: { taskName: data.name },
+  });
 }

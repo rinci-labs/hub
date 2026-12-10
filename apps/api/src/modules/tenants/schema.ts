@@ -11,6 +11,9 @@ const TenantSettingsSchema = z
     allowPlatformProviders: z.boolean().optional(),
     enforceVerifiedDomains: z.boolean().optional(),
     allowAdhocSmtp: z.boolean().optional(),
+    allowPlatformAi: z.boolean().optional(),
+    aiRequestsPerMinute: z.number().int().min(1).max(100_000).optional(),
+    aiTokensPerDay: z.number().int().min(0).max(10_000_000_000).optional(),
   })
   .strict();
 

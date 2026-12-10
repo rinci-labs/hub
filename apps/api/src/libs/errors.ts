@@ -89,6 +89,10 @@ export const ErrorResponses = {
   conflict: (reason?: string) =>
     new AppError(ErrorCode.CONFLICT, 409, reason || "Resource already exists"),
 
+  /** 429. Uses VALIDATION_ERROR like the existing rate-limit responses. */
+  tooManyRequests: (reason?: string) =>
+    new AppError(ErrorCode.VALIDATION_ERROR, 429, reason || "Too many requests"),
+
   forbidden: (reason?: string) =>
     new AppError(ErrorCode.FORBIDDEN, 403, reason || "Access denied"),
 

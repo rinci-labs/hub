@@ -4,7 +4,14 @@ export type AuthMethod = "service_key" | "api_key" | "sso_header";
 export type UserRole = "admin" | "manager" | "user" | "service";
 export type AuthProvider = "internal" | "sso" | "oauth";
 export type TenantRole = "owner" | "admin" | "member";
-export const AUTH_SCOPES = ["*", "user", "emails:send", "tasks:enqueue"] as const;
+export const AUTH_SCOPES = [
+  "*",
+  "user",
+  "emails:send",
+  "tasks:enqueue",
+  "ai:invoke",
+  "workflows:run",
+] as const;
 export type AuthScope = (typeof AUTH_SCOPES)[number];
 
 export interface AuthUser {

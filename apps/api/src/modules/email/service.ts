@@ -1,19 +1,13 @@
 ﻿import type { EmailModel, EmailSendJob } from "./schema";
-import { env } from "../../config/env";
 import { logger } from "../../libs/logger";
-import { AppError, ErrorCode, ErrorResponses } from "../../libs/errors";
-import { RateLimiter } from "../../libs/rate-limit";
+import { ErrorResponses } from "../../libs/errors";
 import { getEmailProviderConfig } from "../../config/email-providers";
 import type { AuthContext } from "../auth/types";
 import { AuthRepository } from "../auth/repository";
 import { effectiveSettings, emailDomain, isDomainCovered } from "../tenants/policy";
 import { TenantRepository } from "../tenants/repository";
+import { TenantQuota } from "../tenants/quota";
 
-const tenantEmailLimiter = new RateLimiter({
-  keyPrefix: "tenant-emails",
-  limit: 120,
-  windowMs: 60_000,
-});
 
 function requestedFromAddress(from: EmailModel["sendBody"]["from"]): string | undefined {
   if (!from) return undefined;
@@ -53,18 +47,7 @@ export async function assertTenantMaySend(
     }
   }
 
-  const rate = await tenantEmailLimiter.increment(
-    tenant.id,
-    settings.emailsPerMinute ?? env.TENANT_DEFAULT_EMAILS_PER_MINUTE,
-  );
-  if (rate.exceeded) {
-    logger.warn({ limit: rate.limit }, "Tenant email rate limit exceeded");
-    throw new AppError(
-      ErrorCode.VALIDATION_ERROR,
-      429,
-      `Tenant email limit of ${rate.limit}/minute exceeded; retry in ${rate.retryAfterSec}s`,
-    );
-  }
+  await TenantQuota.consumeEmail(tenant);
 
   return tenant.id;
 }
@@ -146,7 +129,7 @@ export abstract class EmailService {
       ...normalizeEmailPayload(data),
       tenantId,
       requestId: opts?.requestId,
-      userId: opts?.auth?.user.id,
+      userId: opts?.auth?.user.id || undefined,
       apiKeyId: opts?.auth?.apiKeyId,
       userName: opts?.auth?.user.name ?? null,
     };
@@ -188,7 +171,7 @@ export abstract class EmailService {
           message: "Failed to queue email",
           requestId: opts?.requestId,
           tenantId,
-          userId: opts?.auth?.user.id,
+          userId: opts?.auth?.user.id || null,
           path: "/api/emails",
           metadata: {
             error: errorMsg,
