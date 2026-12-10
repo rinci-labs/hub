@@ -93,17 +93,13 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
+  SidebarNavLink,
   SidebarProvider,
-  SidebarRail,
   SidebarTrigger,
   useSidebar,
+  useSidebarCollapsed,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -254,7 +250,7 @@ function MetricCard({
   icon: LucideIcon;
 }) {
   return (
-    <Card size="sm" className="shadow-none">
+    <Card className="shadow-none">
       <CardHeader className="grid-cols-[1fr_auto]">
         <div className="min-w-0">
           <CardDescription className="text-[12px] font-medium text-dim">
@@ -328,8 +324,8 @@ function TopRoutesCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <TableFrame className="hidden md:block">
-          <Table className="min-w-[760px] table-fixed">
+        <TableFrame className="hidden @3xl/page:block">
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[55%]">Route</TableHead>
@@ -362,7 +358,7 @@ function TopRoutesCard({
             </TableBody>
           </Table>
         </TableFrame>
-        <div className="grid gap-2 md:hidden">
+        <div className="grid gap-2 @3xl/page:hidden">
           {routes.map((route) => (
             <div
               className="grid gap-2 rounded-lg border bg-background p-3"
@@ -397,7 +393,7 @@ function TopRoutesCard({
 function AnalyticsPanel({ analytics }: { analytics: DashboardAnalytics }) {
   return (
     <div className="grid gap-4">
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <MetricCard
           label="24h requests"
           value={formatCount(analytics.totals.requests)}
@@ -453,15 +449,10 @@ function ScopeSwitch({
   return (
     <ToggleGroup
       aria-label="Dashboard data scope"
-      className="rounded-md border bg-background p-0.5"
       onValueChange={(value) => {
         if (value === "mine" || value === "all") onChange(value);
       }}
-      size="sm"
-      spacing={0}
-      type="single"
       value={scope}
-      variant="default"
     >
       <ToggleGroupItem value="mine">Mine</ToggleGroupItem>
       <ToggleGroupItem disabled={disabled} value="all">
@@ -571,7 +562,6 @@ function ProviderRail({
                       size="icon"
                       variant={isEnabled ? "secondary" : "ghost"}
                       aria-label={`${isEnabled ? "Disable" : "Enable"} ${provider.name}`}
-                      title={isEnabled ? "Disable provider" : "Enable provider"}
                       disabled={pending}
                       onClick={() => toggle(provider)}
                     >
@@ -1021,8 +1011,8 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
         <CardDescription>Accounts, keys, and recorded activity</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <TableFrame className="hidden md:block">
-          <Table className="min-w-[760px] table-fixed">
+        <TableFrame className="hidden @3xl/page:block">
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[34%]">User</TableHead>
@@ -1063,7 +1053,7 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
             </TableBody>
           </Table>
         </TableFrame>
-        <div className="grid gap-2 md:hidden">
+        <div className="grid gap-2 @3xl/page:hidden">
           {users.map((user) => (
             <div
               className="grid gap-3 rounded-lg border bg-background p-3"
@@ -1257,13 +1247,10 @@ function ApiKeysTable({
           />
           <ToggleGroup
             aria-label="API key filter"
-            className="max-w-full overflow-x-auto rounded-md border bg-background p-0.5"
+            className="max-w-full overflow-x-auto"
             onValueChange={(value) => {
               if (value) setFilter(value as typeof filter);
             }}
-            size="sm"
-            spacing={0}
-            type="single"
             value={filter}
           >
             <ToggleGroupItem value="all">All</ToggleGroupItem>
@@ -1295,15 +1282,15 @@ function ApiKeysTable({
         ) : null}
       </CardHeader>
       <CardContent className="grid gap-3">
-        <TableFrame className="hidden md:block">
-          <Table className="min-w-[760px] table-fixed">
+        <TableFrame className="hidden @3xl/page:block">
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[25%]">Owner</TableHead>
                 <TableHead className="w-[25%]">Key</TableHead>
                 <TableHead className="w-[12%]">Status</TableHead>
-                <TableHead className="hidden w-[20%] lg:table-cell">Scopes</TableHead>
-                <TableHead className="hidden w-[10%] md:table-cell">Last used</TableHead>
+                <TableHead className="hidden w-[20%] @5xl/page:table-cell">Scopes</TableHead>
+                <TableHead className="hidden w-[10%] @4xl/page:table-cell">Last used</TableHead>
                 <TableHead className="w-[12%] text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -1347,7 +1334,7 @@ function ApiKeysTable({
                   <TableCell className="hidden truncate text-muted-foreground lg:table-cell">
                     {apiKey.scopes.join(", ")}
                   </TableCell>
-                  <TableCell className="hidden md:table-cell">
+                  <TableCell className="hidden @4xl/page:table-cell">
                     {formatDate(apiKey.lastUsedAt)}
                   </TableCell>
                   <TableCell className="text-right">
@@ -1389,7 +1376,7 @@ function ApiKeysTable({
             </TableBody>
           </Table>
         </TableFrame>
-        <div className="grid gap-2 md:hidden">
+        <div className="grid gap-2 @3xl/page:hidden">
           {filtered.map((apiKey) => (
             <div
               className="grid gap-3 rounded-lg border bg-background p-3"
@@ -1536,16 +1523,14 @@ function TableSearch({
   placeholder: string;
 }) {
   return (
-    <div className="relative min-w-0 flex-1">
-      <SearchIcon
-        aria-hidden="true"
-        className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
+    <div className="min-w-0 flex-1">
       <Input
-        className="w-full pl-8"
-        value={value}
+        aria-label={placeholder}
+        leftElement={<SearchIcon aria-hidden="true" />}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
+        type="search"
+        value={value}
       />
     </div>
   );
@@ -1814,13 +1799,10 @@ function UsageTable({
           />
           <ToggleGroup
             aria-label="Usage filter"
-            className="max-w-full overflow-x-auto rounded-md border bg-background p-0.5"
+            className="max-w-full overflow-x-auto"
             onValueChange={(value) => {
               if (value) setFilter(value as typeof filter);
             }}
-            size="sm"
-            spacing={0}
-            type="single"
             value={filter}
           >
             <ToggleGroupItem value="all">All</ToggleGroupItem>
@@ -1831,8 +1813,8 @@ function UsageTable({
         </div>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <TableFrame className="hidden md:block">
-          <Table className="min-w-[760px] table-fixed">
+        <TableFrame className="hidden @3xl/page:block">
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[42%]">Request</TableHead>
@@ -1870,7 +1852,7 @@ function UsageTable({
                       {event.apiKeyId ?? event.userId ?? "None"}
                     </p>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right whitespace-nowrap tabular-nums">
                     {formatDate(event.createdAt)}
                   </TableCell>
                 </TableRow>
@@ -1883,7 +1865,7 @@ function UsageTable({
             </TableBody>
           </Table>
         </TableFrame>
-        <div className="grid gap-2 md:hidden">
+        <div className="grid gap-2 @3xl/page:hidden">
           {filtered.map((event) => (
             <button
               className="grid gap-2 rounded-lg border bg-background p-3 text-left"
@@ -1974,13 +1956,10 @@ function ActivityTable({
           />
           <ToggleGroup
             aria-label="Email event filter"
-            className="max-w-full overflow-x-auto rounded-md border bg-background p-0.5"
+            className="max-w-full overflow-x-auto"
             onValueChange={(value) => {
               if (value) setFilter(value as typeof filter);
             }}
-            size="sm"
-            spacing={0}
-            type="single"
             value={filter}
           >
             <ToggleGroupItem value="all">All</ToggleGroupItem>
@@ -1992,17 +1971,19 @@ function ActivityTable({
         </div>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <TableFrame className="hidden lg:block">
-          <Table className="min-w-[760px] table-fixed">
+        <TableFrame className="hidden @4xl/page:block">
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[28%]">Message</TableHead>
-                <TableHead className="w-[10%]">Status</TableHead>
-                <TableHead className="w-[10%]">Provider</TableHead>
-                <TableHead className="w-[15%]">API key / user</TableHead>
-                <TableHead className="w-[20%]">Error</TableHead>
-                <TableHead className="w-[10%] text-right">Created</TableHead>
-                <TableHead className="w-[7%] text-right">Control</TableHead>
+                <TableHead>Message</TableHead>
+                <TableHead className="w-[132px]">Status</TableHead>
+                <TableHead className="w-[104px]">Provider</TableHead>
+                <TableHead className="hidden w-[150px] @5xl/page:table-cell">API key / user</TableHead>
+                <TableHead className="hidden w-[18%] @6xl/page:table-cell">Error</TableHead>
+                <TableHead className="w-[156px] text-right">Created</TableHead>
+                <TableHead className="w-[124px] text-right">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2028,29 +2009,29 @@ function ActivityTable({
                     </StatusBadge>
                   </TableCell>
                   <TableCell>{event.provider ?? "pending"}</TableCell>
-                  <TableCell className="min-w-0">
+                  <TableCell className="hidden min-w-0 @5xl/page:table-cell">
                     <p className="truncate font-mono text-xs">
                       {event.apiKeyId ?? event.userId ?? "None"}
                     </p>
                   </TableCell>
-                  <TableCell className="truncate text-muted-foreground">
+                  <TableCell className="hidden truncate text-muted-foreground @6xl/page:table-cell">
                     {event.error ?? "None"}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right whitespace-nowrap tabular-nums">
                     {formatDate(event.createdAt)}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={
-                        event.status !== "failed" || resendingId === event.id
-                      }
-                      onClick={(clickEvent) => resend(event, clickEvent)}
-                    >
-                      <RepeatIcon data-icon="inline-start" />
-                      {resendingId === event.id ? "Retrying..." : "Resend"}
-                    </Button>
+                    {event.status === "failed" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={resendingId === event.id}
+                        onClick={(clickEvent) => resend(event, clickEvent)}
+                      >
+                        <RepeatIcon data-icon="inline-start" />
+                        {resendingId === event.id ? "Retrying..." : "Resend"}
+                      </Button>
+                    ) : null}
                   </TableCell>
                 </TableRow>
               ))}
@@ -2062,7 +2043,7 @@ function ActivityTable({
             </TableBody>
           </Table>
         </TableFrame>
-        <div className="grid gap-2 lg:hidden">
+        <div className="grid gap-2 @4xl/page:hidden">
           {filtered.map((event) => (
             <div
               className="grid gap-3 rounded-lg border bg-background p-3 text-left transition-colors hover:bg-muted/30"
@@ -2099,16 +2080,18 @@ function ActivityTable({
                   {event.error}
                 </p>
               ) : null}
-              <Button
-                className="justify-self-start"
-                size="sm"
-                variant="outline"
-                disabled={event.status !== "failed" || resendingId === event.id}
-                onClick={(clickEvent) => resend(event, clickEvent)}
-              >
-                <RepeatIcon data-icon="inline-start" />
-                {resendingId === event.id ? "Retrying..." : "Resend"}
-              </Button>
+{event.status === "failed" ? (
+                <Button
+                  className="justify-self-start"
+                  size="sm"
+                  variant="outline"
+                  disabled={resendingId === event.id}
+                  onClick={(clickEvent) => resend(event, clickEvent)}
+                >
+                  <RepeatIcon data-icon="inline-start" />
+                  {resendingId === event.id ? "Retrying..." : "Resend"}
+                </Button>
+              ) : null}
             </div>
           ))}
         </div>
@@ -2166,13 +2149,10 @@ function LogsPanel({
           />
           <ToggleGroup
             aria-label="Log level filter"
-            className="max-w-full overflow-x-auto rounded-md border bg-background p-0.5"
+            className="max-w-full overflow-x-auto"
             onValueChange={(value) => {
               if (value) setFilter(value as typeof filter);
             }}
-            size="sm"
-            spacing={0}
-            type="single"
             value={filter}
           >
             <ToggleGroupItem value="all">All</ToggleGroupItem>
@@ -2184,13 +2164,13 @@ function LogsPanel({
         </div>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <TableFrame className="hidden md:block">
-          <Table className="min-w-[760px] table-fixed">
+        <TableFrame className="hidden @3xl/page:block">
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[50%]">Signal</TableHead>
                 <TableHead className="w-[20%]">Path</TableHead>
-                <TableHead className="hidden w-[18%] lg:table-cell">
+                <TableHead className="hidden w-[18%] @5xl/page:table-cell">
                   Request / user
                 </TableHead>
                 <TableHead className="w-[12%] text-right">Created</TableHead>
@@ -2219,7 +2199,7 @@ function LogsPanel({
                       {log.requestId ?? log.userId ?? "None"}
                     </p>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right whitespace-nowrap tabular-nums">
                     {formatDate(log.createdAt)}
                   </TableCell>
                 </TableRow>
@@ -2232,7 +2212,7 @@ function LogsPanel({
             </TableBody>
           </Table>
         </TableFrame>
-        <div className="grid gap-2 md:hidden">
+        <div className="grid gap-2 @3xl/page:hidden">
           {filtered.map((log) => (
             <button
               className="grid gap-2 rounded-lg border bg-background p-3 text-left transition-colors hover:bg-muted/30"
@@ -2294,89 +2274,70 @@ function DashboardSidebar({
   activePage: DashboardPage;
 }) {
   const { setOpenMobile } = useSidebar();
+  const collapsed = useSidebarCollapsed();
   const pages = dashboardPages.filter((page) => !page.managerOnly || manager);
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar>
       <SidebarHeader className="p-3">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" tooltip={branding.name}>
-              <a href={dashboardPagePath("overview")}>
-                <BrandLogo />
-                <span className="grid gap-1 text-left">
-                  <span className="truncate font-medium">{branding.name}</span>
-                  <span className="truncate text-[11.5px] text-faint">
-                    {branding.tagline}
-                  </span>
-                </span>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <a
+          aria-label={`${branding.name} overview`}
+          className={cn(
+            "flex h-11 items-center gap-3 rounded-lg px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            collapsed && "justify-center px-0",
+          )}
+          href={dashboardPagePath("overview")}
+          onClick={() => setOpenMobile(false)}
+        >
+          <BrandLogo />
+          {collapsed ? null : (
+            <span className="grid min-w-0 gap-0.5 text-left">
+              <span className="truncate text-sm font-medium">{branding.name}</span>
+              <span className="truncate text-[11.5px] text-faint">{branding.tagline}</span>
+            </span>
+          )}
+        </a>
       </SidebarHeader>
       <SidebarContent>
-        {dashboardGroups.map((group) => {
-          const groupPages = pages.filter((page) => page.group === group);
-          if (groupPages.length === 0) return null;
-          return (
-            <SidebarGroup key={group}>
-              <SidebarGroupLabel className="text-[11.5px] font-medium text-faint">
-                {group}
-              </SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {groupPages.map((page) => {
-                    const Icon = page.icon;
-                    return (
-                      <SidebarMenuItem key={page.id}>
-                        <SidebarMenuButton
-                          asChild
-                          isActive={activePage === page.id}
-                          tooltip={page.label}
-                        >
-                          <a
-                            aria-current={activePage === page.id ? "page" : undefined}
-                            href={dashboardPagePath(page.id)}
-                            onClick={() => setOpenMobile(false)}
-                          >
-                            <Icon />
-                            <span>{page.label}</span>
-                          </a>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          );
-        })}
+        <nav aria-label="Dashboard">
+          {dashboardGroups.map((group) => {
+            const groupPages = pages.filter((page) => page.group === group);
+            if (groupPages.length === 0) return null;
+            return (
+              <SidebarGroup key={group} label={group}>
+                {groupPages.map((page) => {
+                  const Icon = page.icon;
+                  return (
+                    <SidebarNavLink
+                      active={activePage === page.id}
+                      href={dashboardPagePath(page.id)}
+                      icon={<Icon />}
+                      key={page.id}
+                      label={page.label}
+                      onNavigate={() => setOpenMobile(false)}
+                    />
+                  );
+                })}
+              </SidebarGroup>
+            );
+          })}
+        </nav>
       </SidebarContent>
       <SidebarFooter className="p-3">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" tooltip={session.user.email}>
-              <>
-                <Avatar className="size-8 rounded-none after:rounded-none">
-                  <AvatarFallback className="rounded-none font-mono text-xs">
-                    {session.user.email.slice(0, 2).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="grid min-w-0 text-left">
-                  <span className="truncate text-sm font-medium">
-                    {session.user.email}
-                  </span>
-                  <span className="truncate text-[11.5px] text-faint">
-                    {session.user.role}
-                  </span>
-                </span>
-              </>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <div className={cn("flex items-center gap-3 px-1.5", collapsed && "justify-center px-0")}>
+          <Avatar className="size-8 rounded-lg" title={session.user.email}>
+            <AvatarFallback className="rounded-lg font-mono text-xs">
+              {session.user.email.slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          {collapsed ? null : (
+            <span className="grid min-w-0 text-left">
+              <span className="truncate text-sm font-medium">{session.user.email}</span>
+              <span className="truncate text-[11.5px] text-faint">{session.user.role}</span>
+            </span>
+          )}
+        </div>
       </SidebarFooter>
-      <SidebarRail />
     </Sidebar>
   );
 }
@@ -2581,13 +2542,13 @@ export function Dashboard({
       if (!summary || !analytics) return null;
       return (
         <>
-          <Card className="pixel-grid overflow-hidden shadow-none">
+          <Card className="shadow-none">
             <CardHeader className="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
               <div>
                 <CardDescription className="text-[12px] font-medium text-dim">
                   {scope === "all" ? "All workspace data" : "Current account"}
                 </CardDescription>
-                <CardTitle className="mt-3 max-w-[28ch] text-[28px] leading-tight font-medium tracking-tight text-balance">
+                <CardTitle className="mt-2 max-w-[28ch] text-[22px] leading-tight font-medium tracking-tight text-balance sm:text-[28px]">
                   {summary.totals.failedEmails24h > 0
                     ? `${formatCount(summary.totals.failedEmails24h)} failed ${
                         summary.totals.failedEmails24h === 1 ? "email" : "emails"
@@ -2602,7 +2563,7 @@ export function Dashboard({
               </StatusBadge>
             </CardHeader>
           </Card>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <MetricCard
               label="Requests, 24h"
               value={formatCount(summary.totals.requests24h)}
@@ -2763,11 +2724,13 @@ export function Dashboard({
         manager={manager}
         session={session}
       />
-      <SidebarInset>
-        <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-3 backdrop-blur-md sm:px-5 lg:px-6">
-          <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <SidebarTrigger className="shrink-0" />
+      <SidebarInset className="@container/page">
+        <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-2.5 backdrop-blur-md sm:px-6 lg:px-8">
+          {/* Phones: title and the two icon buttons on one row, then the
+              tenant and scope controls across the full width below. */}
+          <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2.5">
+            <div className="order-1 flex min-w-0 flex-1 items-center gap-2.5">
+              <SidebarTrigger className="-ml-1 shrink-0" />
               <div className="min-w-0">
                 <ScrambleText
                   as="h1"
@@ -2780,8 +2743,10 @@ export function Dashboard({
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
+            <div className="order-3 flex w-full min-w-0 items-center gap-2 sm:order-2 sm:w-auto">
+              <div className="min-w-0 flex-1 sm:flex-none">
+                <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
+              </div>
               {activePageMeta.scoped ? (
                 <ScopeSwitch
                   scope={scope}
@@ -2789,14 +2754,16 @@ export function Dashboard({
                   onChange={updateScope}
                 />
               ) : null}
+            </div>
+            <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3">
               <Button
                 aria-label="Refresh dashboard"
                 disabled={isFetching}
                 onClick={() => void refresh()}
                 size="icon"
-                variant="outline"
+                variant="ghost"
               >
-                <RefreshCwIcon />
+                <RefreshCwIcon className={isFetching ? "animate-spin" : undefined} />
               </Button>
               <Button
                 aria-label="Sign out"

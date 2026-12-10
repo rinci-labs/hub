@@ -8,10 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-
-export const selectClass =
-  "h-9 rounded-md border border-input bg-transparent px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 export function ErrorLine({ error }: { error: unknown }) {
   if (!(error instanceof Error)) return null;
@@ -185,16 +183,16 @@ function ProvidersCard({ client, cacheKey, canManage }: { client: ApiClient; cac
             value={form.name}
             onChange={(event) => setForm({ ...form, name: event.target.value })}
           />
-          <select
-            className={selectClass}
-            title={PROVIDER_HINTS[form.type]}
+          <Select
+            aria-label="Provider type"
+            onValueChange={(value) => setForm({ ...form, type: value as AiProviderType })}
+            options={[
+              { value: "anthropic", label: "Anthropic" },
+              { value: "openai", label: "OpenAI-compatible" },
+              { value: "gemini", label: "Gemini" },
+            ]}
             value={form.type}
-            onChange={(event) => setForm({ ...form, type: event.target.value as AiProviderType })}
-          >
-            <option value="anthropic">Anthropic</option>
-            <option value="openai">OpenAI-compatible</option>
-            <option value="gemini">Gemini</option>
-          </select>
+          />
           <Input
             placeholder="Priority"
             type="number"

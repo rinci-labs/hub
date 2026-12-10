@@ -4,6 +4,9 @@
 /* Fonts, colours and the shared utilities (pixel-type, pixel-grid, brand-in)
    come from the brand package, shared with rin.ci and the other products. */
 @import "@rinci/brand/tailwind.css";
+/* The components come from @almach/ui; Tailwind has to read their classes. */
+@import "../node_modules/@almach/ui/src/styles/scroll-fade.css";
+@source "../node_modules/@almach/ui/dist";
 
 /* The brand is ink-only, so the dark variants of the shadcn components always
    apply. */
@@ -39,6 +42,10 @@
   --accent-foreground: var(--rinci-paper);
   --destructive: #e0796f;
   --destructive-foreground: var(--rinci-ink);
+  --success: var(--rinci-signal);
+  --success-foreground: var(--rinci-ink);
+  --warning: #d9a441;
+  --warning-foreground: var(--rinci-ink);
   --border: var(--rinci-line);
   --input: var(--hub-input);
   --ring: var(--rinci-signal);
@@ -74,6 +81,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -206,4 +217,39 @@
   .docs-prose td:first-child code { white-space: nowrap; }
   .docs-prose blockquote { border-left: 2px solid var(--color-signal); padding-left: 1rem; }
   .docs-prose hr { border: 0; border-top: 1px solid var(--color-line); margin: 2rem 0; }
+}
+
+/* Pieces of @almach/ui's stylesheet, restated for this theme. Its own file
+   expects HSL triplets in the colour tokens; these tokens are full colours. */
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+@layer utilities {
+  .skeleton-shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--muted) 25%,
+      color-mix(in oklab, var(--muted) 50%, transparent) 50%,
+      var(--muted) 75%
+    );
+    background-size: 400px 100%;
+    animation: shimmer 2s infinite linear;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton-shimmer { animation: none; }
+  }
+  .themed-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
+
+/* Browser autofill keeps the theme's colours instead of a white field. */
+input:-webkit-autofill,
+textarea:-webkit-autofill {
+  -webkit-text-fill-color: var(--foreground);
+  box-shadow: 0 0 0 1000px var(--background) inset;
+  transition: background-color 0s 600000s;
 }

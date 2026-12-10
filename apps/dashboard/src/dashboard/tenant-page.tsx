@@ -14,6 +14,14 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -23,9 +31,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Select } from "@/components/ui/select";
 
-const selectClass =
-  "h-9 rounded-md border border-input bg-transparent px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+const NEW_TENANT = "__new__";
 
 function errorText(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
@@ -245,18 +253,18 @@ function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKey: stri
             required
             value={draft.name}
           />
-          <select
+          <Select
             aria-label="Provider type"
-            className={selectClass}
-            onChange={(event) =>
-              setDraft({ ...draft, type: event.target.value as CreateTenantProviderInput["type"] })
+            onValueChange={(value) =>
+              setDraft({ ...draft, type: value as CreateTenantProviderInput["type"] })
             }
+            options={[
+              { value: "smtp", label: "SMTP" },
+              { value: "zoho", label: "Zoho SMTP" },
+              { value: "resend", label: "Resend" },
+            ]}
             value={draft.type}
-          >
-            <option value="smtp">SMTP</option>
-            <option value="zoho">Zoho SMTP</option>
-            <option value="resend">Resend</option>
-          </select>
+          />
           <Input
             aria-label="Priority"
             min={0}
@@ -432,18 +440,13 @@ function MembersCard({
             type="email"
             value={email}
           />
-          <select
+          <Select
             aria-label="Role"
-            className={selectClass}
-            onChange={(event) => setRole(event.target.value as TenantRole)}
+            className="capitalize"
+            onValueChange={(value) => setRole(value as TenantRole)}
+            options={roles.map((value) => ({ value, label: value }))}
             value={role}
-          >
-            {roles.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
+          />
           <Button disabled={add.isPending || !email.trim()} type="submit">
             <PlusIcon data-icon="inline-start" />
             Add member
@@ -472,21 +475,20 @@ function MembersCard({
                     ) : null}
                   </TableCell>
                   <TableCell>
-                    <select
+                    <Select
                       aria-label={`Role for ${member.email}`}
-                      className={selectClass}
+                      className="w-32 capitalize"
                       disabled={changeRole.isPending || (member.role === "owner" && !canGrantOwner)}
-                      onChange={(event) =>
-                        changeRole.mutate({ userId: member.userId, next: event.target.value as TenantRole })
-                      }
+                      onValueChange={(value) => {
+                        if (value !== member.role) {
+                          changeRole.mutate({ userId: member.userId, next: value as TenantRole });
+                        }
+                      }}
+                      options={(member.role === "owner" && !canGrantOwner ? ["owner" as const] : roles).map(
+                        (value) => ({ value, label: value }),
+                      )}
                       value={member.role}
-                    >
-                      {(member.role === "owner" && !canGrantOwner ? ["owner" as const] : roles).map((value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </TableCell>
                   <TableCell className="tabular-nums">{member.apiKeyCount}</TableCell>
                   <TableCell className="text-right">
@@ -575,18 +577,13 @@ function InvitationsCard({
               type="email"
               value={email}
             />
-            <select
+            <Select
               aria-label="Invited role"
-              className={selectClass}
-              onChange={(event) => setRole(event.target.value as TenantRole)}
+              className="capitalize"
+              onValueChange={(value) => setRole(value as TenantRole)}
+              options={roles.map((value) => ({ value, label: value }))}
               value={role}
-            >
-              {roles.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
+            />
             <Button disabled={invite.isPending || !email.trim()} type="submit">
               <MailIcon data-icon="inline-start" />
               {invite.isPending ? "Sending..." : "Send invite"}
@@ -631,7 +628,6 @@ function InvitationsCard({
                         }
                       }}
                       size="icon"
-                      title={signedIn ? "Cancel invitation" : "Sign in with an account to cancel"}
                       variant="ghost"
                     >
                       <XIcon />
@@ -878,10 +874,14 @@ export function TenantSwitcher({
   const create = useMutation({
     mutationFn: (name: string) => client.createTenant({ name }),
     onSuccess: async (tenant) => {
+      setNaming(false);
+      setNewName("");
       await tenantsQuery.refetch();
       await onSwitch(tenant.slug);
     },
   });
+  const [naming, setNaming] = useState(false);
+  const [newName, setNewName] = useState("");
 
   if (fixed) {
     return session.tenant ? (
@@ -898,30 +898,62 @@ export function TenantSwitcher({
     : [...tenants, { ...session.tenant, status: "active" as const }];
 
   return (
-    <select
-      aria-label="Tenant"
-      className={`${selectClass} max-w-[180px]`}
-      disabled={create.isPending}
-      onChange={(event) => {
-        const value = event.target.value;
-        if (value === "__new__") {
-          const name = window.prompt("Name of the new tenant");
-          if (name?.trim()) create.mutate(name.trim());
-          event.target.value = current;
-          return;
-        }
-        void onSwitch(value);
-      }}
-      title={errorText(create.error) ?? "Tenant"}
-      value={current}
-    >
-      {session.tenant ? null : <option value="">No tenant</option>}
-      {options.map((tenant) => (
-        <option key={tenant.slug} value={tenant.slug}>
-          {tenant.name}
-        </option>
-      ))}
-      <option value="__new__">+ New tenant…</option>
-    </select>
+    <>
+      <Select
+        aria-label="Tenant"
+        className="w-full sm:w-[180px]"
+        disabled={create.isPending}
+        onValueChange={(value) => {
+          if (value === NEW_TENANT) {
+            create.reset();
+            setNaming(true);
+            return;
+          }
+          if (value !== current) void onSwitch(value);
+        }}
+        options={[
+          ...options.map((tenant) => ({ value: tenant.slug, label: tenant.name })),
+          { value: NEW_TENANT, label: "+ New tenant" },
+        ]}
+        placeholder="No tenant"
+        value={current}
+      />
+      <Dialog onOpenChange={setNaming} open={naming}>
+        <DialogContent className="sm:max-w-md">
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (newName.trim()) create.mutate(newName.trim());
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>New tenant</DialogTitle>
+              <DialogDescription>
+                A separate workspace with its own domains, providers, members and keys.
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              aria-label="Tenant name"
+              autoFocus
+              maxLength={80}
+              onChange={(event) => setNewName(event.target.value)}
+              placeholder="Acme Inc."
+              value={newName}
+            />
+            {create.error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{errorText(create.error)}</AlertDescription>
+              </Alert>
+            ) : null}
+            <DialogFooter>
+              <Button disabled={create.isPending || !newName.trim()} type="submit">
+                {create.isPending ? "Creating..." : "Create tenant"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
