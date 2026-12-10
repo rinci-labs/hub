@@ -788,8 +788,8 @@ export function ResetPasswordPage() {
           <CheckIcon />
           <AlertDescription>Your password was updated. Sign in with the new one.</AlertDescription>
         </Alert>
-        <Button asChild className="pixel-type h-10 text-[12px]">
-          <a href={signInPath}>Sign in</a>
+        <Button className="pixel-type h-10 text-[12px]" href={signInPath}>
+          Sign in
         </Button>
       </div>
     );
