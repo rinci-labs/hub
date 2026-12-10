@@ -24,6 +24,19 @@ A Bun/Elysia email relay and task API for the Rinci Hub cluster.
 - `infra/kubernetes/mail`: internal Postgres, Dragonfly, and Stalwart services.
 - `infra/kubernetes/hub`: API, worker, routing, network policy, and CI deploy RBAC.
 
+## Self-hosting
+
+Run the dashboard, API, worker, Postgres and Redis on one machine with
+Docker Compose, behind Caddy on a single URL (automatic HTTPS optional):
+
+```bash
+cp .env.selfhost.example .env   # fill in PUBLIC_URL, secrets and SMTP
+docker compose up -d --build    # http://localhost:8080
+```
+
+Setup, HTTPS, configuration reference, backups, upgrades and
+troubleshooting: [docs/self-hosting.md](docs/self-hosting.md).
+
 ## Local Development
 
 Install dependencies:
