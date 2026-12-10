@@ -183,7 +183,9 @@ export function createServer(opts: ServerOptions = {}) {
         );
       }
 
-      if (code === "NOT_FOUND") {
+      // Elysia reports an AppError's own `code` here, so "NOT_FOUND" can also be
+      // a handler's 404 (e.g. "Workflow not found"); keep that message.
+      if (code === "NOT_FOUND" && !(error instanceof AppError)) {
         set.status = 404;
         return createErrorResponse(
           ErrorResponses.notFound("Route"),
