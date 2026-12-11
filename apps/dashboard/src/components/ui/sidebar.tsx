@@ -50,10 +50,9 @@ function SidebarGroup({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-/** One page link. The current page is unmistakable: a tinted row with an
- *  accent bar on its left edge, an accent icon and a bold label. Hovering any
- *  other row only lifts its text and adds a faint wash, so the two never look
- *  alike. */
+/** One page link. The current page sits on a flat surface tile with a
+ *  hairline edge and full-strength text and icon. Hovering another row only
+ *  brightens its text, with no background, so the two never look alike. */
 function SidebarNavLink({
   href,
   icon,
@@ -73,13 +72,11 @@ function SidebarNavLink({
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? label : undefined}
       className={cn(
-        "relative h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 text-sm shadow-none [&_svg]:size-4",
-        // The accent bar: only painted on the current page.
-        "before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-transparent before:content-['']",
+        "h-9 w-full justify-start gap-2.5 rounded-md px-2.5 text-sm font-normal shadow-none transition-colors [&_svg]:size-4",
         collapsed && "justify-center px-0",
         active
-          ? "bg-signal/12 font-semibold text-sidebar-foreground before:bg-signal data-[hovered]:bg-signal/16 data-[hovered]:text-sidebar-foreground [&_svg]:text-signal"
-          : "font-normal text-dim data-[hovered]:bg-sidebar-accent/40 data-[hovered]:text-sidebar-foreground [&_svg]:text-faint data-[hovered]:[&_svg]:text-sidebar-foreground",
+          ? "bg-sidebar-accent text-sidebar-foreground ring-1 ring-line ring-inset data-[hovered]:bg-sidebar-accent data-[hovered]:text-sidebar-foreground [&_svg]:text-sidebar-foreground"
+          : "text-dim data-[hovered]:bg-transparent data-[hovered]:text-sidebar-foreground [&_svg]:text-faint data-[hovered]:[&_svg]:text-dim",
       )}
       data-active={active ? "" : undefined}
       href={href}
