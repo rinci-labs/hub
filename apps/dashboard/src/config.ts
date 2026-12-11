@@ -7,7 +7,7 @@ function resolveApiBase(): string {
   const configured = import.meta.env.VITE_API_BASE_URL;
   if (configured === "same-origin") return window.location.origin;
   if (configured) return configured;
-  return import.meta.env.PROD ? "https://hub.rin.ci" : "http://localhost:8080";
+  return import.meta.env.PROD ? "https://hub.rin.ci" : "http://localhost:3000";
 }
 
 export const defaultApiBase = resolveApiBase();

@@ -898,8 +898,8 @@ describe("protected routes", () => {
 
     expect(res.status).toBe(200);
     expect(res.data?.totals.requests).toBe(1);
-    expect((res.data?.totals as Record<string, number>).emails).toBe(1);
-    expect((res.data?.totals as Record<string, number>).failedEmails24h).toBe(0);
+    expect((res.data?.totals as Record<string, number> | undefined)?.emails).toBe(1);
+    expect((res.data?.totals as Record<string, number> | undefined)?.failedEmails24h).toBe(0);
     expect(res.data?.recentUsage[0]?.createdAt).toBe(now.toISOString());
   });
 

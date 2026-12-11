@@ -6,11 +6,21 @@ import DocsPage, { docSlugFromHash } from "@/docs-page";
 import { docsPath, signInPath } from "@/paths";
 
 const docs = [
-  { slug: "getting-started", label: "Getting started", heading: "@rinci/hub Integration Guide" },
-  { slug: "tenants", label: "Tenants and sign-in", heading: "Multi-tenancy, sending domains and logging" },
-  { slug: "ai-and-workflows", label: "AI gateway and workflows", heading: "AI hub: gateway and workflows" },
+  { slug: "getting-started", label: "Getting started", heading: "Getting started" },
+  { slug: "authentication", label: "Sign-in and API keys", heading: "Authentication" },
+  { slug: "tenants", label: "Tenants and members", heading: "Tenants" },
+  { slug: "email", label: "Email", heading: "Email" },
+  { slug: "ai-gateway", label: "AI gateway", heading: "AI gateway" },
   { slug: "services", label: "Service gateway", heading: "Service gateway" },
-  { slug: "self-hosting", label: "Self-hosting and branding", heading: "Self-hosting Rinci Hub" },
+  { slug: "workflows", label: "Workflows", heading: "Workflows" },
+  { slug: "usage-and-limits", label: "Usage and limits", heading: "Usage and limits" },
+  { slug: "api-reference", label: "API reference", heading: "API reference" },
+  { slug: "self-hosting", label: "Self-hosting", heading: "Self-hosting Rinci Hub" },
+  { slug: "configuration", label: "Configuration", heading: "Configuration reference" },
+  { slug: "branding", label: "Branding", heading: "Branding" },
+  { slug: "kubernetes", label: "Kubernetes", heading: "Kubernetes deployment" },
+  { slug: "architecture", label: "Architecture", heading: "Architecture" },
+  { slug: "development", label: "Development", heading: "Development" },
 ] as const;
 const slugs: string[] = docs.map((doc) => doc.slug);
 
@@ -94,14 +104,15 @@ describe("DocsPage", () => {
     it("turns links to other docs (x.md, x.md#anchor) into #/docs/<slug>", () => {
       const { article } = renderDocs("#/docs/self-hosting");
       const hrefs = articleLinks(article).map((link) => link.href);
-      expect(hrefs).toContain("#/docs/ai-and-workflows");
-      expect(hrefs).toContain("#/docs/getting-started");
-      expect(hrefs).toContain("#/docs/tenants");
+      // self-hosting.md links to branding.md, configuration.md#logging and deployment-kubernetes.md.
+      expect(hrefs).toContain("#/docs/branding");
+      expect(hrefs).toContain("#/docs/configuration");
+      expect(hrefs).toContain("#/docs/kubernetes");
       expect(hrefs.some((href) => /\.md(#|$)/.test(href))).toBe(false);
     });
 
     it("keeps in-page #anchor links on the current doc's route", () => {
-      // multi-tenancy.md links to its own #sign-in-better-auth section.
+      // tenants.md links to its own #settings section.
       const { article } = renderDocs("#/docs/tenants");
       const hrefs = articleLinks(article).map((link) => link.href);
       expect(hrefs).toContain("#/docs/tenants");
@@ -109,10 +120,10 @@ describe("DocsPage", () => {
     });
 
     it("leaves external links untouched", () => {
-      const { article } = renderDocs("#/docs/tenants");
+      const { article } = renderDocs("#/docs/authentication");
       expect(articleLinks(article).map((link) => link.href)).toContain("https://www.better-auth.com");
-      const selfHosting = renderDocs("#/docs/self-hosting").article;
-      expect(articleLinks(selfHosting).map((link) => link.href)).toContain("https://valkey.io");
+      const development = renderDocs("#/docs/development").article;
+      expect(articleLinks(development).map((link) => link.href)).toContain("https://bun.sh");
     });
 
     it.each(slugs.map((slug) => [slug]))("every link in %s is a doc route, a known slug, or external", (slug) => {

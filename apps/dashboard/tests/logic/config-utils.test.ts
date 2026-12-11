@@ -34,7 +34,7 @@ describe("defaultApiBase", () => {
   });
 
   it("uses the local API in development when nothing is configured", async () => {
-    expect(await resolveWith(undefined, undefined)).toBe("http://localhost:8080");
+    expect(await resolveWith(undefined, undefined)).toBe("http://localhost:3000");
   });
 
   it("uses the hosted API in a production build when nothing is configured", async () => {

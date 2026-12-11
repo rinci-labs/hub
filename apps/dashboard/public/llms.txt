@@ -1,0 +1,40 @@
+# Rinci Hub
+
+> Rinci Hub is a self-hostable, multi-tenant API for sending email, calling AI models through one gateway, calling outside APIs (Firecrawl, Tavily, Exa, Serper, Brave, Jina or any HTTP API) through pooled accounts with failover, running workflows and metering usage, with a dashboard. The hosted API is at https://hub.rin.ci/api; every route is under /api and takes `Authorization: Bearer <API key>`. Open source under AGPL-3.0-only.
+
+Hosted dashboard: https://in.rin.ci. Source: https://github.com/rinci-labs/hub.
+
+## Start
+
+- [Getting started](https://github.com/rinci-labs/hub/blob/main/docs/getting-started.md): first API key and first calls
+- [Authentication](https://github.com/rinci-labs/hub/blob/main/docs/authentication.md): sign-in, API keys, scopes, service key, choosing a tenant
+- [Tenants](https://github.com/rinci-labs/hub/blob/main/docs/tenants.md): organizations, members, roles, invitations, sender domains
+
+## API
+
+- [Email](https://github.com/rinci-labs/hub/blob/main/docs/email.md): Resend-compatible sending, providers and fallback
+- [AI gateway](https://github.com/rinci-labs/hub/blob/main/docs/ai-gateway.md): chat, streaming, model routing, tenant providers, budgets
+- [Services](https://github.com/rinci-labs/hub/blob/main/docs/services.md): service gateway with account failover
+- [Workflows](https://github.com/rinci-labs/hub/blob/main/docs/workflows.md): step types, templating, branching, retries, schedules
+- [Usage and limits](https://github.com/rinci-labs/hub/blob/main/docs/usage-and-limits.md): metering, rate limits, quotas
+- [API reference](https://github.com/rinci-labs/hub/blob/main/docs/api-reference.md): every route under /api
+
+## Self-hosting
+
+- [Self-hosting](https://github.com/rinci-labs/hub/blob/main/docs/self-hosting.md): Docker Compose install and operations
+- [Configuration](https://github.com/rinci-labs/hub/blob/main/docs/configuration.md): environment variables
+- [Branding](https://github.com/rinci-labs/hub/blob/main/docs/branding.md): runtime name, logo and colours
+- [Kubernetes deployment](https://github.com/rinci-labs/hub/blob/main/docs/deployment-kubernetes.md): manifests in infra/
+
+## Development
+
+- [Architecture](https://github.com/rinci-labs/hub/blob/main/docs/architecture.md): how the API, worker, queue and database fit together
+- [Development](https://github.com/rinci-labs/hub/blob/main/docs/development.md): local setup, tests, migrations
+- [AGENTS.md](https://github.com/rinci-labs/hub/blob/main/AGENTS.md): rules and commands for AI coding agents
+
+## Optional
+
+- [Repository README](https://github.com/rinci-labs/hub/blob/main/README.md): overview, quick start, examples
+- [Dashboard](https://in.rin.ci): hosted dashboard
+- [Contributing](https://github.com/rinci-labs/hub/blob/main/CONTRIBUTING.md): how to propose changes
+- [Security policy](https://github.com/rinci-labs/hub/blob/main/SECURITY.md): private vulnerability reporting

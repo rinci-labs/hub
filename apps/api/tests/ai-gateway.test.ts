@@ -196,7 +196,7 @@ describe("provider adapters", () => {
     expect(calls[0]?.headers.authorization).toBe("Bearer sk-test");
     expect(calls[0]?.body.max_completion_tokens).toBe(10);
     expect(calls[0]?.body.response_format).toEqual({ type: "json_object" });
-    expect((calls[0]?.body.messages as Array<{ role: string }>)[0]?.role).toBe("system");
+    expect((calls[0]?.body.messages as Array<{ role: string }> | undefined)?.[0]?.role).toBe("system");
     expect(calls[1]?.url).toBe("http://ollama.local:11434/v1/chat/completions");
     expect(calls[1]?.body.max_tokens).toBe(10);
     expect(result.usage).toEqual({ inputTokens: 3, outputTokens: 2 });
@@ -248,9 +248,9 @@ describe("provider adapters", () => {
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent",
     );
     expect(calls[0]?.headers["x-goog-api-key"]).toBe("sk-test");
-    expect((calls[0]?.body.contents as Array<{ role: string }>).map((item) => item.role)).toEqual(["user", "model", "user"]);
+    expect((calls[0]?.body.contents as Array<{ role: string }> | undefined)?.map((item) => item.role)).toEqual(["user", "model", "user"]);
     expect(calls[0]?.body.systemInstruction).toEqual({ parts: [{ text: "sys" }] });
-    expect((calls[0]?.body.generationConfig as Record<string, unknown>).responseMimeType).toBe("application/json");
+    expect((calls[0]?.body.generationConfig as Record<string, unknown> | undefined)?.responseMimeType).toBe("application/json");
     expect(result).toMatchObject({ text: "answer", finishReason: "STOP", usage: { inputTokens: 4, outputTokens: 13 } });
   });
 

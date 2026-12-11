@@ -69,7 +69,7 @@ export const WorkflowModel = {
   createBody: z.object({
     name: NameSchema,
     description: z.string().max(2000).optional(),
-    definition: z.record(z.string(), z.unknown()).describe("See docs/ai-hub.md for the step types"),
+    definition: z.record(z.string(), z.unknown()).describe("See docs/workflows.md for the step types"),
     enabled: z.boolean().default(true),
     schedule: ScheduleSchema.nullable().optional(),
   }),

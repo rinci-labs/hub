@@ -1,0 +1,477 @@
+# Self-hosting Rinci Hub
+
+Run the whole hub on one machine with Docker Compose: the dashboard, the
+API, the background worker, Postgres and Valkey, behind Caddy on one URL.
+The files involved are `compose.yaml`, `compose.tls.yaml`,
+`.env.selfhost.example`, `deploy/Caddyfile` and the Dockerfiles in
+`apps/api` and `apps/dashboard`.
+
+Every setting is listed in the [configuration reference](configuration.md).
+For Kubernetes, see [Kubernetes deployment](deployment-kubernetes.md). Facts
+this page could not confirm from the repository are marked
+`[unverified: ...]`.
+
+## What you get
+
+| Service | Image | What it does |
+| --- | --- | --- |
+| `postgres` | `postgres:17-alpine` | Database `hub`, user `hub`. Data in the `postgres-data` volume. |
+| `valkey` | `valkey/valkey:8-alpine` | Queues, schedules, rate-limit counters and the email routing setting. Append-only file (AOF) persistence in the `valkey-data` volume. Valkey speaks the Redis protocol. |
+| `migrate` | `rinci-hub-api` (built from `apps/api/Dockerfile`) | Runs once: applies database migrations and converts legacy queue schedules, then exits. `api` and `worker` start only if it succeeds. |
+| `api` | `rinci-hub-api` | The HTTP API on port 3000 inside the Compose network. Health-checked on `/live` every 10 s. |
+| `worker` | `rinci-hub-api` | Background jobs: email delivery, tasks and webhooks, workflow runs. |
+| `web` | `rinci-hub-web` (built from `apps/dashboard/Dockerfile`) | Caddy. Serves the dashboard at `/`, your branding at `/branding/`, and proxies `/api/*`, `/health`, `/live`, `/openapi` and `/openapi/*` to the API. Starts after `api` is healthy. |
+| `mailpit` | `axllent/mailpit:latest` | Optional (`--profile mail-test`). Catches every email the hub sends; inbox at `http://localhost:8025`. |
+
+Only `web` (and `mailpit`, when enabled) publish ports on the host.
+Postgres and Valkey are reachable only inside the Compose network.
+
+One address, `PUBLIC_URL`, serves both the dashboard and the API. The
+dashboard image is built with `VITE_API_BASE_URL=same-origin`, so it calls
+the API on its own origin through Caddy, and Compose derives the sign-in
+settings from `PUBLIC_URL`. There is no CORS or cookie-domain setup.
+
+## Requirements
+
+- Docker with Compose v2 (`docker compose`, not `docker-compose`).
+- `git` and `openssl`.
+- An SMTP server the hub can send through. Sign-up, password reset and
+  invitations need email. To try the hub out, use Mailpit instead.
+- For public HTTPS: a domain whose DNS you control, and ports 80 and 443
+  reachable from the internet.
+- Memory: the Kubernetes manifests limit the API and the worker to 512 MiB
+  each. Plan about 1.5 GB of free RAM for all containers [unverified:
+  estimate, not measured].
+
+## Quick start (about 10 minutes)
+
+**1. Get the code and the settings file.**
+
+```bash
+git clone https://github.com/rinci-labs/hub.git hub && cd hub
+cp .env.selfhost.example .env
+```
+
+**2. Generate four secrets** and paste them into `.env`:
+
+```bash
+openssl rand -hex 32   # POSTGRES_PASSWORD
+openssl rand -hex 32   # SERVICE_KEY
+openssl rand -hex 32   # BETTER_AUTH_SECRET
+openssl rand -hex 32   # TENANT_SECRET_KEY
+```
+
+Use hex values. `POSTGRES_PASSWORD` goes into a connection URL, where
+characters such as `/`, `@` or `+` would need escaping.
+
+**3. Choose how email is sent.** To catch all mail locally with Mailpit:
+
+```bash
+SMTP_HOST=mailpit
+SMTP_PORT=1025
+SMTP_DEFAULT_USER=hub@example.com
+SMTP_DEFAULT_FROM=hub@example.com
+SMTP_DEFAULT_PASS=anything
+```
+
+Mailpit ignores the password, but Compose requires a value. The sender must
+be a full address with a dotted domain: `hello@localhost` is rejected. For a
+real server, see [Email](#email).
+
+**4. Start the stack.**
+
+```bash
+docker compose --profile mail-test up -d --build   # with Mailpit
+docker compose up -d --build                       # without Mailpit
+```
+
+The first build takes a few minutes. `docker compose ps` should show
+`migrate` exited with code 0, `api` healthy, and `worker` and `web` running.
+
+**5. Create your account.** Open `http://localhost:8080` and sign up with
+email and password (10 characters or more). Open the verification link from
+the email (Mailpit: `http://localhost:8025`).
+
+**6. Make yourself platform admin.** See [First admin](#first-admin).
+
+## Public deployment with HTTPS
+
+Caddy obtains and renews the TLS certificate itself.
+
+1. Create a DNS `A` (and, if you use IPv6, `AAAA`) record for
+   `hub.example.com` pointing at the host. Open ports 80 and 443.
+2. In `.env`:
+
+   ```bash
+   SITE_ADDRESS=hub.example.com
+   PUBLIC_URL=https://hub.example.com
+   ```
+
+3. Start with the TLS override, which publishes ports 80, 443 and 443/udp:
+
+   ```bash
+   docker compose -f compose.yaml -f compose.tls.yaml up -d --build
+   ```
+
+Every later `docker compose` command needs the same two `-f` flags. You can
+put `COMPOSE_FILE=compose.yaml:compose.tls.yaml` in `.env` instead (`;` as the
+separator on Windows) [unverified: not tested with this stack].
+
+Certificates and Caddy state live in the `caddy-data` volume. Keep it, or
+Caddy requests new certificates on the next start.
+
+### Behind an existing reverse proxy
+
+If nginx, Traefik or another proxy already terminates TLS on the host:
+
+- Keep `SITE_ADDRESS=:8080` and run without `compose.tls.yaml`.
+- Proxy `https://hub.example.com` to `http://127.0.0.1:${HTTP_PORT}`
+  (default 8080). Compose publishes the port on all interfaces, so firewall
+  it, or change the mapping in your own override file.
+- Set `PUBLIC_URL=https://hub.example.com`, the external URL.
+- Forward the `Host` header.
+
+The API takes the client IP from `cf-connecting-ip`, else the first entry of
+`x-forwarded-for` (`apps/api/src/modules/auth/service.ts`). `deploy/Caddyfile`
+does not configure `trusted_proxies` [unverified: in that case Caddy sets
+`X-Forwarded-For` to its own peer, which is your proxy's address, so
+per-IP rate limits and recorded IPs will show the proxy].
+
+## First admin
+
+A platform admin can act on every tenant and change platform settings
+(platform providers, tenant status, quotas, which tenants may use the
+platform's email and AI providers). Make your own account one, after it has
+signed up:
+
+```bash
+docker compose exec api bun run src/db/promote-admin.ts you@example.com
+```
+
+(`docker compose run --rm api bun run src/db/promote-admin.ts ...` also
+works when `api` is not running.) The script:
+
+- sets `users.role = 'admin'` for that email (the email must already exist);
+- makes the user `owner` of the **default tenant**
+  (`00000000-0000-4000-8000-000000000001`, slug `default`);
+- warns when the email is not verified yet.
+
+Reload the dashboard to see the admin pages. The role is read from the
+database on every request.
+
+The default tenant is the trusted, in-house one. It uses the platform
+providers from `.env`, may send from any address, may use ad-hoc SMTP
+credentials, and may call private network addresses. Every other tenant is
+isolated. Only give people you trust membership or API keys in the default
+tenant. See [Security checklist](#security-checklist).
+
+If the verification email never arrives and you cannot fix SMTP right away,
+you can mark your own address as verified in the database:
+
+```bash
+docker compose exec postgres psql -U hub -d hub \
+  -c "update users set email_verified = true where email = 'you@example.com';"
+```
+
+## Sign-in providers
+
+Better Auth is mounted at `{PUBLIC_URL}/api/identity`. Email + password is
+always on and requires email verification. Set
+`AUTH_DISABLE_SIGNUP=true` to turn off open sign-up once your accounts exist;
+invitations and social sign-in keep working.
+
+Google and GitHub sign-in are each enabled when both their client id and
+secret are set in `.env`. Restart `api` after changing them
+(`docker compose up -d api`).
+
+| Provider | Where to create the client | Callback URL to register |
+| --- | --- | --- |
+| Google | Google Cloud Console, OAuth client ID, type "Web application". Authorized JavaScript origin: `{PUBLIC_URL}`. | `{PUBLIC_URL}/api/identity/callback/google` |
+| GitHub | GitHub Settings, Developer settings, OAuth Apps. Homepage URL: `{PUBLIC_URL}`. | `{PUBLIC_URL}/api/identity/callback/github` |
+
+```bash
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+```
+
+The callback must match `PUBLIC_URL` exactly: same scheme, host and port.
+Accounts with the same email link automatically across email, Google and
+GitHub sign-in.
+
+## Email
+
+The hub sends through **platform providers** configured in `.env`, and
+through **tenant providers** that each tenant adds in the dashboard. The
+default tenant uses the platform providers. Other tenants use only their own
+providers, unless a platform admin sets `allowPlatformProviders` for them.
+Sign-up, password reset and invitation emails go through the default
+tenant's providers.
+
+Platform providers, tried in `EMAIL_PROVIDER_ORDER`:
+
+| Provider | Settings | Notes |
+| --- | --- | --- |
+| `smtp` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_DEFAULT_USER`, `SMTP_DEFAULT_PASS`, `SMTP_DEFAULT_FROM` | Port 465 uses TLS, 587 requires STARTTLS, other ports neither. The request's `from` address is used when given. |
+| `zoho` | `ZOHO_SMTP_USER`, `ZOHO_SMTP_PASS`, `ZOHO_SMTP_FROM` (host `smtp.zoho.com:465` unless changed) | Always sends as `ZOHO_SMTP_FROM` (or the user). |
+| `resend` | `RESEND_API_KEY`, `RESEND_DEFAULT_FROM` | Always sends as `RESEND_DEFAULT_FROM`. Its default is the hosted service's address, so set your own verified sender. |
+
+Example with a real SMTP server and Resend as fallback:
+
+```bash
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_DEFAULT_USER=hub@example.com
+SMTP_DEFAULT_PASS=<smtp password>
+SMTP_DEFAULT_FROM=hub@example.com
+EMAIL_PROVIDER_ORDER=smtp,resend
+RESEND_API_KEY=<resend api key>
+RESEND_DEFAULT_FROM=hub@send.example.com
+```
+
+The sender display name is the request's name, else the signed-in user's
+name, else `Rinci`. A name inside `SMTP_DEFAULT_FROM` is not used. See
+[configuration](configuration.md#sender-names).
+
+Once a platform admin changes the provider order on the Settings page (or
+with `PUT /api/emails/providers`), the stored order in Valkey replaces
+`EMAIL_PROVIDER_ORDER`. See
+[configuration](configuration.md#runtime-email-routing).
+
+## Branding
+
+Name, logo, colours and landing text come from `branding/branding.json`,
+which `web` serves from the `branding/` folder next to `compose.yaml`. No
+rebuild is needed:
+
+```bash
+cp branding/branding.example.json branding/branding.json
+# edit it, add branding/logo.svg and branding/mark.svg, then reload the page
+```
+
+The full reference, examples and what is fixed at build time are in
+[branding](branding.md). The name used in emails is `APP_NAME` in `.env`;
+restart `api` and `worker` after changing it.
+
+## Backups and restore
+
+Back up three things:
+
+| What | Holds | Without it |
+| --- | --- | --- |
+| Postgres (`postgres-data`) | Users, tenants, keys, providers (encrypted), workflows, runs, events, usage, logs | Everything is lost. |
+| Valkey (`valkey-data`) | Queued and delayed jobs, task cron schedules, workflow schedulers, the email routing setting, rate-limit counters | Pending jobs are lost. **Task cron schedules exist only here.** Workflow schedules come back when each scheduled workflow is saved again. |
+| `.env` | `TENANT_SECRET_KEY`, `BETTER_AUTH_SECRET`, `SERVICE_KEY`, `POSTGRES_PASSWORD` | A database backup without the same `TENANT_SECRET_KEY` cannot decrypt tenant provider secrets. |
+
+Keep `.env` apart from the database dumps, and both somewhere safe.
+
+### Postgres
+
+Back up while the stack runs:
+
+```bash
+docker compose exec -T postgres pg_dump -U hub -d hub > hub-$(date +%F).sql
+```
+
+Restore into an empty database. Stop the app first, remove only the
+Postgres volume, and start Postgres alone so `migrate` does not create
+tables before the restore:
+
+```bash
+docker compose stop api worker web
+docker compose rm -sf postgres migrate
+docker volume ls | grep postgres-data          # note the full name, e.g. hub_postgres-data
+docker volume rm <project>_postgres-data
+docker compose up -d postgres
+docker compose exec -T postgres psql -U hub -d hub < hub-2026-01-31.sql
+docker compose up -d                           # migrate runs, then api, worker, web
+```
+
+Do not use `docker compose down -v` for this: it also deletes the Valkey
+and Caddy volumes. `migrate` applies any migrations that are newer than
+the backup.
+
+### Valkey
+
+Valkey writes every change to its append-only file under `/data`. Copy the
+volume while Valkey is stopped, so the files are consistent:
+
+```bash
+docker compose stop valkey
+docker run --rm --volumes-from "$(docker compose ps -aq valkey)" \
+  -v "$PWD":/backup alpine tar czf /backup/valkey-$(date +%F).tgz -C /data .
+docker compose start valkey
+```
+
+Restore by stopping Valkey and extracting the archive into the volume:
+
+```bash
+docker compose stop valkey worker api
+docker run --rm --volumes-from "$(docker compose ps -aq valkey)" \
+  -v "$PWD":/backup alpine sh -c "rm -rf /data/* && tar xzf /backup/valkey-2026-01-31.tgz -C /data"
+docker compose up -d
+```
+
+[unverified: the Valkey backup and restore commands were not run against
+this stack.]
+
+### Data growth
+
+The hub does not delete old rows. `api_usage_events`, `usage_records`,
+`email_events`, `auth_events`, `app_logs` and `workflow_runs` grow with
+traffic. Watch the database size, and prune old rows yourself if needed.
+BullMQ keeps the last 100 completed jobs per queue and failed jobs for
+24 hours (at most 500).
+
+## Upgrades
+
+```bash
+git pull
+docker compose up -d --build     # add the two -f flags if you use compose.tls.yaml
+```
+
+What happens:
+
+1. Compose rebuilds `rinci-hub-api` and `rinci-hub-web`.
+2. `migrate` runs `bun run src/db/migrate.ts`: it applies pending SQL
+   migrations from `apps/api/drizzle/` under a Postgres advisory lock, then
+   converts legacy BullMQ repeatable jobs to job schedulers. It is safe to
+   run more than once.
+3. `api` and `worker` start only if `migrate` exits with code 0. `web`
+   waits for `api` to be healthy.
+
+Before upgrading, read the release notes and back up Postgres. Migrations
+only go forward: to roll back after a migration ran, restore the backup
+taken before the upgrade and start the older images.
+
+To keep the previous images for a rollback, build each version under its
+own tag:
+
+```bash
+HUB_VERSION=2026-01-31 docker compose up -d --build
+# roll back:
+HUB_VERSION=<previous tag> docker compose up -d --no-build
+```
+
+## Monitoring
+
+| Check | What it tells you |
+| --- | --- |
+| `curl $PUBLIC_URL/live` | The API process answers: `{"name":"@rinci/hub","status":"healthy"}`. Compose uses it as the `api` health check. |
+| `curl $PUBLIC_URL/health` | Also pings Postgres and Valkey (2 s timeout each). Returns `503` with the failing check when either is down. |
+| `docker compose ps` | State and health of each container. `worker` has no health check. |
+| `docker compose logs -f api worker` | JSON log lines (see below). |
+| Dashboard, Logs page | 5xx errors and permanently failed jobs, per tenant (`LOG_TO_DATABASE`). |
+| `{PUBLIC_URL}/openapi` | The interactive API reference; the spec is at `/openapi/json`. |
+
+Note that `/` on `PUBLIC_URL` is the dashboard, not the API's root health
+check.
+
+Logs are JSON lines on stdout. Request lines carry `requestId`, `method`,
+`path`, `statusCode` and `durationMs`, and after authentication `tenantId`
+and `userId`. Worker lines carry `queue` and `jobId`. Error responses include
+the `requestId` to search for. Credentials are redacted. The worker logs
+`Queue workers started` once it is consuming; `Job permanently failed`
+marks a job that used up its retries. Details:
+[configuration](configuration.md#logging).
+
+For alerting, poll `/health` from outside the host and alert on any non-200
+answer, and alert on `Job permanently failed` in the worker logs.
+
+## Scaling
+
+Run more workers to process queues in parallel:
+
+```bash
+docker compose up -d --scale worker=3
+```
+
+Each worker process runs up to `WORKFLOW_CONCURRENCY` (default 5) workflow
+runs and 5 task jobs at once. Email throughput is set by
+`EMAIL_RATE_LIMIT_PER_SECOND`. Scaling `api` works the same way
+[unverified: whether Caddy's `reverse_proxy api:3000` spreads requests over
+all replicas depends on Docker DNS]. Service gateway cool-downs are kept per
+API process.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `required variable ... is missing a value` | A required `.env` value is empty. | Set `PUBLIC_URL`, `POSTGRES_PASSWORD`, `SERVICE_KEY`, `BETTER_AUTH_SECRET`, `TENANT_SECRET_KEY`, `SMTP_HOST`, `SMTP_DEFAULT_USER` and `SMTP_DEFAULT_PASS`. |
+| Build fails at `COPY package.json bun.lock` | `bun.lock` is missing from the checkout. | Use a full clone of the repository; the images install with `--frozen-lockfile`. |
+| `api` or `worker` restarts in a loop | Invalid setting. | `docker compose logs api` shows the variable, for example `SERVICE_KEY must be at least 16 characters`. |
+| `migrate` failed; `api` and `worker` never start | Usually a password mismatch with an existing `postgres-data` volume (`POSTGRES_PASSWORD` only applies on first start). | `docker compose logs migrate`. Restore the old password, or change the `hub` user's password in Postgres. Then `docker compose up -d`. |
+| Verification email does not arrive | SMTP settings, or the worker is not running. | Check `SMTP_*`, then `docker compose logs -f worker`. With Mailpit, look at `http://localhost:8025`. Port 587 needs STARTTLS on the server. |
+| Worker log `Sender email address is required` | The sender has no dotted domain. | Use `hub@example.com`, not `hello@localhost`, in `SMTP_DEFAULT_FROM` (or `SMTP_DEFAULT_USER`). |
+| Worker log `No email providers are configured for this tenant` | A non-default tenant has no providers and is not allowed the platform ones. | Add a tenant provider, or set `allowPlatformProviders` as platform admin. |
+| Sign-in does not stick, or "invalid origin" | `PUBLIC_URL` differs from the browser address, or plain HTTP on a non-localhost host. | Match `PUBLIC_URL` exactly (`localhost` and `127.0.0.1` are different origins). With `NODE_ENV=production` cookies are `Secure`; browsers keep them only over HTTPS or on `localhost`. Use HTTPS for anything else. |
+| OAuth `redirect_uri_mismatch` | The registered callback differs from `PUBLIC_URL`. | Register `{PUBLIC_URL}/api/identity/callback/google` or `.../github` exactly. |
+| `502` from Caddy | The API is down or restarting. | `docker compose ps`, `docker compose logs api`. |
+| `/health` returns `503` | Postgres or Valkey is unreachable. | The response names the failing check; see `docker compose logs postgres valkey`. |
+| Certificate not issued | DNS or ports 80/443. | DNS must point at the host and both ports must be reachable from the internet. `docker compose logs web`. |
+| Branding does not change | Wrong path, invalid JSON, or a cached page. | The file must be `branding/branding.json` next to `compose.yaml`. Open `{PUBLIC_URL}/branding/branding.json`: it must return JSON, not the app. Invalid fields are ignored one by one. |
+| Tenant providers stopped working after an `.env` change | `TENANT_SECRET_KEY` changed. | Restore the old key, or re-enter every tenant secret. See [Security checklist](#security-checklist). |
+| `429` responses | Per-IP, per-key, or per-tenant limit reached. | The `x-*-ratelimit-*` headers show which one. Raise the tenant setting or the env default ([configuration](configuration.md#tenancy-quotas-and-limits)). |
+
+## Security checklist
+
+- [ ] **Generate secrets with `openssl rand -hex 32`**: `POSTGRES_PASSWORD`,
+  `SERVICE_KEY`, `BETTER_AUTH_SECRET`, `TENANT_SECRET_KEY`. Use different
+  values. Keep `.env` out of version control (`.gitignore` already excludes
+  it) and readable only by the operator (`chmod 600 .env`).
+- [ ] **Know what rotating each secret does.**
+  - `TENANT_SECRET_KEY`: the AES-256-GCM key for every tenant email
+    provider, AI provider and service account secret. There is no
+    re-encryption tool. After a change, every stored secret fails to
+    decrypt: tenant email providers are skipped, and tenant AI and service
+    calls fail. Rotate it only if it leaked, and then re-enter every tenant
+    secret (dashboard, or `PATCH` with a new `secret`).
+  - `BETTER_AUTH_SECRET`: signs sessions. Changing it signs everyone out
+    [unverified: whether pending verification and reset links also stop
+    working].
+  - `SERVICE_KEY`: change it and update the scripts that use it. API keys
+    (`hub_...`) are stored hashed and are not affected.
+  - `POSTGRES_PASSWORD`: changing `.env` alone breaks the connection; change
+    the `hub` user's password in Postgres at the same time.
+- [ ] **Serve the hub over HTTPS** anywhere other than `localhost`.
+- [ ] **Close sign-up** for a private install: `AUTH_DISABLE_SIGNUP=true`
+  after creating your admin account.
+- [ ] **Treat `SERVICE_KEY` as root.** It is a platform admin on every
+  tenant. Use it from servers and scripts only. Give applications scoped
+  `hub_...` API keys. The dashboard also accepts a key at sign-in and keeps
+  it in the browser's session storage; avoid that on shared machines.
+- [ ] **Know the private-address rules.** For every tenant except
+  `default`, the hub refuses destinations that are `localhost`,
+  `*.localhost`, `*.local` or `*.internal`, or that resolve to a private,
+  loopback, link-local, CGNAT, benchmark, multicast or reserved address
+  (`0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`,
+  `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.168.0.0/16`,
+  `198.18.0.0/15`, `224.0.0.0/4`, `240.0.0.0/4`, and the IPv6 equivalents
+  including IPv4-mapped, NAT64 and 6to4 forms). This covers task webhooks,
+  Telegram tasks, workflow `http` steps, tenant AI provider base URLs,
+  service gateway base URLs, and tenant SMTP hosts and Resend endpoints.
+  Webhooks and `http` steps do not follow redirects. The checks run when a
+  provider is saved and again when it is used (`apps/api/src/libs/outbound.ts`).
+- [ ] **Keep the default tenant small.** It is exempt from the rules above,
+  so its admins and its API keys with `tasks:enqueue` or `workflows:run` can
+  reach Postgres, Valkey and anything else on your network.
+- [ ] **Grant platform flags carefully.** `allowPlatformProviders`,
+  `allowAdhocSmtp` and `allowPlatformAi` let a tenant use your accounts. A
+  tenant's own admins can turn off `enforceVerifiedDomains`, so a tenant with
+  `allowPlatformProviders` can send from any domain through your providers.
+- [ ] **Keep Postgres and Valkey unexposed.** Compose does not publish their
+  ports and Valkey has no password; do not add `ports:` for them.
+- [ ] **Do not run Mailpit in production.** It publishes every email on port
+  8025 without a password.
+- [ ] **Strip forged client-IP headers** if you put another proxy in front.
+  The API trusts `cf-connecting-ip` and `x-forwarded-for` for per-IP limits
+  and recorded IPs [unverified: Caddy as configured passes a client-supplied
+  `cf-connecting-ip` through unchanged].
+- [ ] **Know the built-in CORS origins.** The API always allows the hosted
+  service's dashboard origins in addition to `AUTH_TRUSTED_ORIGINS`
+  ([configuration](configuration.md#sign-in-and-auth)).
+- [ ] **Rotate and revoke API keys** of people who leave (dashboard, or
+  `POST /api/auth/api-keys/:id/renew` and `DELETE /api/auth/api-keys/:id`).
+- [ ] **Keep the host, Docker and the hub up to date**, and back up before
+  each upgrade.

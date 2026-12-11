@@ -1,177 +1,124 @@
-# @rinci/hub
+# Rinci Hub
 
-A Bun/Elysia email relay and task API for the Rinci Hub cluster.
+A self-hostable, multi-tenant API for sending email, calling AI models, calling outside APIs through pooled accounts, running workflows and metering usage, with a dashboard to manage it.
 
-## Features
+Hosted: dashboard at [in.rin.ci](https://in.rin.ci), API at `https://hub.rin.ci/api`. Licence: [AGPL-3.0-only](LICENSE).
 
-- **Bun API**: Elysia HTTP server running in Kubernetes.
-- **Background Queues**: BullMQ workers backed by Valkey (or any Redis-protocol server, such as Dragonfly).
-- **Persistence**: Postgres via Drizzle ORM.
-- **Email Providers**: SMTP/Stalwart primary delivery with optional Zoho SMTP and Resend fallback.
-- **AI gateway**: One API (`/api/ai/chat`, streaming too) in front of Anthropic, OpenAI-compatible servers (OpenRouter, Groq, vLLM, Ollama) and Gemini, with per-tenant keys, fallback across providers, quotas and token/cost metering. See [docs/ai-hub.md](docs/ai-hub.md).
-- **Service gateway**: Call Firecrawl, Tavily, Exa, Serper, Brave, Jina or any HTTP API through `/api/services/<service>/...` with several accounts per service, failover on rate limits and spent credit, encrypted keys and usage metering. See [docs/services.md](docs/services.md).
-- **Workflows**: DAGs of `llm`, `http`, `email` and `transform` steps with templated data passing, branching, retries and cron schedules, run on the queue.
-- **Usage metering**: Emails, AI calls, tasks and workflow runs recorded per tenant (`/api/usage`).
-- **Multi-tenant**: Organizations with members and roles, verified sender domains, and their own SMTP/Zoho/Resend providers. Every key, event and log belongs to one tenant. See [docs/multi-tenancy.md](docs/multi-tenancy.md).
-- **Auth Hub**: Dashboard sign-in with [Better Auth](https://www.better-auth.com) (email + password, Google, GitHub), email invitations, generated per-user API keys bound to a tenant, and service-key auth.
-- **Dashboard APIs**: Usage, auth events, application logs, and email event history, scoped per tenant.
-- **Structured logs**: JSON logs tagged with request, tenant, user and job ids, with credentials redacted.
+## What it does
 
-## Architecture
+- **Email**: a Resend-compatible `POST /api/emails` that queues delivery through SMTP, with optional Zoho SMTP and Resend fallbacks. Tenants verify their sender domains and can bring their own providers. See [email](docs/email.md).
+- **AI gateway**: one API (`/api/ai/chat`, `/api/ai/chat/stream`) in front of Anthropic, Gemini and OpenAI-compatible servers (OpenRouter, Groq, vLLM, Ollama), with per-tenant keys, fallback models, quotas and token and cost metering. See [AI gateway](docs/ai-gateway.md).
+- **Service gateway**: call Firecrawl, Tavily, Exa, Serper, Brave, Jina or any HTTP API through `/api/services/<service>/...` using several accounts per service, with failover on rate limits and spent credit. Keys stay encrypted on the hub. See [services](docs/services.md).
+- **Workflows**: graphs of `llm`, `http`, `email` and `transform` steps with templated data passing, branching, retries and cron schedules, run on the job queue. See [workflows](docs/workflows.md).
+- **Usage and limits**: every email, AI call, service call, task and workflow run is recorded per tenant (`/api/usage`), with per-tenant rate limits and budgets. See [usage and limits](docs/usage-and-limits.md).
+- **Tenants**: organizations with members, roles, invitations, sender domains and their own providers. Every key, event and log belongs to one tenant. See [tenants](docs/tenants.md).
+- **Authentication**: dashboard sign-in with [Better Auth](https://www.better-auth.com) (email and password, Google, GitHub), scoped API keys bound to a tenant, and a service key for administration. See [authentication](docs/authentication.md).
+- **Dashboard**: a React app for usage, logs, email events, AI providers, service accounts, workflows, tenant settings and users, with runtime branding for self-hosted installs. See [branding](docs/branding.md).
 
-- `apps/api`: Bun API and BullMQ worker.
-- `apps/dashboard`: Vite React dashboard.
-- `packages/api-client`: Eden client and shared API response types.
-- `infra/kubernetes/mail`: internal Postgres, Dragonfly, and Stalwart services.
-- `infra/kubernetes/hub`: API, worker, routing, network policy, and CI deploy RBAC.
+## Quick start
 
-## Self-hosting
+### Hosted
 
-Run the dashboard, API, worker, Postgres and Valkey on one machine with
-Docker Compose, behind Caddy on a single URL (automatic HTTPS optional):
+1. Sign in at [in.rin.ci](https://in.rin.ci).
+2. Create an API key for your tenant ([authentication](docs/authentication.md)).
+3. Call `https://hub.rin.ci/api` with `Authorization: Bearer <key>`.
+
+### Self-hosted
+
+You need Docker with Compose v2 and an SMTP server (or the bundled Mailpit test inbox).
 
 ```bash
-cp .env.selfhost.example .env   # fill in PUBLIC_URL, secrets and SMTP
-docker compose up -d --build    # http://localhost:8080
+git clone https://github.com/rinci-labs/hub.git && cd hub
+cp .env.selfhost.example .env   # set PUBLIC_URL, the four secrets and SMTP
+docker compose up -d --build    # dashboard and API on http://localhost:8080
 ```
 
-Setup, HTTPS, configuration reference, backups, upgrades and
-troubleshooting: [docs/self-hosting.md](docs/self-hosting.md).
+HTTPS, the first admin account, backups and upgrades: [self-hosting](docs/self-hosting.md). Kubernetes: [deployment-kubernetes](docs/deployment-kubernetes.md).
 
-## Local Development
+## Examples
 
-Install dependencies:
+Set `HUB=https://hub.rin.ci` (or your own `PUBLIC_URL`) and `KEY` to an API key with the matching scope (`emails:send`, `ai:invoke`, `services:invoke`).
+
+Send an email (the `from` address must be on one of your tenant's verified domains):
+
+```bash
+curl -X POST "$HUB/api/emails" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"from":"hello@example.com","to":"you@example.com","subject":"Hi","text":"Sent through Rinci Hub"}'
+```
+
+Ask a model:
+
+```bash
+curl -X POST "$HUB/api/ai/chat" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model":"anthropic/claude-sonnet-5-5","prompt":"Say hello in one sentence."}'
+```
+
+Call a service through your pooled accounts (here Firecrawl):
+
+```bash
+curl -X POST "$HUB/api/services/firecrawl/v1/scrape" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com"}'
+```
+
+## Documentation
+
+All guides are in [`docs/`](docs/README.md).
+
+| Guide | What it covers |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | First API key and first calls. |
+| [Authentication](docs/authentication.md) | Sign-in, API keys, scopes, the service key, picking a tenant. |
+| [Tenants](docs/tenants.md) | Organizations, members, roles, invitations, sender domains. |
+| [Email](docs/email.md) | Sending, providers, fallback, delivery events. |
+| [AI gateway](docs/ai-gateway.md) | Chat and streaming, model routing, tenant providers, budgets. |
+| [Services](docs/services.md) | Service gateway, accounts, failover rules. |
+| [Workflows](docs/workflows.md) | Step types, templating, branching, retries, schedules. |
+| [Usage and limits](docs/usage-and-limits.md) | Metering, rate limits, quotas. |
+| [API reference](docs/api-reference.md) | Every route under `/api`. |
+| [Configuration](docs/configuration.md) | Environment variables. |
+| [Self-hosting](docs/self-hosting.md) | Docker Compose install and operations. |
+| [Branding](docs/branding.md) | Name, logo and colours for a self-hosted dashboard. |
+| [Architecture](docs/architecture.md) | How the API, worker, queue and database fit together. |
+| [Development](docs/development.md) | Local setup, tests and conventions. |
+| [Kubernetes deployment](docs/deployment-kubernetes.md) | The manifests in `infra/`. |
+
+The API also serves an OpenAPI description at `/openapi`.
+
+## Project layout
+
+```text
+apps/api              Bun + Elysia API and BullMQ worker (Postgres via Drizzle, Redis-protocol queue)
+apps/api/drizzle      SQL migrations
+apps/dashboard        Vite + React dashboard
+apps/redis-gateway    Small HTTP gateway in front of Redis clusters (not part of the Compose stack)
+packages/api-client   Typed Eden client for the API, used by the dashboard
+docs                  Guides
+deploy/Caddyfile      Reverse proxy for the self-hosted web container
+branding              Example runtime branding for self-hosted installs
+infra                 Kubernetes manifests, Flux config and bootstrap script
+compose.yaml          Self-hosted stack (compose.tls.yaml adds HTTPS)
+```
+
+## Development
 
 ```bash
 bun install
-```
-
-Copy the API environment file and fill secrets:
-
-```bash
-cp apps/api/.env.example apps/api/.env.local
-```
-
-Prepare Postgres:
-
-```bash
-bun run db:generate
+cp apps/api/.env.example apps/api/.env.local   # needs Postgres and Redis/Valkey
 bun run db:migrate
+bun run dev              # API on :3000 and the worker
+bun run dev:dashboard    # dashboard on :5173
 ```
 
-Start the API and BullMQ worker:
+In development the dashboard calls the API started by `bun run dev` at `http://localhost:3000`; set `VITE_API_BASE_URL` (for example in `apps/dashboard/.env.local`) to point it elsewhere.
 
-```bash
-bun run dev
-```
+Tests, type checks, migrations and conventions: [development](docs/development.md). Notes for AI coding agents: [AGENTS.md](AGENTS.md).
 
-Start the dashboard:
+## Contributing and security
 
-```bash
-bun run dev:dashboard
-```
+- How to propose changes: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Report vulnerabilities privately: [SECURITY.md](SECURITY.md). Do not open public issues for them.
+- Community standards: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-## Cluster Runtime
+## Licence
 
-Hub uses internal Kubernetes DNS for service-to-service traffic:
-
-```bash
-REDIS_URL=redis://:<password>@dragonfly.mail.svc.cluster.local:6379
-DATABASE_URL=postgres://hub:<password>@postgres.mail.svc.cluster.local:5432/hub
-SMTP_HOST=stalwart.mail.svc.cluster.local
-SMTP_PORT=587
-```
-
-The API image is published by GitHub Actions to:
-
-```text
-ghcr.io/rinci-labs/hub-api
-```
-
-The API and worker pods run a `migrate` init container
-(`bun run src/db/migrate.ts`) that applies pending DB migrations and converts
-legacy BullMQ repeatable cron tasks before the new version starts. The deploy
-workflow updates its image together with the main containers.
-
-## Email Providers
-
-`EMAIL_PROVIDER_ORDER` seeds the default provider order. Runtime provider state is stored in Redis at `hub:email:providers:config`.
-
-Example:
-
-```bash
-SMTP_HOST=stalwart.mail.svc.cluster.local
-SMTP_PORT=587
-SMTP_DEFAULT_USER=hello@mail.rin.ci
-SMTP_DEFAULT_PASS=change-me
-SMTP_DEFAULT_FROM=hello@mail.rin.ci
-EMAIL_PROVIDER_ORDER=smtp,zoho,resend
-ZOHO_SMTP_USER=hello@example.com
-ZOHO_SMTP_PASS=zoho-app-password
-RESEND_API_KEY=re_xxxxxxxxx
-RESEND_DEFAULT_FROM=noreply@send.rin.ci
-RESEND_ENDPOINT=https://api.resend.com/emails
-```
-
-Update live provider routing:
-
-```bash
-curl -X PUT http://localhost:3000/api/emails/providers \
-  -H "Authorization: Bearer $SERVICE_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"order":["zoho","resend","smtp"],"enabled":{"smtp":true,"zoho":true,"resend":true}}'
-```
-
-## Auth
-
-All `/api/*` routes require one of:
-
-- `Authorization: Bearer <SERVICE_KEY>`
-- `Authorization: Bearer <generated hub API key>` (`hub_...`)
-- A Better Auth session cookie (dashboard users)
-
-Dashboard users sign in through Better Auth, mounted at `/api/identity`:
-email + password (email verification required, reset by email), and Google
-or GitHub when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` or
-`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` are set. OAuth callback URLs are
-`{BETTER_AUTH_URL}/api/identity/callback/google` and `.../callback/github`.
-Trusted SSO headers (Cloudflare Access) no longer authenticate anything.
-
-Auth settings: `BETTER_AUTH_URL` (public API URL), `BETTER_AUTH_SECRET`
-(32+ chars, required in production, keep it stable), `DASHBOARD_URL` (links
-in emails), `AUTH_TRUSTED_ORIGINS` (dashboard origins, comma separated),
-`AUTH_COOKIE_DOMAIN` (e.g. `rin.ci` when the dashboard and API are on
-different subdomains) and `AUTH_DISABLE_SIGNUP` (`true` turns off email +
-password self sign-up).
-
-API keys act on the tenant they were created in. Signed-in users and the
-service key pick a tenant with `x-tenant-id: <tenant id or slug>`; without
-it, users get their first tenant and the service key gets the `default`
-tenant. Existing users have no password: they sign in with Google/GitHub
-using the same email (accounts link automatically) or use "Forgot password".
-
-Useful endpoints:
-
-- `GET /api/auth/me`
-- `POST /api/auth/api-keys`
-- `GET /api/emails/providers`
-- `PUT /api/emails/providers`
-- `POST /api/emails`
-- `POST /api/emails/send`
-- `GET /api/dashboard?scope=mine`
-- `GET /api/dashboard/usage?scope=mine&limit=50`
-- `GET /api/dashboard/logs?scope=mine&limit=50`
-- `GET /api/tenants`, `POST /api/tenants`
-- `GET|PATCH /api/tenants/current`
-- `/api/tenants/current/members`, `/domains`, `/invitations`, `/email-providers`
-
-Full setup and integration docs: [docs/integration.md](docs/integration.md).
-
-## License
-
-Rinci Hub is free software, licensed under the
-[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
-
-You may use, modify and self-host it. If you run a modified version as a
-network service, the AGPL requires you to offer its users the corresponding
-source code of your version.
+Rinci Hub is free software under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). You may use, modify and self-host it; if you run a modified version as a network service, you must offer its users the corresponding source code of your version.
