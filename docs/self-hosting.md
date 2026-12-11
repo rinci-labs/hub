@@ -48,6 +48,14 @@ gh attestation verify oci://ghcr.io/rinci-labs/hub-api:latest --owner rinci-labs
 gh attestation verify oci://ghcr.io/rinci-labs/hub-web:latest --owner rinci-labs
 ```
 
+`hub-api` holds a bundle of the API built with `bun build`, plus the SQL
+migrations, on top of the Bun base image. It has no `node_modules`, so an
+upgrade downloads one layer of about 11 MB [unverified: size measured on a
+local build of 0.3.x; it grows with the code]. The commands
+`bun run src/index.ts`, `src/infra/worker.ts`, `src/db/migrate.ts` and
+`src/db/promote-admin.ts` still work inside the image: small files at those
+paths start the bundle (`apps/api/docker/`).
+
 Pin a release in `.env` (`HUB_VERSION=1.2.3`) so an upgrade happens only
 when you change it. If an image cannot be pulled (for example before the
 first release, or offline), Compose builds it from your checkout instead;
