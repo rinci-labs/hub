@@ -63,7 +63,11 @@ async function migrateQueues(): Promise<void> {
   }
 }
 
-if (import.meta.main) {
+/**
+ * Command-line entry: apply migrations, convert queue schedules, exit.
+ * Exported so the container image can start it from a bundled build.
+ */
+export async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
     logger.error("DATABASE_URL is required to run migrations");
@@ -80,4 +84,8 @@ if (import.meta.main) {
     logger.error({ err: error }, "Database migration failed");
     process.exit(1);
   }
+}
+
+if (import.meta.main) {
+  await main();
 }

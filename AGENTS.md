@@ -33,6 +33,7 @@ Rinci Hub is a self-hostable, multi-tenant API (email, AI gateway, service gatew
 | `apps/api/src/modules/services` | `/api/services`: preset catalog (`catalog.ts`), accounts, the pass-through proxy with failover (`proxy.ts`). |
 | `apps/api/src/modules/workflows` | `/api/workflows`: definitions, validation, runs, the engine, step implementations, templating. |
 | `apps/api/src/modules/usage` | `/api/usage` and `UsageMeter` (`meter.ts`). |
+| `apps/api/Dockerfile`, `apps/api/docker/` | API image: `bun build` bundles `src/index.ts`, `src/infra/worker.ts`, `src/db/migrate.ts` and `src/db/promote-admin.ts` into `dist/`; `docker/src/` holds shims copied to those source paths so `bun run src/...` keeps working. A new entry point must be added to the `bun build` line and get a shim. |
 | `apps/api/drizzle/` | Generated SQL migrations and Drizzle snapshots (`meta/`). |
 | `apps/api/tests/` | API tests (`bun test`); `support/eden-env.ts` sets env before the app is imported. |
 | `apps/dashboard/src/main.tsx` | Entry: loads branding, renders the landing page, lazy-loads sign-in, docs and the dashboard. |
