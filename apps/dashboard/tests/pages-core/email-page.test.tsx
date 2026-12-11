@@ -325,6 +325,119 @@ describe("EmailPage", () => {
       });
       expect((await screen.findAllByText("api.resend.com")).length).toBeGreaterThan(0);
     });
+
+    it("adds an SES provider with only the SES fields", async () => {
+      const { user, fake } = renderEmail();
+      await user.click((await screen.findAllByRole("button", { name: "Add provider" }))[0]!);
+      const dialog = await findDialog("Add email provider");
+      await chooseOption(user, "Provider type", "Amazon SES (API)");
+      expect(count(within(dialog).queryByLabelText(/SMTP host/))).toBe(0);
+      expect(count(within(dialog).queryByLabelText(/SMTP port/))).toBe(0);
+      expect(count(within(dialog).queryByRole("button", { name: "TLS mode" }))).toBe(0);
+      expect(count(within(dialog).queryByLabelText(/Connection string/))).toBe(0);
+      expect(within(dialog).getByText(/ses:SendEmail/)).toBeTruthy();
+      expect(within(dialog).getByText(/port 443/)).toBeTruthy();
+
+      const submit = within(dialog).getByRole("button", { name: "Add provider" });
+      await user.type(within(dialog).getByLabelText(/^Name/), "ses-main");
+      await user.type(within(dialog).getByLabelText(/AWS region/), "eu-west");
+      await user.type(within(dialog).getByLabelText(/Access key ID/), "AKIATEST");
+      await user.type(within(dialog).getByLabelText(/Secret access key/), "s3cret");
+      expect(submit.hasAttribute("disabled")).toBe(true);
+      await user.type(within(dialog).getByLabelText(/AWS region/), "-1");
+      await user.click(submit);
+
+      expect(fake.createTenantProvider).toHaveBeenCalledWith({
+        name: "ses-main",
+        priority: 0,
+        enabled: true,
+        config: { region: "eu-west-1", accessKeyId: "AKIATEST" },
+        type: "ses",
+        secret: "s3cret",
+      });
+    });
+
+    it("splits an ACS connection string into endpoint and access key", async () => {
+      const { user, fake } = renderEmail();
+      await user.click((await screen.findAllByRole("button", { name: "Add provider" }))[0]!);
+      const dialog = await findDialog("Add email provider");
+      await chooseOption(user, "Provider type", "Azure Communication Services (API)");
+      expect(count(within(dialog).queryByLabelText(/SMTP host/))).toBe(0);
+      expect(count(within(dialog).queryByLabelText(/AWS region/))).toBe(0);
+
+      await user.type(within(dialog).getByLabelText(/^Name/), "acs-main");
+      await user.click(within(dialog).getByLabelText(/Connection string/));
+      await user.paste("endpoint=https://acme.communication.azure.com/;accesskey=a2V5Ynl0ZXM=");
+      expect((within(dialog).getByLabelText(/^Endpoint/) as HTMLInputElement).value).toBe(
+        "https://acme.communication.azure.com",
+      );
+      expect((within(dialog).getByLabelText(/^Access key/) as HTMLInputElement).value).toBe("a2V5Ynl0ZXM=");
+      await user.click(within(dialog).getByRole("button", { name: "Add provider" }));
+
+      expect(fake.createTenantProvider).toHaveBeenCalledWith({
+        name: "acs-main",
+        priority: 0,
+        enabled: true,
+        config: { endpoint: "https://acme.communication.azure.com" },
+        type: "acs",
+        secret: "a2V5Ynl0ZXM=",
+      });
+    });
+
+    it("blocks an ACS endpoint outside communication.azure.com", async () => {
+      const { user } = renderEmail();
+      await user.click((await screen.findAllByRole("button", { name: "Add provider" }))[0]!);
+      const dialog = await findDialog("Add email provider");
+      await chooseOption(user, "Provider type", "Azure Communication Services (API)");
+      await user.type(within(dialog).getByLabelText(/^Name/), "acs-main");
+      await user.type(within(dialog).getByLabelText(/^Endpoint/), "https://evil.example.com");
+      await user.type(within(dialog).getByLabelText(/^Access key/), "key");
+      expect(within(dialog).getByRole("button", { name: "Add provider" }).hasAttribute("disabled")).toBe(true);
+    });
+
+    it("edits an ACS provider without prefilling the access key", async () => {
+      const { user, fake } = renderEmail(makeSession(), {
+        tenantProviders: async () => ({
+          providers: [
+            makeProvider({ name: "acs-main", type: "acs", config: { endpoint: "https://acme.communication.azure.com" } }),
+          ],
+        }),
+      });
+      expect((await screen.findAllByText("acme.communication.azure.com")).length).toBeGreaterThan(0);
+      await chooseRowAction(user, "acs-main", "Edit");
+      const dialog = await findDialog("Edit acs-main");
+      expect((within(dialog).getByLabelText(/^Endpoint/) as HTMLInputElement).value).toBe(
+        "https://acme.communication.azure.com",
+      );
+      expect((within(dialog).getByLabelText(/New access key/) as HTMLInputElement).value).toBe("");
+      expect((within(dialog).getByLabelText(/Connection string/) as HTMLInputElement).value).toBe("");
+      await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      const input = fake.updateTenantProvider.mock.calls[0]![1];
+      expect(input.config).toEqual({ endpoint: "https://acme.communication.azure.com" });
+      expect("secret" in input).toBe(false);
+    });
+
+    it("shows the SES region and sends a chosen SMTP TLS mode", async () => {
+      const { user, fake } = renderEmail(makeSession(), {
+        tenantProviders: async () => ({
+          providers: [
+            makeProvider(),
+            makeProvider({ id: "p-2", name: "ses-main", type: "ses", config: { region: "eu-west-1", accessKeyId: "AKIA" } }),
+          ],
+        }),
+      });
+      expect((await screen.findAllByText("SES eu-west-1")).length).toBeGreaterThan(0);
+      await chooseRowAction(user, "primary-smtp", "Edit");
+      const dialog = await findDialog("Edit primary-smtp");
+      await chooseOption(user, "TLS mode", "STARTTLS required");
+      await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      expect(fake.updateTenantProvider.mock.calls[0]![1].config).toEqual({
+        host: "smtp.acme.dev",
+        port: 587,
+        user: "mailer",
+        tls: "starttls",
+      });
+    });
   });
 
 });

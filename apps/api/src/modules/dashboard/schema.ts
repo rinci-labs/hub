@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EmailProviderTypeSchema } from "../../config/env.shared";
 
 const UsageEvent = z.object({
   id: z.string(),
@@ -39,7 +40,7 @@ const EmailEvent = z.object({
   to: z.string(),
   subject: z.string(),
   status: z.enum(["queued", "processing", "sent", "failed"]),
-  provider: z.enum(["smtp", "zoho", "resend"]).nullable(),
+  provider: EmailProviderTypeSchema.nullable(),
   providerId: z.string().nullable(),
   messageId: z.string().nullable(),
   error: z.string().nullable(),

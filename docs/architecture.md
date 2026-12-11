@@ -33,7 +33,7 @@ flowchart LR
   migrate[migrate job] --> pg
   migrate --> vk
   api -->|AI calls, service gateway| ext[Outside providers]
-  worker -->|SMTP, Resend, webhooks, AI, HTTP steps| ext
+  worker -->|SMTP, Resend, SES, ACS, webhooks, AI, HTTP steps| ext
 ```
 
 In the self-hosted stack, the optional `cloudflared` container (Compose
@@ -174,7 +174,7 @@ so tenants never collide.
 
 | Secret | Storage |
 | --- | --- |
-| Tenant email provider passwords and Resend keys (`tenant_email_providers`), tenant AI provider keys (`tenant_ai_providers`), service gateway account keys (`tenant_service_accounts`) | Encrypted with `SecretBox` in `secretCiphertext`. Never returned by the API; responses show `hasSecret`. |
+| Tenant email provider passwords, Resend keys, SES secret access keys and ACS access keys (`tenant_email_providers`), tenant AI provider keys (`tenant_ai_providers`), service gateway account keys (`tenant_service_accounts`) | Encrypted with `SecretBox` in `secretCiphertext`. Never returned by the API; responses show `hasSecret`. |
 | API keys (`api_keys`) | Hashed by Better Auth (`keyHash`). Only the prefix (`keyPrefix`) is kept readable. The full key is shown once, at creation. |
 | Sessions (`auth_sessions`) | Better Auth session rows, referenced by a signed cookie. |
 | Passwords (`auth_accounts.password`) | Hashed by Better Auth [unverified: hashing is Better Auth's default; the hub does not configure it]. |
@@ -268,7 +268,7 @@ Nothing prunes these tables. See
 ## Outbound requests
 
 Tenants other than `default` may only reach public addresses. Webhook URLs,
-workflow `http` URLs, AI base URLs, service base URLs, SMTP hosts and Resend
+workflow `http` URLs, AI base URLs, service base URLs, SMTP hosts, Resend and ACS
 endpoints are checked with `apps/api/src/libs/outbound.ts`: blocked host
 names (`localhost`, `*.localhost`, `*.local`, `*.internal`), then DNS
 resolution, then a check of every resolved address against private,

@@ -356,7 +356,25 @@ const providerTypeLabel: Record<ProviderType, string> = {
   smtp: "SMTP",
   zoho: "Zoho SMTP",
   resend: "Resend",
+  ses: "Amazon SES (API)",
+  acs: "Azure Communication Services (API)",
 };
+
+const secretLabels: Record<ProviderType, string> = {
+  smtp: "SMTP password",
+  zoho: "SMTP password",
+  resend: "Resend API key",
+  ses: "Secret access key",
+  acs: "Access key",
+};
+
+type TlsMode = NonNullable<TenantProvider["config"]["tls"]>;
+
+const tlsOptions: { value: TlsMode; label: string }[] = [
+  { value: "auto", label: "Auto (by port)" },
+  { value: "starttls", label: "STARTTLS required" },
+  { value: "implicit", label: "Implicit TLS" },
+];
 
 type ProviderDraft = {
   name: string;
@@ -366,6 +384,13 @@ type ProviderDraft = {
   host: string;
   port: string;
   user: string;
+  tls: TlsMode;
+  region: string;
+  accessKeyId: string;
+  configurationSet: string;
+  endpoint: string;
+  /** ACS connection string; split into endpoint and access key, never sent as is. */
+  connectionString: string;
   defaultFrom: string;
   secret: string;
 };
@@ -379,22 +404,68 @@ function draftFrom(provider: TenantProvider | null): ProviderDraft {
     host: provider?.config.host ?? "",
     port: provider?.config.port !== undefined ? String(provider.config.port) : provider ? "" : "587",
     user: provider?.config.user ?? "",
+    tls: provider?.config.tls ?? "auto",
+    region: provider?.config.region ?? "",
+    accessKeyId: provider?.config.accessKeyId ?? "",
+    configurationSet: provider?.config.configurationSet ?? "",
+    endpoint: provider?.type === "acs" ? (provider.config.endpoint ?? "") : "",
+    connectionString: "",
     defaultFrom: provider?.config.defaultFrom ?? "",
     // Secrets are never sent back by the API, so never prefilled.
     secret: "",
   };
 }
 
-/** Only the config fields that have a value; empty ones keep what is stored. */
-function configFrom(draft: ProviderDraft): CreateTenantProviderInput["config"] {
+/**
+ * Splits an ACS connection string ("endpoint=https://...;accesskey=...")
+ * into its endpoint and access key. Returns null when either part is missing.
+ */
+export function parseAcsConnectionString(value: string): { endpoint: string; accessKey: string } | null {
+  const parts = new Map<string, string>();
+  for (const part of value.split(";")) {
+    const index = part.indexOf("=");
+    if (index <= 0) continue;
+    parts.set(part.slice(0, index).trim().toLowerCase(), part.slice(index + 1).trim());
+  }
+  const endpoint = parts.get("endpoint")?.replace(/\/+$/, "");
+  const accessKey = parts.get("accesskey");
+  return endpoint && accessKey ? { endpoint, accessKey } : null;
+}
+
+const ACS_ENDPOINT_PATTERN = /^https:\/\/([a-z0-9-]+\.)+communication\.azure\.com\/?$/i;
+const AWS_REGION_PATTERN = /^[a-z]{2}(-[a-z]+)+-\d$/;
+
+/**
+ * Only the config fields that have a value; empty ones keep what is stored.
+ * `storedTls` is the saved TLS mode, so switching back to "auto" is sent.
+ */
+function configFrom(draft: ProviderDraft, storedTls?: TlsMode): CreateTenantProviderInput["config"] {
   const config: CreateTenantProviderInput["config"] = {};
   if (draft.defaultFrom.trim()) config.defaultFrom = draft.defaultFrom.trim();
-  if (draft.type !== "resend") {
+  if (draft.type === "smtp" || draft.type === "zoho") {
     if (draft.host.trim()) config.host = draft.host.trim();
     if (draft.port.trim()) config.port = Number(draft.port);
     if (draft.user.trim()) config.user = draft.user.trim();
+    if (draft.tls !== "auto" || storedTls) config.tls = draft.tls;
+  }
+  if (draft.type === "ses") {
+    if (draft.region.trim()) config.region = draft.region.trim();
+    if (draft.accessKeyId.trim()) config.accessKeyId = draft.accessKeyId.trim();
+    if (draft.configurationSet.trim()) config.configurationSet = draft.configurationSet.trim();
+  }
+  if (draft.type === "acs" && draft.endpoint.trim()) {
+    config.endpoint = draft.endpoint.trim().replace(/\/+$/, "");
   }
   return config;
+}
+
+function providerReady(draft: ProviderDraft): boolean {
+  if (draft.type === "resend") return true;
+  if (draft.type === "ses") {
+    return AWS_REGION_PATTERN.test(draft.region.trim()) && Boolean(draft.accessKeyId.trim());
+  }
+  if (draft.type === "acs") return ACS_ENDPOINT_PATTERN.test(draft.endpoint.trim());
+  return Boolean(draft.host.trim() && draft.port.trim() && draft.user.trim());
 }
 
 function ProviderModal({
@@ -415,7 +486,7 @@ function ProviderModal({
   const id = useId();
   const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(provider));
   const editing = provider !== null;
-  const isResend = draft.type === "resend";
+  const isSmtp = draft.type === "smtp" || draft.type === "zoho";
   const set = <K extends keyof ProviderDraft>(field: K, value: ProviderDraft[K]) =>
     setDraft((current) => ({ ...current, [field]: value }));
 
@@ -425,7 +496,7 @@ function ProviderModal({
         name: value.name.trim(),
         priority: Number(value.priority) || 0,
         enabled: value.enabled,
-        config: configFrom(value),
+        config: configFrom(value, provider?.config.tls),
       };
       if (provider) {
         return client.updateTenantProvider(provider.id, {
@@ -442,9 +513,19 @@ function ProviderModal({
     },
   });
 
-  const smtpReady = isResend || (draft.host.trim() && draft.port.trim() && draft.user.trim());
-  const canSubmit = Boolean(draft.name.trim() && smtpReady && (editing || draft.secret));
-  const secretLabel = isResend ? "Resend API key" : "SMTP password";
+  const canSubmit = Boolean(draft.name.trim() && providerReady(draft) && (editing || draft.secret));
+  const secretLabel = secretLabels[draft.type];
+  const connectionParsed = draft.connectionString ? parseAcsConnectionString(draft.connectionString) : null;
+
+  /** Fills the endpoint and access key from a pasted ACS connection string. */
+  const setConnectionString = (value: string) => {
+    const parsed = parseAcsConnectionString(value);
+    setDraft((current) => ({
+      ...current,
+      connectionString: value,
+      ...(parsed ? { endpoint: parsed.endpoint, secret: parsed.accessKey } : {}),
+    }));
+  };
 
   return (
     <FormModal
@@ -452,7 +533,7 @@ function ProviderModal({
       description={
         editing
           ? "Changes apply to the next email sent."
-          : "Your own SMTP or Resend account. The secret is encrypted and never shown again."
+          : "Your own SMTP, Resend, Amazon SES or Azure Communication Services account. The secret is encrypted and never shown again."
       }
       error={errorText(save.error)}
       onOpenChange={onOpenChange}
@@ -509,7 +590,7 @@ function ProviderModal({
           />
         </FormField>
       </FormRow>
-      {isResend ? null : (
+      {isSmtp ? (
         <>
           <FormRow>
             <FormField htmlFor={`${id}-host`} label="SMTP host" required>
@@ -538,8 +619,104 @@ function ProviderModal({
               value={draft.user}
             />
           </FormField>
+          <FormField
+            hint="Auto uses implicit TLS on ports 465 and 2465, and requires STARTTLS on 587 and 2587. Other ports upgrade to TLS when the server offers it."
+            label="TLS"
+          >
+            <Select
+              aria-label="TLS mode"
+              onValueChange={(value) => set("tls", value as TlsMode)}
+              options={tlsOptions}
+              value={draft.tls}
+            />
+          </FormField>
         </>
-      )}
+      ) : null}
+      {draft.type === "ses" ? (
+        <>
+          <FormRow>
+            <FormField
+              hint="The region of your verified SES identity."
+              htmlFor={`${id}-region`}
+              label="AWS region"
+              required
+            >
+              <Input
+                id={`${id}-region`}
+                onChange={(event) => set("region", event.target.value)}
+                placeholder="us-east-1"
+                value={draft.region}
+              />
+            </FormField>
+            <FormField
+              hint="From an IAM user or role allowed to call ses:SendEmail."
+              htmlFor={`${id}-access-key-id`}
+              label="Access key ID"
+              required
+            >
+              <Input
+                autoComplete="off"
+                id={`${id}-access-key-id`}
+                onChange={(event) => set("accessKeyId", event.target.value)}
+                placeholder="AKIA..."
+                value={draft.accessKeyId}
+              />
+            </FormField>
+          </FormRow>
+          <FormField
+            hint="Optional. Applies an SES configuration set to every email."
+            htmlFor={`${id}-configuration-set`}
+            label="Configuration set"
+          >
+            <Input
+              id={`${id}-configuration-set`}
+              onChange={(event) => set("configurationSet", event.target.value)}
+              value={draft.configurationSet}
+            />
+          </FormField>
+          <p className="text-xs text-dim">
+            Sends through the SES HTTPS API on port 443. No SMTP port or SMTP password is needed.
+          </p>
+        </>
+      ) : null}
+      {draft.type === "acs" ? (
+        <>
+          <FormField
+            hint={
+              draft.connectionString && !connectionParsed
+                ? "This does not look like a connection string. Enter the endpoint and access key below instead."
+                : "Optional. Paste it from Keys in your Communication Services resource. It fills the endpoint and access key below and is not stored as is."
+            }
+            htmlFor={`${id}-connection-string`}
+            label="Connection string"
+          >
+            <Input
+              autoComplete="off"
+              id={`${id}-connection-string`}
+              onChange={(event) => setConnectionString(event.target.value)}
+              placeholder="endpoint=https://...;accesskey=..."
+              type="password"
+              value={draft.connectionString}
+            />
+          </FormField>
+          <FormField
+            hint="From the resource Overview. Only *.communication.azure.com endpoints are accepted."
+            htmlFor={`${id}-endpoint`}
+            label="Endpoint"
+            required
+          >
+            <Input
+              id={`${id}-endpoint`}
+              onChange={(event) => set("endpoint", event.target.value)}
+              placeholder="https://your-resource.communication.azure.com"
+              value={draft.endpoint}
+            />
+          </FormField>
+          <p className="text-xs text-dim">
+            Sends through the ACS HTTPS API on port 443. The sender must use a domain connected to the resource.
+          </p>
+        </>
+      ) : null}
       <FormField
         hint={
           editing
@@ -575,8 +752,19 @@ function ProviderModal({
   );
 }
 
+function hostOf(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 function providerTarget(item: TenantProvider): string {
   if (item.type === "resend") return item.config.endpoint ?? "api.resend.com";
+  if (item.type === "ses") return `SES ${item.config.region ?? ""}`;
+  if (item.type === "acs") return hostOf(item.config.endpoint);
   return `${item.config.user ?? ""} @ ${item.config.host ?? ""}:${item.config.port ?? ""}`;
 }
 
@@ -669,7 +857,7 @@ export function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKe
         empty={{
           title: "No email providers yet",
           description:
-            "Add an SMTP or Resend account to send through it. Until then, emails use the platform's providers if this tenant allows it.",
+            "Add an SMTP, Resend, Amazon SES or Azure Communication Services account to send through it. Until then, emails use the platform's providers if this tenant allows it.",
           action: addButton,
         }}
         loading={providersQuery.isLoading}

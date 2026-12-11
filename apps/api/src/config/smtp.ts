@@ -1,9 +1,32 @@
 import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import type { SmtpCredentials } from "./env";
 
+export const SMTP_TLS_MODES = ["auto", "starttls", "implicit"] as const;
+export type SmtpTlsMode = (typeof SMTP_TLS_MODES)[number];
+
 export interface SmtpServerConfig {
   host: string;
   port: number;
+  /**
+   * TLS mode for tenant providers. Left out, the platform behaviour applies:
+   * implicit TLS on 465, required STARTTLS on 587, opportunistic otherwise.
+   */
+  tls?: SmtpTlsMode;
+}
+
+/** Maps a port and TLS mode to nodemailer's `secure` and `requireTLS`. */
+export function smtpTlsOptions(
+  port: number,
+  mode?: SmtpTlsMode,
+): { secure: boolean; requireTLS: boolean } {
+  if (mode === "implicit") return { secure: true, requireTLS: false };
+  if (mode === "starttls") return { secure: false, requireTLS: true };
+  const implicitPorts = mode === "auto" ? [465, 2465] : [465];
+  const startTlsPorts = mode === "auto" ? [587, 2587] : [587];
+  return {
+    secure: implicitPorts.includes(port),
+    requireTLS: startTlsPorts.includes(port),
+  };
 }
 
 export class SmtpTransport {
@@ -23,8 +46,7 @@ export class SmtpTransport {
     this.transporter = nodemailer.createTransport({
       host: server.host,
       port: server.port,
-      secure: server.port === 465,
-      requireTLS: server.port === 587, // Force STARTTLS on 587
+      ...smtpTlsOptions(server.port, server.tls),
       auth: {
         user,
         pass: credentials.pass,

@@ -87,14 +87,21 @@ export type TenantDomain = {
 export type TenantProvider = {
   id: string;
   name: string;
-  type: "smtp" | "zoho" | "resend";
+  type: "smtp" | "zoho" | "resend" | "ses" | "acs";
   priority: number;
   enabled: boolean;
   config: {
+    /** SMTP and Zoho. */
     host?: string;
     port?: number;
     user?: string;
+    tls?: "auto" | "starttls" | "implicit";
+    /** Resend endpoint override, or the ACS resource endpoint. */
     endpoint?: string;
+    /** Amazon SES. */
+    region?: string;
+    accessKeyId?: string;
+    configurationSet?: string;
     defaultFrom?: string;
   };
   hasSecret: boolean;
@@ -225,7 +232,7 @@ export type EmailEvent = {
   to: string;
   subject: string;
   status: "queued" | "processing" | "sent" | "failed";
-  provider: ProviderStatus["name"] | null;
+  provider: TenantProvider["type"] | null;
   messageId: string | null;
   error: string | null;
   metadata: Record<string, unknown>;

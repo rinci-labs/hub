@@ -30,7 +30,8 @@ export const emailEventStatus = pgEnum("email_event_status", [
   "sent",
   "failed",
 ]);
-export const emailProvider = pgEnum("email_provider", ["smtp", "zoho", "resend"]);
+// Platform providers plus the tenant-only HTTPS API types (see EmailProviderTypeSchema).
+export const emailProvider = pgEnum("email_provider", ["smtp", "zoho", "resend", "ses", "acs"]);
 export const tenantStatus = pgEnum("tenant_status", ["active", "suspended"]);
 export const tenantRole = pgEnum("tenant_role", ["owner", "admin", "member"]);
 export const domainStatus = pgEnum("domain_status", ["pending", "verified"]);
@@ -183,10 +184,18 @@ export const tenantDomains = pgTable(
 );
 
 export interface TenantProviderConfig {
+  /** SMTP and Zoho. */
   host?: string;
   port?: number;
   user?: string;
+  /** SMTP and Zoho TLS mode; missing means "auto". */
+  tls?: "auto" | "starttls" | "implicit";
+  /** Resend endpoint override, or the ACS resource endpoint. */
   endpoint?: string;
+  /** Amazon SES. The host is derived from the region. */
+  region?: string;
+  accessKeyId?: string;
+  configurationSet?: string;
   defaultFrom?: string;
 }
 

@@ -2,7 +2,8 @@
 
 The hub accepts an email, checks the tenant's sending policy, puts the email
 on a queue and returns at once. A background worker delivers it through the
-tenant's own providers (SMTP, Zoho SMTP or Resend) or, when allowed, through
+tenant's own providers (SMTP, Zoho SMTP, Resend, Amazon SES or Azure
+Communication Services) or, when allowed, through
 the platform providers, trying the next provider when one fails.
 
 Use it when your application needs to send transactional email without
@@ -110,7 +111,7 @@ Which address the provider uses:
 
 | Delivery route | From address |
 | --- | --- |
-| Tenant SMTP, Zoho or Resend provider | The request's address; otherwise the provider's `config.defaultFrom`, else `config.user`. If none exists, delivery fails. |
+| Tenant SMTP, Zoho, Resend, SES or ACS provider | The request's address; otherwise the provider's `config.defaultFrom`, else `config.user`. If none exists, delivery fails. ACS receives the bare address only; see [below](#amazon-ses-and-azure-communication-services). |
 | Platform SMTP | The request's address; otherwise the SMTP account's default sender. |
 | Platform Zoho | Always `ZOHO_SMTP_FROM` (or `ZOHO_SMTP_USER`). The request's address is ignored. |
 | Platform Resend | Always `RESEND_DEFAULT_FROM` (default `noreply@send.rin.ci`). The request's address is ignored. |
@@ -153,7 +154,11 @@ plain text, tags included.
    tries every provider again.
 5. **No retry** for: no provider configured, tenant suspended or not found,
    a sender that is not allowed, or a tenant provider without a sender
-   address. These fail the email at once.
+   address. These fail the email at once. The job is also not retried when
+   every provider failed permanently: SES or ACS answered with a 4xx status
+   other than 429, or the provider's host is blocked by the outbound check.
+   SES and ACS answers with 429 or 5xx, and network errors, are retried.
+   SMTP and Resend failures are always retried.
 
 Each successful delivery is metered as usage kind `email` (see
 [Usage and limits](usage-and-limits.md)). The worker sends at most
@@ -179,6 +184,64 @@ tested here].
 
 Resend providers also receive an `Idempotency-Key: hub-email/<jobId>` header,
 so a retried job does not send twice through Resend.
+
+## Amazon SES and Azure Communication Services
+
+Tenant providers of type `ses` and `acs` send through the provider's HTTPS
+API on port 443. Fields are in
+[Tenants](tenants.md#tenant-email-providers). They are not available as
+platform providers.
+
+### SMTP or HTTPS API
+
+- SMTP needs outbound access to the SMTP port (587, 465, 2587 or 2465). Some
+  hosts allow only port 443 outbound. An HTTPS API provider works there.
+- SES SMTP needs separate SMTP credentials derived from an IAM key
+  [unverified: from AWS docs, not checked here]. The SES API provider uses
+  the IAM access key directly.
+- With SMTP you can use any SMTP server. The API types work only with their
+  own service.
+
+### Amazon SES
+
+- The hub calls the SES API v2 `SendEmail` action at
+  `https://email.<region>.amazonaws.com/v2/email/outbound-emails`, signed
+  with AWS Signature Version 4. No AWS SDK is used.
+- Create an IAM user or role key with permission `ses:SendEmail` on the
+  identities you send from. Put the access key id in `config.accessKeyId`
+  and the secret access key in `secret`.
+- The From address must belong to a verified SES identity (domain or address)
+  in the same region. While the account is in the SES sandbox, recipients
+  must be verified too [unverified: SES sandbox rules, from AWS docs, not
+  tested here].
+- `config.configurationSet` is sent as `ConfigurationSetName`.
+- The message id in email events is the SES `MessageId`.
+
+### Azure Communication Services
+
+- The hub calls `POST <endpoint>/emails:send?api-version=2023-03-31`, signed
+  with the resource access key (HMAC-SHA256, as described in the ACS guide
+  "Sign an HTTP request").
+- Find the endpoint and keys under Keys in the Communication Services
+  resource. The dashboard accepts the connection string and splits it.
+- The resource needs a connected Email Communication Services domain. The
+  From address must be one of that domain's MailFrom addresses (for example
+  `DoNotReply@<your domain>`). ACS sets the display name from the domain's
+  sender settings: the hub sends only the bare address, so a display name in
+  `from` is dropped [unverified: how ACS chooses the display name was not
+  tested].
+- ACS accepts the email for later delivery (`202`). The message id in email
+  events is the ACS operation id. A `sent` event means ACS accepted the
+  email, not that it was delivered.
+- No idempotency header is sent. A retried job can send the email twice
+  through ACS if the first attempt reached ACS but the answer was lost
+  [unverified: ACS `Operation-Id` header semantics for duplicate sends].
+- Only endpoints on `*.communication.azure.com` are accepted. Sovereign
+  clouds use other domains and are not supported.
+
+The hub has sent no live email through SES or ACS while this was written. The
+request formats follow the provider docs and are covered by tests with a fake
+HTTP server only.
 
 ## Tracking delivery
 
