@@ -29,6 +29,15 @@
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
+		# Nobody may embed the hub in a frame (clickjacking).
+		X-Frame-Options DENY
+		Content-Security-Policy "frame-ancestors 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy same-origin
 		-Server
 	}
+
+	# Browsers remember to use HTTPS only once the site is served over it.
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000"
 }

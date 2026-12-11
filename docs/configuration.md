@@ -257,7 +257,7 @@ application.
 | `POSTGRES_PASSWORD` | **Yes** | none | Password of the `hub` database user, used to build `DATABASE_URL`. Postgres only applies it when the data volume is first created. |
 | `SITE_ADDRESS` | No | `:8080` | Caddy site address. `:8080` serves plain HTTP. A domain (`hub.example.com`) makes Caddy obtain a TLS certificate; use it with `compose.tls.yaml`. |
 | `HTTP_PORT` | No | `8080` | Host port mapped to Caddy's port 8080. |
-| `HUB_VERSION` | No | `local` | Tag of the locally built `rinci-hub-api` and `rinci-hub-web` images. Set it to keep older images for rollback. |
+| `HUB_VERSION` | No | `latest` | Tag of `ghcr.io/rinci-labs/hub-api` and `hub-web` to run: a release such as `1.2.3`, `latest`, `main` or `sha-<commit>`. Pin a release for predictable upgrades. |
 
 Compose sets these for `migrate`, `api` and `worker`, overriding `.env`:
 

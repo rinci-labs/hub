@@ -188,7 +188,7 @@ The dashboard always fetches `/branding/branding.json` from its own origin.
 ## Fixed at build time
 
 These are baked into the dashboard image. Edit the files and rebuild `web`
-(`docker compose up -d --build web`):
+(`docker compose up -d --build web`, which builds `web` from your checkout):
 
 | What | Where |
 | --- | --- |

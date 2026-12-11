@@ -340,6 +340,34 @@ Cross-cutting rules:
 - `src/docs-page.tsx` imports some files from `docs/` directly. Renaming or
   deleting one of them breaks the dashboard build.
 
+## Releasing
+
+Releases are Git tags on `main`. Pushing one makes "Release images"
+(`.github/workflows/release.yml`) publish both images for `linux/amd64` and
+`linux/arm64`:
+
+```bash
+git switch main && git pull
+git tag -a v1.2.3 -m "Rinci Hub 1.2.3"
+git push origin v1.2.3
+```
+
+| Tag | Images published |
+| --- | --- |
+| `v1.2.3` | `:1.2.3`, `:1.2`, `:latest` |
+| `v1.2.3-rc.1` | `:1.2.3-rc.1` only (pre-releases never move `latest`) |
+| push to `main` | `:main`, `:sha-<commit>` |
+| pull request | built for `linux/amd64` only, not pushed |
+
+Every published image has an SBOM, a build provenance and a GitHub artifact
+attestation (`gh attestation verify oci://ghcr.io/rinci-labs/hub-api:1.2.3
+--owner rinci-labs`). After the first push of a new package, set its
+visibility to Public in the organization's package settings so self-hosters
+can pull it without logging in.
+
+Write release notes on the GitHub release for the tag: what changed, any
+migration, and anything self-hosters must change in `.env`.
+
 ## Commits and pull requests
 
 The process is in [CONTRIBUTING.md](../CONTRIBUTING.md) and the pull

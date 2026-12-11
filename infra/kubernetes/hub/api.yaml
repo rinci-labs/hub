@@ -30,7 +30,7 @@ spec:
       initContainers:
         # Applies pending DB migrations before the new version starts.
         - name: migrate
-          image: ghcr.io/rinci-labs/hub-api:latest
+          image: ghcr.io/rinci-labs/hub-api:main
           imagePullPolicy: Always
           command: ["bun", "run", "src/db/migrate.ts"]
           envFrom:
@@ -52,7 +52,7 @@ spec:
                 - ALL
       containers:
         - name: api
-          image: ghcr.io/rinci-labs/hub-api:latest
+          image: ghcr.io/rinci-labs/hub-api:main
           imagePullPolicy: Always
           ports:
             - name: http
@@ -138,7 +138,7 @@ spec:
       initContainers:
         # Applies pending DB migrations before the new version starts.
         - name: migrate
-          image: ghcr.io/rinci-labs/hub-api:latest
+          image: ghcr.io/rinci-labs/hub-api:main
           imagePullPolicy: Always
           command: ["bun", "run", "src/db/migrate.ts"]
           envFrom:
@@ -160,7 +160,7 @@ spec:
                 - ALL
       containers:
         - name: worker
-          image: ghcr.io/rinci-labs/hub-api:latest
+          image: ghcr.io/rinci-labs/hub-api:main
           imagePullPolicy: Always
           command: ["bun", "run", "src/infra/worker.ts"]
           envFrom:

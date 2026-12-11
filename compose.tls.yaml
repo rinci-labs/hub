@@ -1,6 +1,6 @@
 # Public HTTPS: set SITE_ADDRESS (e.g. hub.example.com) and PUBLIC_URL
 # (https://hub.example.com) in .env, point the domain's DNS at this host, then
-#   docker compose -f compose.yaml -f compose.tls.yaml up -d --build
+#   docker compose -f compose.yaml -f compose.tls.yaml up -d
 # Caddy obtains and renews the certificate itself.
 services:
   web:

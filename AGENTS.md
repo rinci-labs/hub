@@ -53,7 +53,8 @@ Rinci Hub is a self-hostable, multi-tenant API (email, AI gateway, service gatew
 | `branding/` | `branding.example.json`; real `branding.json` and logos are gitignored. |
 | `compose.yaml`, `compose.tls.yaml`, `.env.selfhost.example` | Self-hosted stack. |
 | `infra/` | Kubernetes manifests (`kubernetes/hub`, `mail`, `gateway`, `cloudflare`), Flux (`flux/`), `scripts/bootstrap.sh`. |
-| `.github/workflows/deploy-api.yaml` | Builds `ghcr.io/rinci-labs/hub-api` and rolls it out on pushes to `main`. |
+| `.github/workflows/release.yml` | Builds `ghcr.io/rinci-labs/hub-api` and `hub-web` (amd64 + arm64, SBOM, provenance, attestation). Pull requests build only; `main` pushes `:main` and `:sha-<commit>`; tags `v1.2.3` push `:1.2.3`, `:1.2` and `:latest`. |
+| `.github/workflows/deploy-api.yaml` | Rolls the hosted cluster onto the image a successful release run on `main` built (after verifying its attestation), or a tag chosen by hand. Builds nothing. |
 | `.github/workflows/ci.yml` | Typecheck, lint, tests and the dashboard build for the API and the dashboard, on every pull request and push to `main`. |
 | `.agents/skills/`, `skills-lock.json` | Agent skills installed for this repo (see below). |
 
@@ -76,7 +77,8 @@ Run from the repository root unless noted. The shell on Windows is Git Bash.
 | Build | `bun run build:all` (API typecheck, then dashboard build into `apps/dashboard/dist`) |
 | Apply migrations (dev) | `bun run db:migrate` |
 | Generate a migration | `cd apps/api && bunx drizzle-kit generate --name <short_name>` (or `bun run db:generate` for an auto-generated name) |
-| Self-hosted stack | `docker compose up -d --build` |
+| Self-hosted stack | `docker compose up -d` (pulls images; add `--build` to build from source) |
+| Release | Tag `vX.Y.Z` on `main` and push the tag; "Release images" publishes both images. |
 
 Do not run `bun test` from the repository root: it would pick up the dashboard tests without their preload (`apps/dashboard/bunfig.toml` loads `tests/setup.ts`).
 
