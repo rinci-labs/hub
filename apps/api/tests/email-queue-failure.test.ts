@@ -17,6 +17,9 @@ describe("EmailService queue failures", () => {
     const emailEvents: unknown[] = [];
     const logs: unknown[] = [];
     const originalError = logger.error;
+    const originalSafe = AuthRepository.safe;
+    const originalEmailEvent = AuthRepository.recordEmailEvent;
+    const originalLog = AuthRepository.recordLog;
 
     logger.error = (() => {}) as typeof logger.error;
     AuthRepository.safe = async <T>(operation: Promise<T>, fallback: T): Promise<T> => {
@@ -67,6 +70,9 @@ describe("EmailService queue failures", () => {
       ).rejects.toThrow("Redis queue unavailable");
     } finally {
       logger.error = originalError;
+      AuthRepository.safe = originalSafe;
+      AuthRepository.recordEmailEvent = originalEmailEvent;
+      AuthRepository.recordLog = originalLog;
     }
 
     expect(emailEvents[0]).toMatchObject({

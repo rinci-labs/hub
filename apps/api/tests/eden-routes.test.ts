@@ -184,6 +184,16 @@ function createRedisTestClient() {
   };
 }
 
+// This file stubs repository methods for the whole file. Keep the real ones
+// so afterAll can put them back: other test files share these objects.
+function snapshotStatics(target: object): Array<[string, unknown]> {
+  return Object.getOwnPropertyNames(target)
+    .filter((name) => !["length", "name", "prototype"].includes(name))
+    .map((name) => [name, (target as Record<string, unknown>)[name]]);
+}
+const realAuthRepository = snapshotStatics(AuthRepository);
+const realTenantRepository = snapshotStatics(TenantRepository);
+
 AuthRepository.safe = async <T>(p: Promise<T>, fallback: T): Promise<T> => {
   try {
     return await p;
@@ -627,6 +637,8 @@ beforeEach(() => {
 
 afterAll(() => {
   server?.stop(true);
+  for (const [name, value] of realAuthRepository) (AuthRepository as unknown as Record<string, unknown>)[name] = value;
+  for (const [name, value] of realTenantRepository) (TenantRepository as unknown as Record<string, unknown>)[name] = value;
   useAuthForTests(undefined);
   EmailProviderConfigStore.useRedisClientForTests(null);
   useRedisClientForTests(undefined);
