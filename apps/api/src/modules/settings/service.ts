@@ -14,15 +14,19 @@ import {
   type AuthSettingsPatch,
 } from "./auth-settings";
 import { AuthSettingsStore } from "./store";
+import { resolveTurnstileKeys } from "./turnstile-keys";
 
 /**
  * Sign-in settings protect the whole install: only a signed-in platform admin
  * or the service key may read or change them, never an API key (a leaked key
  * must not be able to open sign-up).
  */
-function requireAdminSession(auth: AuthContext): void {
+export function requireAdminSession(
+  auth: AuthContext,
+  message = "Sign-in settings need a signed-in admin, not an API key",
+): void {
   if (auth.method !== "session" && auth.method !== "service_key") {
-    throw ErrorResponses.forbidden("Sign-in settings need a signed-in admin, not an API key");
+    throw ErrorResponses.forbidden(message);
   }
   requirePlatformAdmin(auth);
 }
@@ -80,7 +84,7 @@ export const AuthSettingsService = {
       requireEmailVerification: settings.requireEmailVerification,
       allowedEmailDomains: settings.allowedEmailDomains,
       twoFactor: settings.twoFactor,
-      turnstileSiteKey: settings.turnstile ? (env.TURNSTILE_SITE_KEY ?? null) : null,
+      turnstileSiteKey: settings.turnstile ? (resolveTurnstileKeys()?.siteKey ?? null) : null,
     };
   },
 

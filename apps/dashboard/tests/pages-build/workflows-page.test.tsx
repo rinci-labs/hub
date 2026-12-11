@@ -115,10 +115,10 @@ describe("WorkflowsPage: list", () => {
     fake.mocks.workflows.mockResolvedValue({ workflows: [] });
     const { user } = renderWorkflows();
     expect(await screen.findByText("No workflows yet")).toBeTruthy();
-    const buttons = screen.getAllByRole("button", { name: "New workflow" });
+    const buttons = screen.getAllByRole("button", { name: "Add workflow" });
     expect(buttons).toHaveLength(2);
     await user.click(buttons[1]!);
-    expect(await findDialog("New workflow")).toBeTruthy();
+    expect(await findDialog("Add workflow")).toBeTruthy();
     expect(fake.mocks.workflowRuns).not.toHaveBeenCalled();
   });
 
@@ -126,7 +126,7 @@ describe("WorkflowsPage: list", () => {
     fake.mocks.workflows.mockResolvedValue({ workflows: [] });
     renderWorkflows(memberSession());
     expect(await screen.findByText("A tenant admin can create workflows here.")).toBeTruthy();
-    expectAbsent(screen.queryByRole("button", { name: "New workflow" }));
+    expectAbsent(screen.queryByRole("button", { name: "Add workflow" }));
   });
 
   it("shows an error alert when the list fails", async () => {
@@ -138,7 +138,7 @@ describe("WorkflowsPage: list", () => {
   it("gives an admin New, Edit, Run and Delete", async () => {
     const { user } = renderWorkflows();
     await findTable(LIST);
-    expect(screen.getByRole("button", { name: "New workflow" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add workflow" })).toBeTruthy();
     await user.click(within(table(LIST)).getByRole("button", { name: "Actions for Triage" }));
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     expect(items).toEqual(["Edit", "Run", "Delete"]);
@@ -147,7 +147,7 @@ describe("WorkflowsPage: list", () => {
   it("gives a member only View definition, opening a read-only editor", async () => {
     const { user } = renderWorkflows(memberSession());
     await findTable(LIST);
-    expectAbsent(screen.queryByRole("button", { name: "New workflow" }));
+    expectAbsent(screen.queryByRole("button", { name: "Add workflow" }));
     await user.click(within(table(LIST)).getByRole("button", { name: "Actions for Triage" }));
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     expect(items).toEqual(["View definition"]);
@@ -174,8 +174,8 @@ describe("WorkflowsPage: editor", () => {
     fake.mocks.validateWorkflow.mockResolvedValue({ ok: true, errors: [], order: ["summarize", "classify", "notify"] });
     const { user } = renderWorkflows();
     await findTable(LIST);
-    await user.click(screen.getByRole("button", { name: "New workflow" }));
-    const dialog = await findDialog("New workflow");
+    await user.click(screen.getByRole("button", { name: "Add workflow" }));
+    const dialog = await findDialog("Add workflow");
 
     const definition = within(dialog).getByLabelText(/^Definition/) as HTMLTextAreaElement;
     const parsed = JSON.parse(definition.value) as { steps: Array<{ id: string }> };
@@ -194,8 +194,8 @@ describe("WorkflowsPage: editor", () => {
     fake.mocks.validateWorkflow.mockResolvedValue({ ok: false, errors: ["step b: unknown type", "cycle a -> b"], order: [] });
     const { user } = renderWorkflows();
     await findTable(LIST);
-    await user.click(screen.getByRole("button", { name: "New workflow" }));
-    const dialog = await findDialog("New workflow");
+    await user.click(screen.getByRole("button", { name: "Add workflow" }));
+    const dialog = await findDialog("Add workflow");
     await user.click(within(dialog).getByRole("button", { name: "Validate" }));
     const alert = await within(dialog).findByText(/step b: unknown type/);
     expect(alert.textContent).toBe("step b: unknown type\ncycle a -> b");
@@ -204,8 +204,8 @@ describe("WorkflowsPage: editor", () => {
   it("refuses invalid JSON before validating", async () => {
     const { user } = renderWorkflows();
     await findTable(LIST);
-    await user.click(screen.getByRole("button", { name: "New workflow" }));
-    const dialog = await findDialog("New workflow");
+    await user.click(screen.getByRole("button", { name: "Add workflow" }));
+    const dialog = await findDialog("Add workflow");
     await setText(user, within(dialog).getByLabelText(/^Definition/), "{oops");
     await user.click(within(dialog).getByRole("button", { name: "Validate" }));
     expect(await within(dialog).findByText(/^Definition is not valid JSON/)).toBeTruthy();
@@ -222,10 +222,10 @@ describe("WorkflowsPage: editor", () => {
     const { user } = renderWorkflows();
     await findTable(LIST);
     expect(fake.mocks.workflows).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "New workflow" }));
-    const dialog = await findDialog("New workflow");
+    await user.click(screen.getByRole("button", { name: "Add workflow" }));
+    const dialog = await findDialog("Add workflow");
 
-    const submit = within(dialog).getByRole("button", { name: "Create workflow" }) as HTMLButtonElement;
+    const submit = within(dialog).getByRole("button", { name: "Add workflow" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     await user.type(within(dialog).getByLabelText(/^Name/), " Digest ");
     expect(submit.disabled).toBe(false);
@@ -255,13 +255,13 @@ describe("WorkflowsPage: editor", () => {
     fake.mocks.createWorkflow.mockResolvedValue(workflow({ id: "wf-3" }));
     const { user } = renderWorkflows();
     await findTable(LIST);
-    await user.click(screen.getByRole("button", { name: "New workflow" }));
-    const dialog = await findDialog("New workflow");
+    await user.click(screen.getByRole("button", { name: "Add workflow" }));
+    const dialog = await findDialog("Add workflow");
     await user.type(within(dialog).getByLabelText(/^Name/), "Off");
     await user.type(within(dialog).getByLabelText(/^Description/), "Paused one");
     await user.type(within(dialog).getByLabelText(/^Timezone/), "UTC"); // ignored without cron
     await user.click(within(dialog).getByRole("checkbox", { name: "Enabled" }));
-    await user.click(within(dialog).getByRole("button", { name: "Create workflow" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add workflow" }));
     await waitFor(() => expect(fake.mocks.createWorkflow).toHaveBeenCalledTimes(1));
     const input = fake.mocks.createWorkflow.mock.calls[0]![0];
     expect(input).toMatchObject({ name: "Off", description: "Paused one", enabled: false, schedule: null });
@@ -271,12 +271,12 @@ describe("WorkflowsPage: editor", () => {
     fake.mocks.createWorkflow.mockRejectedValue(new Error("Name already used"));
     const { user } = renderWorkflows();
     await findTable(LIST);
-    await user.click(screen.getByRole("button", { name: "New workflow" }));
-    const dialog = await findDialog("New workflow");
+    await user.click(screen.getByRole("button", { name: "Add workflow" }));
+    const dialog = await findDialog("Add workflow");
     await user.type(within(dialog).getByLabelText(/^Name/), "Triage");
-    await user.click(within(dialog).getByRole("button", { name: "Create workflow" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add workflow" }));
     expect(await within(dialog).findByText("Name already used")).toBeTruthy();
-    expect(screen.getByRole("dialog", { name: "New workflow" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Add workflow" })).toBeTruthy();
   });
 
   it("pre-fills the edit form and saves through updateWorkflow", async () => {
@@ -391,7 +391,7 @@ describe("WorkflowsPage: runs", () => {
     fake.mocks.workflowRuns.mockResolvedValue({ runs: [] });
     renderWorkflows();
     expect(await screen.findByText("No runs yet")).toBeTruthy();
-    expect(screen.getByText("Start a run with a JSON input.")).toBeTruthy();
+    expect(screen.getByText("Start a run with a JSON input to see each step here.")).toBeTruthy();
   });
 
   it("shows an error alert when the runs query fails", async () => {

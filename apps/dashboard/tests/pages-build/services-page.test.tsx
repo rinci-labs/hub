@@ -543,6 +543,30 @@ describe("ServicesPage: playground", () => {
     expect(options).toEqual(["my-api", "Tavily"]);
   });
 
+  it("lays out Service, Method and Path without overlap, with the prefix as an adornment", async () => {
+    const { user } = renderServices();
+    await findTable(ACCOUNTS);
+    const path = screen.getByLabelText("Path");
+    // The prefix sits in its own box beside the input, inside one bordered group.
+    const group = path.closest("[data-slot=input-group]")!;
+    expect(group).toBeTruthy();
+    expect(group.firstElementChild?.textContent).toBe("/tavily/");
+    expect(group.firstElementChild?.contains(path)).toBe(false);
+    expect(path.className).not.toMatch(/(^|\s)pl-9(\s|$)/);
+    // Dropdowns may shrink with their column instead of spilling into the next one.
+    for (const name of [/^Service/, /^Method/]) {
+      const trigger = screen.getByRole("button", { name });
+      expect(trigger.className).toContain("min-w-0");
+      expect(trigger.className).not.toContain("min-w-40");
+    }
+    // Stacked by default; the columns come from the card's width, not the window.
+    const grid = path.closest(".grid.gap-3")!;
+    expect(grid.className).toContain("@md/try:grid-cols-[minmax(0,1fr)_8.5rem]");
+    expect(grid.className).not.toMatch(/(^|\s)sm:grid-cols/);
+    await pickOption(user, "Method", "GET");
+    expect(group.firstElementChild?.textContent).toBe("/tavily/");
+  });
+
   it("is empty and disabled without accounts", async () => {
     fake.mocks.serviceAccounts.mockResolvedValue({ accounts: [] });
     renderServices();

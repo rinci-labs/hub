@@ -22,6 +22,13 @@
 
 	handle {
 		root * /srv
+		# The page must be rechecked on every visit so an upgrade shows up at
+		# once; built assets have content hashes in their names, so they can
+		# be cached for good.
+		@page path / /index.html
+		header @page Cache-Control "no-cache"
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
 		try_files {path} /index.html
 		file_server
 	}

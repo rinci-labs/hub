@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { branding } from "@/branding";
 import { BrandMark } from "@/components/brand";
 import { useForm } from "@tanstack/react-form";
@@ -24,7 +24,6 @@ import {
   RefreshCwIcon,
   RepeatIcon,
   SearchIcon,
-  SendIcon,
   ShieldCheckIcon,
   UserPlusIcon,
   UsersIcon,
@@ -41,9 +40,18 @@ import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
 import { AiPage } from "./dashboard/ai-page";
 import { ServicesPage } from "./dashboard/services-page";
 import { WorkflowsPage } from "./dashboard/workflows-page";
+import { EmailPage } from "./dashboard/email-page";
 import { SignInSettings } from "./dashboard/signin-settings";
 import { AccountSecurity } from "./dashboard/account-security";
 import { loadSession, rememberTenant } from "./session";
+
+// Pages built separately; loaded on first visit.
+const ApiKeysPage = lazy(() =>
+  import("./dashboard/api-keys-page").then((module) => ({ default: module.ApiKeysPage })),
+);
+const CloudflareSetupPage = lazy(() =>
+  import("./dashboard/cloudflare-setup").then((module) => ({ default: module.CloudflareSetupPage })),
+);
 import {
   api,
   sessionCacheId,
@@ -99,6 +107,7 @@ import {
   SidebarNavLink,
   SidebarProvider,
   SidebarTrigger,
+  SidebarUser,
   useSidebar,
   useSidebarCollapsed,
 } from "@/components/ui/sidebar";
@@ -111,7 +120,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   FormField,
@@ -147,6 +155,29 @@ function formatCount(value: number) {
 
 function formatPercent(value: number) {
   return percentFormatter.format(value);
+}
+
+/** Readable role for the sidebar footer: the tenant role, or platform admin. */
+function roleLabel(session: AuthSession): string {
+  if (session.platformAdmin) return "Platform admin";
+  const tenantRole = session.tenant?.role;
+  if (tenantRole) {
+    const label = tenantRole.charAt(0).toUpperCase() + tenantRole.slice(1);
+    return session.tenant?.name ? `${label}, ${session.tenant.name}` : label;
+  }
+  const role = session.user.role;
+  return role.charAt(0).toUpperCase() + role.slice(1);
+}
+
+/** Whether this session may open a page (managers and platform admins see more). */
+function canOpenPage(
+  page: { managerOnly?: boolean; platformAdminOnly?: boolean },
+  session: AuthSession,
+  manager: boolean,
+) {
+  if (page.platformAdminOnly && !session.platformAdmin) return false;
+  if (page.managerOnly && !manager) return false;
+  return true;
 }
 
 /** Tenant admins/owners and platform admins see tenant-wide data and admin pages. */
@@ -307,13 +338,16 @@ function BucketList({
         ))}
         {items.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No records in this range.
+            Nothing recorded in the last 24 hours.
           </p>
         ) : null}
       </CardContent>
     </Card>
   );
 }
+
+const noRouteActivity =
+  "No API requests in the last 24 hours. Calls made with an API key show up here.";
 
 function TopRoutesCard({
   routes,
@@ -357,7 +391,7 @@ function TopRoutesCard({
               ))}
               {routes.length === 0 ? (
                 <EmptyTableRow colSpan={4}>
-                  No route activity in this range.
+                  {noRouteActivity}
                 </EmptyTableRow>
               ) : null}
             </TableBody>
@@ -386,7 +420,7 @@ function TopRoutesCard({
           ))}
           {routes.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No route activity in this range.
+              {noRouteActivity}
             </p>
           ) : null}
         </div>
@@ -398,7 +432,7 @@ function TopRoutesCard({
 function AnalyticsPanel({ analytics }: { analytics: DashboardAnalytics }) {
   return (
     <div className="grid gap-4">
-      <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 @2xl/page:gap-4 @5xl/page:grid-cols-4">
         <MetricCard
           label="24h requests"
           value={formatCount(analytics.totals.requests)}
@@ -425,7 +459,7 @@ function AnalyticsPanel({ analytics }: { analytics: DashboardAnalytics }) {
         />
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-3">
+      <section className="grid gap-4 @5xl/page:grid-cols-3">
         <BucketList
           title="Requests by status"
           items={analytics.requestsByStatus}
@@ -513,13 +547,15 @@ function ProviderRail({
     <SectionCard
       description={
         manager
-          ? "Enable providers and set the routing order"
+          ? "Shared providers for tenants allowed to use them. Enable them and set the routing order."
           : "Routing order and readiness"
       }
-      title="Providers"
+      title="Platform email providers"
     >
       {ordered.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No providers configured.</p>
+        <p className="text-sm text-muted-foreground">
+          No platform email providers are configured on this install.
+        </p>
       ) : (
         <ul className="grid gap-2">
           {ordered.map((provider) => {
@@ -749,7 +785,7 @@ function RegisterUserPanel({
   function submit() {
     setError(null);
     void form.handleSubmit().catch((err) => {
-      setError(err instanceof Error ? err.message : "Registration failed");
+      setError(err instanceof Error ? err.message : "Could not add the user");
     });
   }
 
@@ -759,11 +795,11 @@ function RegisterUserPanel({
         action={
           <Button disabled={disabled} onClick={openForm}>
             <UserPlusIcon data-icon="inline-start" />
-            Register user
+            Add user
           </Button>
         }
         description="Create a user and issue their first API key. The key is shown once."
-        title="Register user"
+        title="Add a user"
       />
       <form.Subscribe
         selector={(state) =>
@@ -779,9 +815,9 @@ function RegisterUserPanel({
             onSubmit={submit}
             open={open}
             pending={isSubmitting}
-            pendingLabel="Creating..."
-            submitLabel="Create user and key"
-            title="Register user"
+            pendingLabel="Adding..."
+            submitLabel="Add user and key"
+            title="Add user"
           >
             <FormRow>
               <form.Field
@@ -862,192 +898,9 @@ function RegisterUserPanel({
       <OneTimeKeyDialog
         onClose={() => setResult(null)}
         secret={result}
-        title="User registered"
+        title="User added"
       />
     </>
-  );
-}
-
-function SendEmailPanel({
-  client,
-  onSent,
-}: {
-  client: ApiClient;
-  onSent: () => Promise<void>;
-}) {
-  const [status, setStatus] = useState<{
-    tone: "success" | "error";
-    message: string;
-  } | null>(null);
-  const form = useForm({
-    defaultValues: {
-      to: "",
-      subject: `${branding.name} test email`,
-      body: `Sent from the ${branding.name} dashboard.`,
-      html: false,
-    },
-    onSubmit: async ({ value }) => {
-      setStatus(null);
-      const result = await client.sendEmail({
-        to: value.to,
-        subject: value.subject,
-        ...(value.html ? { html: value.body } : { text: value.body }),
-      });
-      setStatus({ tone: "success", message: `Queued ${result.id}` });
-      await onSent();
-    },
-  });
-
-  return (
-    <SectionCard
-      description="Queue a message through the Resend-compatible POST /api/emails"
-      title="Send test email"
-    >
-      <form
-        className="grid gap-4"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          void form.handleSubmit().catch((err) => {
-            setStatus({
-              tone: "error",
-              message: err instanceof Error ? err.message : "Send failed",
-            });
-          });
-        }}
-      >
-        <FormRow>
-          <form.Field
-            name="to"
-            validators={{
-              onChange: ({ value }) =>
-                /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-                  ? undefined
-                  : "Use a valid recipient email.",
-            }}
-          >
-            {(field) => (
-              <FormField
-                error={firstError(field.state.meta.errors)}
-                htmlFor="send-email-to"
-                label="Recipient"
-                required
-              >
-                <Input
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  id="send-email-to"
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  placeholder="name@example.com"
-                  type="email"
-                  value={field.state.value}
-                />
-              </FormField>
-            )}
-          </form.Field>
-          <form.Field
-            name="subject"
-            validators={{
-              onChange: ({ value }) =>
-                value.trim() ? undefined : "Subject is required.",
-            }}
-          >
-            {(field) => (
-              <FormField
-                error={firstError(field.state.meta.errors)}
-                htmlFor="send-email-subject"
-                label="Subject"
-                required
-              >
-                <Input
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  id="send-email-subject"
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  value={field.state.value}
-                />
-              </FormField>
-            )}
-          </form.Field>
-        </FormRow>
-        <form.Field
-          name="body"
-          validators={{
-            onChange: ({ value }) =>
-              value.trim() ? undefined : "Body is required.",
-          }}
-        >
-          {(field) => (
-            <FormField
-              error={firstError(field.state.meta.errors)}
-              htmlFor="send-email-body"
-              label="Body"
-              required
-            >
-              <Textarea
-                aria-invalid={field.state.meta.errors.length > 0}
-                id="send-email-body"
-                onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
-                rows={6}
-                value={field.state.value}
-              />
-            </FormField>
-          )}
-        </form.Field>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <form.Field name="html">
-            {(field) => (
-              <Field className="w-auto" orientation="horizontal">
-                <Checkbox
-                  aria-label="Send body as HTML"
-                  checked={field.state.value}
-                  onCheckedChange={(checked) =>
-                    field.handleChange(checked === true)
-                  }
-                />
-                <FieldLabel>Send body as HTML</FieldLabel>
-              </Field>
-            )}
-          </form.Field>
-          <form.Subscribe
-            selector={(state) =>
-              [
-                state.canSubmit,
-                state.isSubmitting,
-                state.values.to,
-                state.values.subject,
-                state.values.body,
-              ] as const
-            }
-          >
-            {([canSubmit, isSubmitting, to, subject, body]) => (
-              <Button
-                className="w-full sm:w-auto"
-                disabled={
-                  !canSubmit ||
-                  isSubmitting ||
-                  !to.trim() ||
-                  !subject.trim() ||
-                  !body.trim()
-                }
-                loading={isSubmitting}
-                type="submit"
-              >
-                {isSubmitting ? null : <SendIcon data-icon="inline-start" />}
-                {isSubmitting ? "Queueing..." : "Send test"}
-              </Button>
-            )}
-          </form.Subscribe>
-        </div>
-        {status ? (
-          <Alert variant={status.tone === "error" ? "destructive" : "default"}>
-            <AlertDescription>{status.message}</AlertDescription>
-          </Alert>
-        ) : null}
-      </form>
-    </SectionCard>
   );
 }
 
@@ -1133,7 +986,7 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
           title: users.length === 0 ? "No users yet" : "No users match",
           description:
             users.length === 0
-              ? "Registered users appear here."
+              ? "Add a user from Settings and they show up here."
               : "Try a different search or status.",
         }}
         primary={{
@@ -1411,7 +1264,7 @@ function ApiKeysTable({
           title: apiKeys.length === 0 ? "No API keys yet" : "No API keys match",
           description:
             apiKeys.length === 0
-              ? "Keys appear here once users are registered."
+              ? "Keys show up here once a user is added from Settings."
               : "Try a different search or status.",
         }}
         primary={{
@@ -1780,6 +1633,10 @@ function UsageTable({
     "all" | "errors" | "success" | "api_key"
   >("all");
   const [selected, setSelected] = useState<UsageEvent | null>(null);
+  const emptyText =
+    usage.length === 0
+      ? "No API requests yet. Calls made with an API key or from this dashboard show up here."
+      : "No usage events match this filter.";
   const filtered = usage.filter((event) => {
     const matchesFilter =
       filter === "all" ||
@@ -1878,7 +1735,7 @@ function UsageTable({
               ))}
               {filtered.length === 0 ? (
                 <EmptyTableRow colSpan={5}>
-                  No usage events match this filter.
+                  {emptyText}
                 </EmptyTableRow>
               ) : null}
             </TableBody>
@@ -1909,7 +1766,7 @@ function UsageTable({
           ))}
           {filtered.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No usage events match this filter.
+              {emptyText}
             </p>
           ) : null}
         </div>
@@ -1935,6 +1792,10 @@ function ActivityTable({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<EmailEvent["status"] | "all">("all");
   const [selected, setSelected] = useState<EmailEvent | null>(null);
+  const emptyText =
+    emailEvents.length === 0
+      ? "No emails yet. Send a test email from the Email page to check your setup."
+      : "No email events match this filter.";
   const filtered = emailEvents.filter((event) => {
     const matchesFilter = filter === "all" || event.status === filter;
     return (
@@ -2057,7 +1918,7 @@ function ActivityTable({
               ))}
               {filtered.length === 0 ? (
                 <EmptyTableRow colSpan={7}>
-                  No email events match this filter.
+                  {emptyText}
                 </EmptyTableRow>
               ) : null}
             </TableBody>
@@ -2116,7 +1977,7 @@ function ActivityTable({
           ))}
           {filtered.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No email events match this filter.
+              {emptyText}
             </p>
           ) : null}
         </div>
@@ -2138,6 +1999,10 @@ function LogsPanel({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<AppLog["level"] | "all">("all");
   const [selected, setSelected] = useState<AppLog | null>(null);
+  const emptyText =
+    logs.length === 0
+      ? "No logs yet. Errors and warnings from the API and the worker show up here."
+      : "No logs match this filter.";
   const filtered = logs.filter((log) => {
     const matchesFilter = filter === "all" || log.level === filter;
     return (
@@ -2228,7 +2093,7 @@ function LogsPanel({
               ))}
               {filtered.length === 0 ? (
                 <EmptyTableRow colSpan={4}>
-                  No logs match this filter.
+                  {emptyText}
                 </EmptyTableRow>
               ) : null}
             </TableBody>
@@ -2261,7 +2126,7 @@ function LogsPanel({
           ))}
           {filtered.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No logs match this filter.
+              {emptyText}
             </p>
           ) : null}
         </div>
@@ -2274,7 +2139,7 @@ function LogsPanel({
 function LoadingDashboard() {
   return (
     <div className="grid gap-4">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 @5xl/page:grid-cols-4">
         <Skeleton className="h-32" />
         <Skeleton className="h-32" />
         <Skeleton className="h-32" />
@@ -2296,7 +2161,7 @@ function DashboardSidebar({
 }) {
   const { setOpenMobile } = useSidebar();
   const collapsed = useSidebarCollapsed();
-  const pages = dashboardPages.filter((page) => !page.managerOnly || manager);
+  const pages = dashboardPages.filter((page) => canOpenPage(page, session, manager));
 
   return (
     <Sidebar>
@@ -2345,19 +2210,19 @@ function DashboardSidebar({
         </nav>
       </SidebarContent>
       <SidebarFooter className="p-3">
-        <div className={cn("flex items-center gap-3 px-1.5", collapsed && "justify-center px-0")}>
-          <Avatar className="size-8 rounded-lg" title={session.user.email}>
-            <AvatarFallback className="rounded-lg font-mono text-xs">
-              {session.user.email.slice(0, 2).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          {collapsed ? null : (
-            <span className="grid min-w-0 text-left">
-              <span className="truncate text-sm font-medium">{session.user.email}</span>
-              <span className="truncate text-[11.5px] text-faint">{session.user.role}</span>
-            </span>
-          )}
-        </div>
+        <SidebarUser
+          avatar={
+            <Avatar className="size-8 shrink-0 rounded-lg">
+              <AvatarFallback className="rounded-lg font-mono text-xs">
+                {session.user.email.slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+          }
+          email={session.user.email}
+          href={dashboardPagePath("settings")}
+          onNavigate={() => setOpenMobile(false)}
+          role={roleLabel(session)}
+        />
       </SidebarFooter>
     </Sidebar>
   );
@@ -2411,10 +2276,11 @@ export function Dashboard({
     return () => window.removeEventListener("hashchange", syncRoute);
   }, []);
 
+  const pageAllowed = canOpenPage(activePageMeta, session, manager);
   useEffect(() => {
-    if (!activePageMeta.managerOnly || manager) return;
+    if (pageAllowed) return;
     window.location.hash = dashboardPagePath("overview");
-  }, [activePageMeta.managerOnly, manager]);
+  }, [pageAllowed]);
 
   useEffect(() => {
     document.title = `${activePageMeta.label} | ${branding.name}`;
@@ -2547,6 +2413,24 @@ export function Dashboard({
   }
 
   function renderPage() {
+    if (!pageAllowed) return null;
+    if (activePage === "email") {
+      return <EmailPage cacheKey={cacheKey} client={client} scope={scope} session={session} />;
+    }
+    if (activePage === "api-keys") {
+      return (
+        <Suspense fallback={<LoadingDashboard />}>
+          <ApiKeysPage cacheKey={cacheKey} client={client} session={session} />
+        </Suspense>
+      );
+    }
+    if (activePage === "cloudflare") {
+      return (
+        <Suspense fallback={<LoadingDashboard />}>
+          <CloudflareSetupPage cacheKey={cacheKey} client={client} session={session} />
+        </Suspense>
+      );
+    }
     if (activePage === "tenant") {
       return <TenantPage cacheKey={cacheKey} client={client} session={session} />;
     }
@@ -2567,7 +2451,7 @@ export function Dashboard({
       return (
         <>
           <Card className="shadow-none">
-            <CardHeader className="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+            <CardHeader className="gap-4 @2xl/page:grid @2xl/page:grid-cols-[minmax(0,1fr)_auto] @2xl/page:items-start">
               <div>
                 <CardDescription className="text-[12px] font-medium text-dim">
                   {scope === "all" ? "All workspace data" : "Current account"}
@@ -2587,7 +2471,7 @@ export function Dashboard({
               </StatusBadge>
             </CardHeader>
           </Card>
-          <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+          <section className="grid grid-cols-2 gap-3 @2xl/page:gap-4 @5xl/page:grid-cols-4">
             <MetricCard
               label="Requests, 24h"
               value={formatCount(summary.totals.requests24h)}
@@ -2629,7 +2513,6 @@ export function Dashboard({
       return analytics ? <AnalyticsPanel analytics={analytics} /> : null;
     }
     if (activePage === "users") {
-      if (!manager) return null;
       if (usersQuery.isLoading || apiKeysQuery.isLoading)
         return <LoadingDashboard />;
       return (
@@ -2691,7 +2574,7 @@ export function Dashboard({
     if (providersQuery.isLoading) return <LoadingDashboard />;
 
     return (
-      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
+      <section className="grid gap-4 @5xl/page:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] @5xl/page:items-start">
         <div className="grid gap-4">
           {session.platformAdmin ? <SignInSettings cacheKey={cacheKey} client={client} /> : null}
           {manager ? (
@@ -2701,7 +2584,6 @@ export function Dashboard({
               onRegistered={refresh}
             />
           ) : null}
-          <SendEmailPanel client={client} onSent={refresh} />
         </div>
         <div className="grid gap-4">
           <ProviderRail
@@ -2713,7 +2595,7 @@ export function Dashboard({
           <AccountSecurity cacheKey={cacheKey} client={client} session={session} />
           <SectionCard
             contentClassName="gap-3 text-sm"
-            description="Current authentication context"
+            description="What this sign-in can do"
             title="Access"
           >
             <div className="flex items-center justify-between gap-3">
@@ -2760,7 +2642,7 @@ export function Dashboard({
                 <h1 className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]">
                   {activePageMeta.label}
                 </h1>
-                <p className="hidden truncate text-xs text-dim md:block">
+                <p className="line-clamp-2 text-xs text-dim">
                   {activePageMeta.description}
                 </p>
               </div>

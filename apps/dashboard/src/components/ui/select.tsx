@@ -7,7 +7,11 @@ export interface SelectOption {
   label: string;
 }
 
-/** A themed dropdown with a fixed list of options. */
+/**
+ * A themed dropdown with a fixed list of options. It fills its container and
+ * may shrink below Almach's 10rem minimum, so it never spills over the field
+ * next to it in a narrow grid column.
+ */
 function Select({
   value,
   onValueChange,
@@ -29,7 +33,7 @@ function Select({
   return (
     <AlmachSelect isDisabled={disabled ?? false} onValueChange={onValueChange} value={value}>
       <AlmachSelect.Trigger
-        className={cn("h-9 rounded-lg bg-transparent shadow-none", className)}
+        className={cn("h-9 w-full min-w-0 rounded-lg bg-transparent shadow-none", className)}
         {...props}
       >
         <AlmachSelect.Value {...(placeholder ? { placeholder } : {})} />

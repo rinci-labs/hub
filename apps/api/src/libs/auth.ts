@@ -14,6 +14,7 @@ import {
   type EffectiveAuthSettings,
 } from "../modules/settings/auth-settings";
 import { AuthSettingsStore } from "../modules/settings/store";
+import { resolveTurnstileKeys, turnstileKeysFingerprint } from "../modules/settings/turnstile-keys";
 import { logger } from "./logger";
 
 /**
@@ -173,6 +174,9 @@ function createAuth(settings: EffectiveAuthSettings) {
     throw new Error("BETTER_AUTH_SECRET must be set in production");
   }
 
+  // Env keys first, then the widget the Cloudflare setup wizard created.
+  const turnstileSecret = resolveTurnstileKeys()?.secretKey;
+
   return betterAuth({
     appName: env.APP_NAME,
     baseURL: env.BETTER_AUTH_URL,
@@ -287,11 +291,11 @@ function createAuth(settings: EffectiveAuthSettings) {
           twoFactor: { modelName: "authTwoFactors" },
         },
       }),
-      ...(settings.turnstile && env.TURNSTILE_SECRET_KEY
+      ...(settings.turnstile && turnstileSecret
         ? [
             captcha({
               provider: "cloudflare-turnstile",
-              secretKey: env.TURNSTILE_SECRET_KEY,
+              secretKey: turnstileSecret,
               endpoints: ["/sign-up/email", "/sign-in/email", "/request-password-reset"],
             }),
           ]
@@ -353,7 +357,8 @@ let testInstance: HubAuth | undefined;
 export function getAuth(): HubAuth {
   if (testInstance) return testInstance;
   const settings = effectiveAuthSettings(AuthSettingsStore.current());
-  const key = JSON.stringify({ settings, setupPending });
+  // The Turnstile part names the keys in effect without their secret.
+  const key = JSON.stringify({ settings, setupPending, turnstile: turnstileKeysFingerprint() });
   if (!instance || key !== instanceKey) {
     instance = createAuth(settings);
     instanceKey = key;

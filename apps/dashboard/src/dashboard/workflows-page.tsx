@@ -234,7 +234,10 @@ function RunsCard({
         ]}
         empty={{
           title: "No runs yet",
-          description: canRun && workflow.enabled ? "Start a run with a JSON input." : undefined,
+          description:
+            canRun && workflow.enabled
+              ? "Start a run with a JSON input to see each step here."
+              : "Runs of this workflow show up here.",
         }}
         loading={runsQuery.isLoading}
         onRowClick={(run) => onSelectRun(run.id)}
@@ -336,7 +339,7 @@ function WorkflowEditorModal({
   }, [open, workflow, resetSave, resetValidate]);
 
   const readOnly = !canManage;
-  const title = workflow ? (readOnly ? workflow.name : `Edit ${workflow.name}`) : "New workflow";
+  const title = workflow ? (readOnly ? workflow.name : `Edit ${workflow.name}`) : "Add workflow";
 
   return (
     <FormModal
@@ -353,7 +356,7 @@ function WorkflowEditorModal({
       open={open}
       pending={save.isPending}
       size="xl"
-      submitLabel={workflow ? "Save changes" : "Create workflow"}
+      submitLabel={workflow ? "Save changes" : "Add workflow"}
       title={title}
     >
       {readOnly ? (
@@ -570,7 +573,7 @@ export function WorkflowsPage({
 
   const newButton = canManage ? (
     <Button onPress={() => openEditor(null)} size="sm">
-      <PlusIcon className="size-4" /> New workflow
+      <PlusIcon className="size-4" /> Add workflow
     </Button>
   ) : undefined;
 
@@ -642,11 +645,11 @@ export function WorkflowsPage({
           empty={{
             title: "No workflows yet",
             description: canManage
-              ? "Create one from the example definition and adjust it to your steps."
+              ? "Add one: start from the example definition and change the steps to fit."
               : "A tenant admin can create workflows here.",
             action: canManage ? (
               <Button onPress={() => openEditor(null)} size="sm" variant="outline">
-                <PlusIcon className="size-4" /> New workflow
+                <PlusIcon className="size-4" /> Add workflow
               </Button>
             ) : undefined,
           }}

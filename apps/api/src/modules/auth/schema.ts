@@ -39,6 +39,26 @@ const RevokedApiKeySchema = ApiKeySchema.omit({ token: true }).extend({
   revokedAt: z.string().datetime(),
 });
 
+const ApiKeyStatusSchema = z.enum(["active", "expired", "revoked"]);
+
+/** A key as listed or edited: never carries the token or its hash. */
+const ApiKeySummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  keyPrefix: z.string(),
+  scopes: AuthScopesSchema,
+  createdAt: z.string().datetime(),
+  expiresAt: z.string().datetime().nullable(),
+  lastUsedAt: z.string().datetime().nullable(),
+  revokedAt: z.string().datetime().nullable(),
+  status: ApiKeyStatusSchema,
+  owner: z.object({
+    id: z.string(),
+    email: z.string(),
+    name: z.string().nullable(),
+  }),
+});
+
 export const AuthModel = {
   apiKeyParams: z.object({
     id: z.string().min(1),
@@ -71,6 +91,27 @@ export const AuthModel = {
   renewApiKeyResponse: ApiKeySchema.extend({
     revokedKeyId: z.string(),
   }),
+  listApiKeysQuery: z.object({
+    all: z
+      .union([z.boolean(), z.enum(["true", "false"])])
+      .transform((value) => value === true || value === "true")
+      .optional(),
+  }),
+  listApiKeysResponse: z.object({
+    apiKeys: z.array(ApiKeySummarySchema),
+    all: z.boolean(),
+  }),
+  updateApiKeyBody: z
+    .object({
+      name: z.string().trim().min(1).max(120).optional(),
+      scopes: AuthScopesSchema.min(1).optional(),
+      expiresAt: z.string().datetime().nullable().optional(),
+    })
+    .refine(
+      (body) => body.name !== undefined || body.scopes !== undefined || body.expiresAt !== undefined,
+      { message: "Nothing to update: send name, scopes or expiresAt" },
+    ),
+  apiKeySummary: ApiKeySummarySchema,
 };
 
 export type AuthModel = {
@@ -82,4 +123,8 @@ export type AuthModel = {
   createApiKeyResponse: z.infer<typeof AuthModel.createApiKeyResponse>;
   revokeApiKeyResponse: z.infer<typeof AuthModel.revokeApiKeyResponse>;
   renewApiKeyResponse: z.infer<typeof AuthModel.renewApiKeyResponse>;
+  listApiKeysQuery: z.infer<typeof AuthModel.listApiKeysQuery>;
+  listApiKeysResponse: z.infer<typeof AuthModel.listApiKeysResponse>;
+  updateApiKeyBody: z.infer<typeof AuthModel.updateApiKeyBody>;
+  apiKeySummary: z.infer<typeof AuthModel.apiKeySummary>;
 };

@@ -59,12 +59,15 @@ describe("paths", () => {
       "emails",
       "usage",
       "logs",
+      "email",
       "ai",
       "services",
+      "api-keys",
       "workflows",
       "tenant",
       "users",
       "settings",
+      "cloudflare",
     ]);
   });
 
@@ -102,7 +105,7 @@ describe("dashboard routes", () => {
 
   it("puts the services page in the Build group next to AI and workflows", () => {
     const build = dashboardPages.filter((page) => page.group === "Build").map((page) => page.id);
-    expect(build).toEqual(["ai", "services", "workflows"]);
+    expect(build).toEqual(["email", "ai", "services", "api-keys", "workflows"]);
     const services = dashboardPages.find((page) => page.id === "services");
     expect(services?.label).toBe("Services");
     expect(services?.managerOnly).toBeFalsy();
@@ -110,6 +113,26 @@ describe("dashboard routes", () => {
 
   it("marks users and tenant as manager-only, and only those", () => {
     expect(dashboardPages.filter((page) => page.managerOnly).map((page) => page.id).sort()).toEqual(["tenant", "users"]);
+  });
+
+  it("marks Cloudflare as platform-admin only, last in Manage", () => {
+    expect(dashboardPages.filter((page) => page.platformAdminOnly).map((page) => page.id)).toEqual(["cloudflare"]);
+    const manage = dashboardPages.filter((page) => page.group === "Manage").map((page) => page.id);
+    expect(manage).toEqual(["users", "tenant", "settings", "cloudflare"]);
+  });
+
+  it("gives the Email page the mail icon and Email events a different one", () => {
+    const email = dashboardPages.find((page) => page.id === "email")!;
+    const events = dashboardPages.find((page) => page.id === "emails")!;
+    expect(email.label).toBe("Email");
+    expect(email.icon).not.toBe(events.icon);
+  });
+
+  it("writes page descriptions as plain sentences without em-dashes", () => {
+    for (const page of dashboardPages) {
+      expect(page.description).not.toMatch(/[\u2013\u2014]/);
+      expect(page.description.endsWith(".")).toBe(true);
+    }
   });
 
   it("marks the Monitor pages as scoped (Mine / All)", () => {

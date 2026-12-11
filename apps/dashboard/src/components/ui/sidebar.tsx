@@ -50,8 +50,10 @@ function SidebarGroup({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-/** One page link. The current page is a filled row with an accent icon; hover
- *  on the others is only a faint wash, so the two never look alike. */
+/** One page link. The current page is unmistakable: a tinted row with an
+ *  accent bar on its left edge, an accent icon and a bold label. Hovering any
+ *  other row only lifts its text and adds a faint wash, so the two never look
+ *  alike. */
 function SidebarNavLink({
   href,
   icon,
@@ -71,12 +73,15 @@ function SidebarNavLink({
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? label : undefined}
       className={cn(
-        "h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 text-sm font-normal shadow-none [&_svg]:size-4",
+        "relative h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 text-sm shadow-none [&_svg]:size-4",
+        // The accent bar: only painted on the current page.
+        "before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-transparent before:content-['']",
         collapsed && "justify-center px-0",
         active
-          ? "bg-sidebar-accent font-medium text-sidebar-foreground data-[hovered]:bg-sidebar-accent [&_svg]:text-signal"
-          : "text-dim data-[hovered]:bg-sidebar-accent/45 data-[hovered]:text-sidebar-foreground",
+          ? "bg-signal/12 font-semibold text-sidebar-foreground before:bg-signal data-[hovered]:bg-signal/16 data-[hovered]:text-sidebar-foreground [&_svg]:text-signal"
+          : "font-normal text-dim data-[hovered]:bg-sidebar-accent/40 data-[hovered]:text-sidebar-foreground [&_svg]:text-faint data-[hovered]:[&_svg]:text-sidebar-foreground",
       )}
+      data-active={active ? "" : undefined}
       href={href}
       variant="ghost"
       {...(onNavigate ? { onPress: onNavigate } : {})}
@@ -100,6 +105,57 @@ function SidebarNavLink({
   );
 }
 
+/** The signed-in person at the foot of the sidebar: avatar, email and role,
+ *  linking to `href` (their account settings). Collapsed to the icon rail,
+ *  only the avatar shows and a tooltip names them. */
+function SidebarUser({
+  avatar,
+  email,
+  role,
+  href,
+  onNavigate,
+}: {
+  avatar: ReactNode;
+  email: string;
+  role: string;
+  href: string;
+  onNavigate?: () => void;
+}) {
+  const collapsed = useSidebarCollapsed();
+  const link = (
+    <Button
+      aria-label={collapsed ? `${email}, ${role}` : undefined}
+      className={cn(
+        "h-auto w-full justify-start gap-3 rounded-lg px-2 py-2 text-left font-normal shadow-none data-[hovered]:bg-sidebar-accent/40",
+        collapsed ? "justify-center px-0" : "border border-sidebar-border",
+      )}
+      href={href}
+      variant="ghost"
+      {...(onNavigate ? { onPress: onNavigate } : {})}
+    >
+      {avatar}
+      {collapsed ? null : (
+        <span className="grid min-w-0 gap-0.5 leading-tight">
+          <span className="truncate text-sm font-medium text-sidebar-foreground">{email}</span>
+          <span className="truncate text-xs text-faint">{role}</span>
+        </span>
+      )}
+    </Button>
+  );
+  if (!collapsed) return link;
+  return (
+    <Tooltip>
+      <Tooltip.Trigger asChild>{link}</Tooltip.Trigger>
+      <Tooltip.Content side="right">
+        <span className="grid text-left">
+          <span>{email}</span>
+          <span className="text-faint">{role}</span>
+        </span>
+      </Tooltip.Content>
+    </Tooltip>
+  );
+}
+
 export {
   Sidebar,
   SidebarContent,
@@ -110,6 +166,7 @@ export {
   SidebarNavLink,
   SidebarProvider,
   SidebarTrigger,
+  SidebarUser,
   useSidebar,
   useSidebarCollapsed,
 };

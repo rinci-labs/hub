@@ -36,6 +36,16 @@ flowchart LR
   worker -->|SMTP, Resend, webhooks, AI, HTTP steps| ext
 ```
 
+In the self-hosted stack, the optional `cloudflared` container (Compose
+profile `tunnel`) can carry public traffic instead of open ports. The
+Cloudflare setup wizard (`apps/api/src/modules/cloudflare/`, routes under
+`/api/setup/cloudflare`) uses an API token the admin pastes to create the
+tunnel, DNS records and a Turnstile widget. It stores that token and the
+Turnstile secret encrypted in `platform_settings`, and writes the tunnel
+token to a file on the shared `cloudflared-token` volume. `cloudflared`
+reads the file and connects out to Cloudflare, which sends requests to
+Caddy on `web:8080`. See [Cloudflare setup](self-hosting.md#cloudflare-setup-optional).
+
 In the hosted Kubernetes setup there is no Caddy: Cloudflare Tunnel and
 Traefik route to the API, and the dashboard is on Cloudflare Pages. See
 [Kubernetes deployment](deployment-kubernetes.md).
@@ -168,6 +178,8 @@ so tenants never collide.
 | API keys (`api_keys`) | Hashed by Better Auth (`keyHash`). Only the prefix (`keyPrefix`) is kept readable. The full key is shown once, at creation. |
 | Sessions (`auth_sessions`) | Better Auth session rows, referenced by a signed cookie. |
 | Passwords (`auth_accounts.password`) | Hashed by Better Auth [unverified: hashing is Better Auth's default; the hub does not configure it]. |
+| Cloudflare wizard API token and Turnstile secret (`platform_settings`, key `cloudflare`) | Encrypted with `SecretBox`, AAD `cloudflare-token` and `cloudflare-turnstile-secret:<siteKey>`. Never returned by the API. |
+| Cloudflare tunnel token | Plain file at `CLOUDFLARE_TUNNEL_TOKEN_FILE`, on the `cloudflared-token` volume, so `cloudflared` can read it. |
 | `SERVICE_KEY`, platform provider keys | Environment only, never in the database. |
 
 `SecretBox` (`apps/api/src/libs/secrets.ts`):

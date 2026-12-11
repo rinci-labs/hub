@@ -4,15 +4,17 @@
 #   ghcr.io/rinci-labs/hub-web  dashboard + Caddy reverse proxy (apps/dashboard/Dockerfile)
 #
 # Tags:
-#   pull request   built for linux/amd64 only, never pushed (catches broken Dockerfiles)
+#   pull request   both architectures built, never pushed (catches broken Dockerfiles)
 #   push to main   :main and :sha-<short sha>, for testing and the hosted deploy
 #   tag v1.2.3     :1.2.3, :1.2 and :latest (no :latest for pre-releases like v1.2.3-rc.1)
 #
-# Pushed images are multi-arch (linux/amd64, linux/arm64) and carry an SBOM, a
-# build provenance attestation and a GitHub artifact attestation, so anyone can
-# check where an image came from:
+# Each architecture is built natively on its own Blacksmith runner (x64 and
+# ARM64, no QEMU emulation), pushed by digest, then merged into one
+# multi-arch image. Pushed images carry an SBOM, a build provenance and a
+# GitHub artifact attestation:
 #   gh attestation verify oci://ghcr.io/rinci-labs/hub-api:latest --owner rinci-labs
 #
+# Pull requests from forks build on GitHub-hosted runners instead.
 # Actions are pinned to full commit SHAs; the comment after each one is the
 # release it was taken from.
 
@@ -40,10 +42,98 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  PUSH: ${{ github.event_name != 'pull_request' }}
+
 jobs:
-  image:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-latest
+  build:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    runs-on: ${{ github.event.pull_request.head.repo.fork && (matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04') || matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [hub-api, hub-web]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: blacksmith-8vcpu-ubuntu-2404
+          - arch: arm64
+            platform: linux/arm64
+            runner: blacksmith-8vcpu-ubuntu-2404-arm
+          - image: hub-api
+            dockerfile: apps/api/Dockerfile
+            title: Rinci Hub API
+            description: API, worker and database migrations of Rinci Hub.
+          - image: hub-web
+            dockerfile: apps/dashboard/Dockerfile
+            title: Rinci Hub web
+            description: Rinci Hub dashboard served by Caddy, which also proxies the API.
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.title }}
+            org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.vendor=rinci-labs
+            org.opencontainers.image.documentation=https://github.com/${{ github.repository }}/blob/main/docs/self-hosting.md
+
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        id: build
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Pushed by digest only; the merge job adds the tags.
+          outputs: ${{ env.PUSH == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
+          provenance: ${{ env.PUSH == 'true' && 'mode=max' || 'false' }}
+          sbom: ${{ env.PUSH == 'true' }}
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }},mode=max
+
+      - name: Record digest
+        if: env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.PUSH == 'true'
+        with:
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: ${{ matrix.image }} (publish)
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
       packages: write
@@ -52,30 +142,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        image: [hub-api, hub-web]
         include:
-          - name: hub-api
-            dockerfile: apps/api/Dockerfile
+          - image: hub-api
             title: Rinci Hub API
             description: API, worker and database migrations of Rinci Hub.
-          - name: hub-web
-            dockerfile: apps/dashboard/Dockerfile
+          - image: hub-web
             title: Rinci Hub web
             description: Rinci Hub dashboard served by Caddy, which also proxies the API.
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
-      PUSH: ${{ github.event_name != 'pull_request' }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          persist-credentials: false
-
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
-        if: env.PUSH == 'true'
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.image }}-*
+          merge-multiple: true
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        if: env.PUSH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -91,37 +177,37 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
             type=ref,event=branch
-            type=sha,prefix=sha-,format=short,enable=${{ github.event_name != 'pull_request' }}
-            type=ref,event=pr
-          labels: |
-            org.opencontainers.image.title=${{ matrix.title }}
-            org.opencontainers.image.description=${{ matrix.description }}
-            org.opencontainers.image.licenses=AGPL-3.0-only
-            org.opencontainers.image.vendor=rinci-labs
-            org.opencontainers.image.documentation=https://github.com/${{ github.repository }}/blob/main/docs/self-hosting.md
+            type=sha,prefix=sha-,format=short
           annotations: |
             org.opencontainers.image.title=${{ matrix.title }}
             org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.licenses=AGPL-3.0-only
 
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        id: build
-        with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          platforms: ${{ env.PUSH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
-          push: ${{ env.PUSH == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          annotations: ${{ steps.meta.outputs.annotations }}
-          provenance: ${{ env.PUSH == 'true' && 'mode=max' || 'false' }}
-          sbom: ${{ env.PUSH == 'true' }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+      - name: Create the multi-arch image
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          ANNOTATIONS: ${{ steps.meta.outputs.annotations }}
+        run: |
+          args=()
+          while IFS= read -r tag; do [ -n "$tag" ] && args+=(--tag "$tag"); done <<< "$TAGS"
+          while IFS= read -r annotation; do
+            [ -n "$annotation" ] && args+=(--annotation "index:${annotation#*:}")
+          done <<< "$ANNOTATIONS"
+          sources=()
+          for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          docker buildx imagetools create "${args[@]}" "${sources[@]}"
+
+      - name: Read the image digest
+        id: digest
+        run: |
+          tag=$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n 1)
+          digest=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools inspect "$tag"
 
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
-        if: env.PUSH == 'true'
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
           push-to-registry: true

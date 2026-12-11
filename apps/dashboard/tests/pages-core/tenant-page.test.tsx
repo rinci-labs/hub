@@ -6,7 +6,6 @@ import { TenantPage, TenantSwitcher } from "@/dashboard/tenant-page";
 import {
   chooseOption,
   chooseRowAction,
-  confirmWith,
   count,
   dialogsClosed,
   fakeApi,
@@ -29,8 +28,7 @@ function renderTenant(session: AuthSession = makeSession(), overrides: Parameter
   return { ...utils, fake };
 }
 
-async function openPeople(user: ReturnType<typeof renderPage>["user"]) {
-  await user.click(screen.getByRole("tab", { name: "People" }));
+async function openPeople(_user: ReturnType<typeof renderPage>["user"]) {
   await screen.findByText("Members");
 }
 
@@ -97,289 +95,48 @@ describe("TenantPage", () => {
       expect(screen.getByText("2 steps left")).toBeTruthy();
     });
 
-    it("opens the People tab from the team step", async () => {
+    it("moves focus to the members list from the team step", async () => {
       const { user } = renderTenant();
       await screen.findByText("3 steps left");
       await user.click(stepButton("Invite your team"));
-      expect(screen.getByRole("tab", { name: "People" }).getAttribute("aria-selected")).toBe("true");
-      expect(await screen.findByText("Members")).toBeTruthy();
+      const members = document.getElementById("tenant-members")!;
+      expect(members.contains(document.activeElement)).toBe(true);
     });
-  });
 
-  describe("tabs", () => {
-    it("shows Sending first and switches to People", async () => {
+    it("opens the Email page from the domain and provider steps", async () => {
+      window.location.hash = "#/tenant";
       const { user } = renderTenant();
-      expect(screen.getByRole("tab", { name: "Sending" }).getAttribute("aria-selected")).toBe("true");
-      expect(screen.getByText("Sender domains")).toBeTruthy();
-      expect(screen.getByText("Email providers")).toBeTruthy();
-      expect(count(screen.queryByText("Invitations"))).toBe(0);
+      await screen.findByText("3 steps left");
+      await user.click(stepButton("Verify a sender domain"));
+      expect(window.location.hash).toBe("#/email");
+      window.location.hash = "#/tenant";
+      await user.click(stepButton("Connect an email provider"));
+      expect(window.location.hash).toBe("#/email");
+    });
+  });
 
-      await openPeople(user);
-      expect(screen.getByRole("tab", { name: "Sending" }).getAttribute("aria-selected")).toBe("false");
+  describe("layout", () => {
+    it("lists members, invitations and tenant settings, and points to the Email page for sending", async () => {
+      renderTenant();
+      expect(await screen.findByText("Members")).toBeTruthy();
       expect(screen.getByText("Invitations")).toBeTruthy();
+      expect(screen.getByText("Tenant settings")).toBeTruthy();
+      expect(count(screen.queryByRole("tablist"))).toBe(0);
       expect(count(screen.queryByText("Sender domains"))).toBe(0);
-    });
-  });
-
-  describe("domains", () => {
-    it("adds a domain, then shows its DNS record with copy buttons", async () => {
-      const { user, fake } = renderTenant();
-      await screen.findByText("No domains yet");
-      await user.click(screen.getAllByRole("button", { name: "Add domain" })[0]!);
-      const addDialog = await findDialog("Add sender domain");
-      const submit = within(addDialog).getByRole("button", { name: "Add domain" });
-      expect(submit.hasAttribute("disabled")).toBe(true);
-      await user.type(within(addDialog).getByLabelText(/Domain/), "  acme.dev ");
-      await user.click(submit);
-
-      expect(fake.addTenantDomain).toHaveBeenCalledWith("acme.dev");
-      const dns = await findDialog("DNS record");
-      expect(within(dns).getByText(/Add this TXT record at the DNS host for acme.dev/)).toBeTruthy();
-      expect(within(dns).getByText("_hub.acme.dev")).toBeTruthy();
-      expect(within(dns).getByText("hub-verify=abc123")).toBeTruthy();
-
-      await user.click(within(dns).getByRole("button", { name: "Copy value" }));
-      expect(await navigator.clipboard.readText()).toBe("hub-verify=abc123");
-      expect(within(dns).getByRole("button", { name: "Copied" })).toBeTruthy();
-      await user.click(within(dns).getByRole("button", { name: "Copy name" }));
-      expect(await navigator.clipboard.readText()).toBe("_hub.acme.dev");
-      expect(within(dns).getByRole("button", { name: "Copy type" })).toBeTruthy();
+      expect(count(screen.queryByText("Email providers"))).toBe(0);
+      expect(screen.getByText(/Sending is managed on the Email page/)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Open Email" }).getAttribute("href")).toBe("#/email");
     });
 
-    it("does not open the DNS record when the added domain is already verified", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        addTenantDomain: async (domain) => makeDomain({ domain, status: "verified" }),
-      });
-      await user.click((await screen.findAllByRole("button", { name: "Add domain" }))[0]!);
-      const addDialog = await findDialog("Add sender domain");
-      await user.type(within(addDialog).getByLabelText(/Domain/), "acme.dev{Enter}");
-      await waitFor(() => expect(fake.addTenantDomain).toHaveBeenCalledTimes(1));
-      await dialogsClosed();
-    });
-
-    it("shows the add error inside the modal", async () => {
-      const { user } = renderTenant(makeSession(), {
-        addTenantDomain: async () => {
-          throw new Error("Domain already added");
-        },
-      });
-      await user.click((await screen.findAllByRole("button", { name: "Add domain" }))[0]!);
-      const addDialog = await findDialog("Add sender domain");
-      await user.type(within(addDialog).getByLabelText(/Domain/), "acme.dev{Enter}");
-      expect(await within(addDialog).findByText("Domain already added")).toBeTruthy();
-    });
-
-    it("verifies from the DNS record modal and closes it", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantDomains: async () => ({ domains: [makeDomain()] }),
-      });
-      await user.click((await screen.findAllByRole("button", { name: "Show record" }))[0]!);
-      const dns = await findDialog("DNS record");
-      await user.click(within(dns).getByRole("button", { name: "Verify now" }));
-      expect(fake.verifyTenantDomain).toHaveBeenCalledWith("d-1");
-      await dialogsClosed("DNS record");
-      // The list is refetched after verifying.
-      await waitFor(() => expect(fake.tenantDomains.mock.calls.length).toBeGreaterThan(1));
-    });
-
-    it("keeps the DNS modal open with the error when verification fails", async () => {
-      const { user } = renderTenant(makeSession(), {
-        tenantDomains: async () => ({ domains: [makeDomain()] }),
-        verifyTenantDomain: async () => {
-          throw new Error("TXT record not found");
-        },
-      });
-      await user.click((await screen.findAllByRole("button", { name: "Show record" }))[0]!);
-      const dns = await findDialog("DNS record");
-      await user.click(within(dns).getByRole("button", { name: "Verify now" }));
-      expect(await within(dns).findByText("TXT record not found")).toBeTruthy();
-    });
-
-    it("verifies from the row menu and shows a failure above the list", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantDomains: async () => ({ domains: [makeDomain()] }),
-        verifyTenantDomain: async () => {
-          throw new Error("Still waiting for DNS");
-        },
-      });
-      await screen.findAllByText("acme.dev");
-      await chooseRowAction(user, "acme.dev", "Verify");
-      expect(fake.verifyTenantDomain).toHaveBeenCalledWith("d-1");
-      expect(await screen.findByText("Still waiting for DNS")).toBeTruthy();
-    });
-
-    it("verifies from the row menu and refreshes the list", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantDomains: async () => ({ domains: [makeDomain()] }),
-      });
-      await screen.findAllByText("acme.dev");
-      await chooseRowAction(user, "acme.dev", "Verify");
-      await waitFor(() => expect(fake.tenantDomains.mock.calls.length).toBeGreaterThan(1));
-    });
-
-    it("offers only Remove for a verified domain", async () => {
-      const { user } = renderTenant(makeSession(), {
-        tenantDomains: async () => ({ domains: [makeDomain({ status: "verified", verifiedAt: "2026-12-01T10:00:00Z" })] }),
-      });
-      await screen.findAllByText("acme.dev");
-      expect(screen.getAllByText("Verified").length).toBeGreaterThan(0);
-      await openRowMenu(user, "acme.dev");
-      expect(count(screen.queryByRole("menuitem", { name: "Verify" }))).toBe(0);
-      expect(count(screen.queryByRole("menuitem", { name: "Show DNS record" }))).toBe(0);
-      expect(screen.getByRole("menuitem", { name: "Remove" })).toBeTruthy();
-    });
-
-    it("removes a domain only after confirming", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantDomains: async () => ({ domains: [makeDomain()] }),
-      });
-      await screen.findAllByText("acme.dev");
-
-      await chooseRowAction(user, "acme.dev", "Remove");
-      await confirmWith(user, "Remove acme.dev?", "Cancel");
-      expect(fake.removeTenantDomain).not.toHaveBeenCalled();
-
-      await chooseRowAction(user, "acme.dev", "Remove");
-      const dialog = await findDialog("Remove acme.dev?");
-      expect(within(dialog).getByText(/rejected until you add and verify it again/)).toBeTruthy();
-      await user.click(within(dialog).getByRole("button", { name: "Remove domain" }));
-      await waitFor(() => expect(fake.removeTenantDomain).toHaveBeenCalledWith("d-1"));
-    });
-  });
-
-  describe("email providers", () => {
-    it("adds a Resend provider without SMTP fields", async () => {
-      const { user, fake } = renderTenant();
-      await screen.findByText("No providers");
-      await user.click(screen.getAllByRole("button", { name: "Add provider" })[0]!);
-      const dialog = await findDialog("Add email provider");
-      expect(within(dialog).getByLabelText(/SMTP host/)).toBeTruthy();
-      expect(within(dialog).getByLabelText(/SMTP password/)).toBeTruthy();
-
-      await chooseOption(user, "Provider type", "Resend");
-      expect(count(within(dialog).queryByLabelText(/SMTP host/))).toBe(0);
-      expect(count(within(dialog).queryByLabelText(/SMTP port/))).toBe(0);
-      expect(count(within(dialog).queryByLabelText(/SMTP username/))).toBe(0);
-
-      const submit = within(dialog).getByRole("button", { name: "Add provider" });
-      await user.type(within(dialog).getByLabelText(/^Name/), "resend-main");
-      expect(submit.hasAttribute("disabled")).toBe(true);
-      await user.type(within(dialog).getByLabelText(/Resend API key/), "re_secret");
-      await user.click(submit);
-
-      expect(fake.createTenantProvider).toHaveBeenCalledWith({
-        name: "resend-main",
-        priority: 0,
-        enabled: true,
-        config: {},
-        type: "resend",
-        secret: "re_secret",
-      });
-      await dialogsClosed();
-    });
-
-    it("adds an SMTP provider with its connection settings", async () => {
-      const { user, fake } = renderTenant();
-      await user.click((await screen.findAllByRole("button", { name: "Add provider" }))[0]!);
-      const dialog = await findDialog("Add email provider");
-      await user.type(within(dialog).getByLabelText(/^Name/), "smtp-1");
-      await user.type(within(dialog).getByLabelText(/SMTP host/), "smtp.acme.dev");
-      await user.type(within(dialog).getByLabelText(/SMTP username/), "mailer");
-      await user.type(within(dialog).getByLabelText(/SMTP password/), "pw");
-      await user.click(within(dialog).getByRole("checkbox"));
-      await user.click(within(dialog).getByRole("button", { name: "Add provider" }));
-      expect(fake.createTenantProvider).toHaveBeenCalledWith({
-        name: "smtp-1",
-        priority: 0,
-        enabled: false,
-        config: { host: "smtp.acme.dev", port: 587, user: "mailer" },
-        type: "smtp",
-        secret: "pw",
-      });
-    });
-
-    it("edits a provider with the type locked and leaves out an empty secret", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantProviders: async () => ({ providers: [makeProvider()] }),
-      });
-      await screen.findAllByText("primary-smtp");
-      await chooseRowAction(user, "primary-smtp", "Edit");
-      const dialog = await findDialog("Edit primary-smtp");
-      expect(within(dialog).getByText("The type cannot be changed.")).toBeTruthy();
-      const typeSelect = within(dialog).getByRole("button", { name: "Provider type" });
-      expect(typeSelect.hasAttribute("disabled") || typeSelect.getAttribute("aria-disabled") === "true").toBe(true);
-      expect((within(dialog).getByLabelText(/SMTP host/) as HTMLInputElement).value).toBe("smtp.acme.dev");
-      expect(within(dialog).getByLabelText(/New smtp password/)).toBeTruthy();
-
-      const name = within(dialog).getByLabelText(/^Name/);
-      await user.clear(name);
-      await user.type(name, "renamed");
-      await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
-
-      expect(fake.updateTenantProvider).toHaveBeenCalledTimes(1);
-      const [id, input] = fake.updateTenantProvider.mock.calls[0]!;
-      expect(id).toBe("p-1");
-      expect(input).toEqual({
-        name: "renamed",
-        priority: 0,
-        enabled: true,
-        config: { host: "smtp.acme.dev", port: 587, user: "mailer" },
-      });
-      expect("secret" in input).toBe(false);
-    });
-
-    it("sends a new secret when one is typed while editing", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantProviders: async () => ({ providers: [makeProvider({ hasSecret: false })] }),
-      });
-      await screen.findAllByText("primary-smtp");
-      await chooseRowAction(user, "primary-smtp", "Edit");
-      const dialog = await findDialog("Edit primary-smtp");
-      expect(within(dialog).getByText(/None is stored yet/)).toBeTruthy();
-      await user.type(within(dialog).getByLabelText(/New smtp password/), "newpw");
-      await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
-      expect(fake.updateTenantProvider.mock.calls[0]![1]).toMatchObject({ secret: "newpw" });
-    });
-
-    it("opens the editor when a row is clicked", async () => {
-      const { user } = renderTenant(makeSession(), {
-        tenantProviders: async () => ({ providers: [makeProvider()] }),
-      });
-      const [cell] = await screen.findAllByText("primary-smtp");
-      await user.click(cell!);
-      expect(await findDialog("Edit primary-smtp")).toBeTruthy();
-    });
-
-    it("disables and enables providers", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantProviders: async () => ({
-          providers: [makeProvider(), makeProvider({ id: "p-2", name: "backup", enabled: false })],
-        }),
-      });
-      await screen.findAllByText("primary-smtp");
-      await chooseRowAction(user, "primary-smtp", "Disable");
-      expect(fake.updateTenantProvider).toHaveBeenCalledWith("p-1", { enabled: false });
-      await chooseRowAction(user, "backup", "Enable");
-      expect(fake.updateTenantProvider).toHaveBeenCalledWith("p-2", { enabled: true });
-    });
-
-    it("deletes a provider after confirming", async () => {
-      const { user, fake } = renderTenant(makeSession(), {
-        tenantProviders: async () => ({ providers: [makeProvider()] }),
-      });
-      await screen.findAllByText("primary-smtp");
-      await chooseRowAction(user, "primary-smtp", "Delete");
-      const dialog = await findDialog("Delete primary-smtp?");
-      expect(within(dialog).getByText(/stored secret is deleted too/)).toBeTruthy();
-      await user.click(within(dialog).getByRole("button", { name: "Delete provider" }));
-      await waitFor(() => expect(fake.removeTenantProvider).toHaveBeenCalledWith("p-1"));
-    });
-
-    it("shows the Resend target for Resend rows", async () => {
+    it("shows the tenant's limits and rules, with defaults for unset ones", async () => {
       renderTenant(makeSession(), {
-        tenantProviders: async () => ({ providers: [makeProvider({ type: "resend", config: {} })] }),
+        currentTenant: async () =>
+          makeTenant({ settings: { requestsPerMinute: 1200, enforceVerifiedDomains: true, allowAdhocSmtp: false } }),
       });
-      expect((await screen.findAllByText("api.resend.com")).length).toBeGreaterThan(0);
+      expect(await screen.findByText("1,200 per minute")).toBeTruthy();
+      expect(screen.getByText("Required")).toBeTruthy();
+      expect(screen.getByText("Not allowed")).toBeTruthy();
+      expect(screen.getAllByText("Platform default").length).toBe(2);
     });
   });
 

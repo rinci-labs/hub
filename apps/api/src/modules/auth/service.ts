@@ -89,6 +89,39 @@ function canManageApiKey(auth: AuthContext, userId: string): boolean {
   return Boolean(auth.tenant && roleAtLeast(auth.tenant.role, "admin"));
 }
 
+type ApiKeyStatus = AuthModel["apiKeySummary"]["status"];
+
+function apiKeyStatus(
+  key: { revokedAt: Date | null; expiresAt: Date | null },
+  now = new Date(),
+): ApiKeyStatus {
+  if (key.revokedAt) return "revoked";
+  if (key.expiresAt && key.expiresAt.getTime() <= now.getTime()) return "expired";
+  return "active";
+}
+
+function isoOrNull(value: Date | null): string | null {
+  return value ? value.toISOString() : null;
+}
+
+/**
+ * Scopes the caller may add to a key it edits. `*` needs a platform admin.
+ * An API key caller may only hand out scopes it holds itself; signed-in
+ * users and the service key act with the user's own rights.
+ */
+function assertMayGrantScopes(auth: AuthContext, added: AuthScope[]): void {
+  if (added.length === 0) return;
+  if (added.includes("*") && !isPlatformAdmin(auth.user)) {
+    throw ErrorResponses.forbidden("Only platform admins can grant the * scope");
+  }
+  if (auth.method === "api_key" && !auth.scopes.includes("*")) {
+    const missing = added.filter((scope) => !auth.scopes.includes(scope));
+    if (missing.length > 0) {
+      throw ErrorResponses.forbidden(`Cannot grant scopes this API key does not have: ${missing.join(", ")}`);
+    }
+  }
+}
+
 function toAuthTenant(tenant: DbTenant, role: TenantRole): AuthTenant {
   return {
     id: tenant.id,
@@ -421,6 +454,20 @@ export class AuthManager {
     return { ...me, apiKey };
   }
 
+  /**
+   * For POST /api/auth/api-keys: a key can only hand out what it holds
+   * itself, so a leaked narrow key cannot mint a broader one. (Internal
+   * callers such as register and renew build their own contexts.)
+   */
+  static assertCallerMayCreateKey(auth: AuthContext, requested: AuthScope[] | undefined): void {
+    if (auth.method !== "api_key" || auth.scopes.includes("*")) return;
+    const scopes: AuthScope[] = requested?.length ? requested : ["emails:send"];
+    const missing = scopes.filter((scope) => !auth.scopes.includes(scope));
+    if (missing.length > 0) {
+      throw ErrorResponses.forbidden(`Cannot grant scopes this API key does not have: ${missing.join(", ")}`);
+    }
+  }
+
   static async createApiKey(
     auth: AuthContext,
     input: {
@@ -438,7 +485,6 @@ export class AuthManager {
     ) {
       throw ErrorResponses.forbidden("Only tenant admins can create keys with the * scope");
     }
-
     // Same format Better Auth's api-key plugin generates and verifies.
     const token = `${API_KEY_PREFIX}${randomToken()}`;
     const keyHash = await defaultKeyHasher(token);
@@ -567,6 +613,137 @@ export class AuthManager {
     return {
       ...replacement,
       revokedKeyId: id,
+    };
+  }
+
+  /**
+   * The caller's own keys in the current tenant, or (`all`, tenant admins
+   * and platform admins) every key in the tenant. Never returns hashes.
+   */
+  static async listApiKeys(
+    auth: AuthContext,
+    all = false,
+  ): Promise<AuthModel["listApiKeysResponse"]> {
+    const tenant = all ? this.requireManager(auth) : this.requireTenant(auth);
+    const rows = await AuthRepository.safe(
+      AuthRepository.listTenantApiKeys(
+        all ? { tenantId: tenant.id } : { tenantId: tenant.id, userId: auth.user.id },
+      ),
+      null,
+    );
+    if (!rows) throw ErrorResponses.serviceUnavailable("Database");
+
+    const now = new Date();
+    return {
+      all,
+      apiKeys: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        keyPrefix: row.keyPrefix,
+        scopes: row.scopes as AuthScope[],
+        createdAt: row.createdAt.toISOString(),
+        expiresAt: isoOrNull(row.expiresAt),
+        lastUsedAt: isoOrNull(row.lastUsedAt),
+        revokedAt: isoOrNull(row.revokedAt),
+        status: apiKeyStatus(row, now),
+        owner: { id: row.ownerId, email: row.ownerEmail, name: row.ownerName },
+      })),
+    };
+  }
+
+  /**
+   * Rename a key, change its scopes or its expiry. Same access as revoke
+   * (owner, tenant admin, platform admin; 404 otherwise). Added scopes follow
+   * assertMayGrantScopes. The change is written to the app log.
+   */
+  static async updateApiKey(
+    auth: AuthContext,
+    id: string,
+    input: AuthModel["updateApiKeyBody"],
+  ): Promise<AuthModel["apiKeySummary"]> {
+    const tenant = this.requireTenant(auth);
+    const existing = await AuthRepository.safe(
+      AuthRepository.findApiKeyById(id, tenant.id),
+      null,
+    );
+
+    if (!existing || !canManageApiKey(auth, existing.userId ?? "")) {
+      throw ErrorResponses.notFound("API key");
+    }
+    if (existing.revokedAt) {
+      throw ErrorResponses.validationError("API key is revoked");
+    }
+
+    const patch: { name?: string; scopes?: AuthScope[]; expiresAt?: Date | null } = {};
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+
+    if (input.name !== undefined && input.name !== existing.name) {
+      patch.name = input.name;
+      changes.name = { from: existing.name, to: input.name };
+    }
+
+    if (input.scopes !== undefined) {
+      const current = existing.scopes as AuthScope[];
+      const next = [...new Set(input.scopes)];
+      assertMayGrantScopes(auth, next.filter((scope) => !current.includes(scope)));
+      const same = next.length === current.length && next.every((scope) => current.includes(scope));
+      if (!same) {
+        patch.scopes = next;
+        changes.scopes = { from: current, to: next };
+      }
+    }
+
+    if (input.expiresAt !== undefined) {
+      const next = input.expiresAt ? new Date(input.expiresAt) : null;
+      if (next && next.getTime() <= Date.now()) {
+        throw ErrorResponses.validationError("expiresAt must be in the future");
+      }
+      if ((next?.getTime() ?? null) !== (existing.expiresAt?.getTime() ?? null)) {
+        patch.expiresAt = next;
+        changes.expiresAt = { from: isoOrNull(existing.expiresAt), to: isoOrNull(next) };
+      }
+    }
+
+    let row: typeof existing | null = existing;
+    if (Object.keys(patch).length > 0) {
+      const updated = await AuthRepository.safe(
+        AuthRepository.updateApiKey(id, tenant.id, patch),
+        null,
+      );
+      if (!updated) throw ErrorResponses.serviceUnavailable("Database");
+      row = { ...updated, user: existing.user };
+
+      const metadata = {
+        apiKeyId: id,
+        keyPrefix: existing.keyPrefix,
+        ownerId: existing.userId,
+        method: auth.method,
+        changes,
+      };
+      logger.info({ tenantId: tenant.id, ...metadata }, "API key updated");
+      await AuthRepository.safe(
+        AuthRepository.recordLog({
+          level: "info",
+          message: "auth.api_key_updated",
+          tenantId: tenant.id,
+          userId: auth.user.id,
+          metadata,
+        }),
+        undefined,
+      );
+    }
+
+    return {
+      id: row.id,
+      name: row.name,
+      keyPrefix: row.keyPrefix,
+      scopes: row.scopes as AuthScope[],
+      createdAt: row.createdAt.toISOString(),
+      expiresAt: isoOrNull(row.expiresAt),
+      lastUsedAt: isoOrNull(row.lastUsedAt),
+      revokedAt: isoOrNull(row.revokedAt),
+      status: apiKeyStatus(row),
+      owner: { id: existing.user.id, email: existing.user.email, name: existing.user.name },
     };
   }
 }

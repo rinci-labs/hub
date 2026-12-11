@@ -6,6 +6,7 @@ import { EmailProviderConfigStore } from "../../config/email-providers";
 import { EmailService, normalizeResendPayload } from "./service";
 import { EmailModel, type EmailModel as EmailModelType } from "./schema";
 import { AuthManager } from "../auth/service";
+import { requireScopeOrTenantAdmin } from "../tenants/policy";
 import { AuthRepository } from "../auth/repository";
 
 export const emailController = new Elysia({ prefix: "/emails" })
@@ -17,7 +18,9 @@ export const emailController = new Elysia({ prefix: "/emails" })
       body,
       request,
     }): Promise<EmailModelType["resendSendResponse"]> => {
-      AuthManager.requireScope(auth, "emails:send");
+      // API keys need emails:send; signed-in tenant admins may send too
+      // (the dashboard's test send), as with the AI gateway.
+      requireScopeOrTenantAdmin(auth, "emails:send");
       const requestId = AuthManager.getRequestId(request);
       const idempotencyKey = request.headers.get("idempotency-key")
         ?? request.headers.get("x-idempotency-key");
@@ -148,7 +151,9 @@ export const emailController = new Elysia({ prefix: "/emails" })
       body,
       request,
     }): Promise<EmailModelType["sendResponse"]> => {
-      AuthManager.requireScope(auth, "emails:send");
+      // API keys need emails:send; signed-in tenant admins may send too
+      // (the dashboard's test send), as with the AI gateway.
+      requireScopeOrTenantAdmin(auth, "emails:send");
       const requestId = AuthManager.getRequestId(request);
       const idempotencyKey = request.headers.get("x-idempotency-key");
 

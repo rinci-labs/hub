@@ -753,40 +753,46 @@ function PlaygroundCard({
           if (!disabled) run();
         }}
       >
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_7rem_minmax(0,1fr)]">
-          <FormField label="Service">
-            <Select
-              aria-label="Service"
-              disabled={!services.length}
-              onValueChange={setService}
-              options={services.map((slug) => ({ value: slug, label: label(slug) }))}
-              placeholder="No accounts"
-              value={activeService}
-            />
-          </FormField>
-          <FormField label="Method">
-            <Select
-              aria-label="Method"
-              onValueChange={setMethod}
-              options={METHODS.map((value) => ({ value, label: value }))}
-              value={method}
-            />
-          </FormField>
-          <FormField htmlFor="service-path" label="Path">
-            <div className="flex min-w-0 items-center rounded-lg border focus-within:ring-2 focus-within:ring-ring/40">
-              <span className="hidden shrink-0 truncate pl-3 font-mono text-xs text-faint md:block">
-                /{activeService || "service"}/
-              </span>
+        {/* Service and Method share a row from a medium width, Path gets its
+            own full row until the card is wide enough for all three; phones
+            stack them. Sized by the card, not the window. */}
+        <div className="@container/try">
+          <div className="grid gap-3 @md/try:grid-cols-[minmax(0,1fr)_8.5rem] @4xl/try:grid-cols-[minmax(0,14rem)_8.5rem_minmax(0,1fr)]">
+            <FormField label="Service">
+              <Select
+                aria-label="Service"
+                disabled={!services.length}
+                onValueChange={setService}
+                options={services.map((slug) => ({ value: slug, label: label(slug) }))}
+                placeholder="No accounts"
+                value={activeService}
+              />
+            </FormField>
+            <FormField label="Method">
+              <Select
+                aria-label="Method"
+                onValueChange={setMethod}
+                options={METHODS.map((value) => ({ value, label: value }))}
+                value={method}
+              />
+            </FormField>
+            <FormField
+              className="@md/try:col-span-2 @4xl/try:col-span-1"
+              hint="The path on the service's API, after its base URL."
+              htmlFor="service-path"
+              label="Path"
+            >
               <Input
                 autoComplete="off"
-                className="border-0 font-mono text-xs focus-visible:ring-0 md:pl-0.5"
+                className="font-mono text-xs"
                 id="service-path"
                 onChange={(event) => setPath(event.target.value)}
                 placeholder="search?q=example"
+                startAdornment={`/${activeService || "service"}/`}
                 value={path}
               />
-            </div>
-          </FormField>
+            </FormField>
+          </div>
         </div>
         {withBody ? (
           <FormField error={bodyError} hint="Optional. Sent as application/json." htmlFor="service-body" label="JSON body">

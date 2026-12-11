@@ -197,7 +197,7 @@ function ProvidersCard({ client, cacheKey, canManage }: { client: ApiClient; cac
       description={
         <>
           The tenant's own API keys, tried by priority (lowest first). Keys are encrypted and never shown again. Use a
-          provider's name as a model prefix to pin it, e.g. <code>my-router/meta-llama/llama-4</code>.
+          provider's name as a model prefix to pin it, for example <code>my-router/meta-llama/llama-4</code>.
         </>
       }
       title="AI providers"
@@ -404,7 +404,7 @@ function PlaygroundCard({ client, cacheKey, canRun }: { client: ApiClient; cache
           ? `Available: ${providers.map((provider) => `${provider.name} (${provider.source})`).join(", ")}`
           : "No AI providers are available to this tenant yet."
       }
-      title="Playground"
+      title="Try a prompt"
     >
       {!canRun ? (
         <Alert>
@@ -421,15 +421,15 @@ function PlaygroundCard({ client, cacheKey, canRun }: { client: ApiClient; cache
           if (canRun && prompt.trim() && !chat.isPending) chat.mutate();
         }}
       >
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 [&>div:first-child]:min-w-[min(100%,16rem)] [&>div:first-child]:flex-1">
           <Input
             aria-label="Model"
             list="ai-model-suggestions"
             onChange={(event) => setModel(event.target.value)}
-            placeholder={modelsQuery.data?.defaultModel ?? "Model, e.g. anthropic/claude-sonnet-5-5"}
+            placeholder={modelsQuery.data?.defaultModel ?? "Model, for example anthropic/claude-sonnet-5-5"}
             value={model}
           />
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex shrink-0 items-center gap-2 text-sm">
             <input checked={json} onChange={(event) => setJson(event.target.checked)} type="checkbox" /> JSON output
           </label>
         </div>
@@ -454,7 +454,7 @@ function PlaygroundCard({ client, cacheKey, canRun }: { client: ApiClient; cache
         />
         <div>
           <Button disabled={!canRun || !prompt.trim()} loading={chat.isPending} type="submit">
-            <SendIcon className="size-4" /> {chat.isPending ? "Running..." : "Run"}
+            <SendIcon className="size-4" /> {chat.isPending ? "Running..." : "Run prompt"}
           </Button>
         </div>
       </form>
@@ -521,7 +521,10 @@ function UsageCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }
             cell: (row) => (row.costUsd ? `$${row.costUsd.toFixed(4)}` : <Dim>None</Dim>),
           },
         ]}
-        empty={{ title: "No usage recorded yet", description: "Calls appear here once the tenant sends traffic." }}
+        empty={{
+          title: "No usage recorded yet",
+          description: "Calls through the AI gateway show up here. Try a prompt above to make the first one.",
+        }}
         loading={usageQuery.isLoading}
         primary={{ id: "kind", header: "Kind", className: "w-28", cell: (row) => row.kind }}
         rowKey={(row) => `${row.kind}-${row.provider}-${row.model}`}

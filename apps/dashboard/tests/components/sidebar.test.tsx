@@ -10,6 +10,7 @@ import {
   SidebarNavLink,
   SidebarProvider,
   SidebarTrigger,
+  SidebarUser,
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -48,12 +49,19 @@ describe("SidebarNavLink (expanded)", () => {
     expect(inbox.getAttribute("aria-current")).toBe("page");
     expect(domains.hasAttribute("aria-current")).toBe(false);
 
-    // The styling difference is the behaviour: the current page is filled.
-    expect(inbox.className).toContain("bg-sidebar-accent");
-    expect(inbox.className).toContain("font-medium");
+    // The styling difference is the behaviour: the current page is tinted,
+    // bold, has an accent bar and an accent icon; hover on others is a wash.
+    expect(inbox.className).toContain("bg-signal/12");
+    expect(inbox.className).toContain("before:bg-signal");
+    expect(inbox.className).toContain("font-semibold");
+    expect(inbox.className).toContain("[&_svg]:text-signal");
     expect(inbox.className).not.toContain("text-dim");
+    expect(inbox.hasAttribute("data-active")).toBe(true);
     expect(domains.className).toContain("text-dim");
-    expect(domains.className).not.toMatch(/(^|\s)bg-sidebar-accent(\s|$)/);
+    expect(domains.className).toContain("data-[hovered]:bg-sidebar-accent/40");
+    expect(domains.className).not.toMatch(/(^|\s)bg-signal\/12(\s|$)/);
+    expect(domains.className).not.toContain("before:bg-signal");
+    expect(domains.hasAttribute("data-active")).toBe(false);
   });
 
   it("links to its href and shows the visible label", () => {
@@ -90,6 +98,41 @@ describe("SidebarNavLink (collapsed)", () => {
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Inbox" }));
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip.textContent).toBe("Inbox");
+  });
+});
+
+describe("SidebarUser", () => {
+  function User({ open }: { open: boolean }) {
+    return (
+      <TooltipProvider delay={0}>
+        <SidebarProvider open={open}>
+          <SidebarUser avatar={<span>ME</span>} email="me@acme.dev" href="#/settings" role="Owner, Acme" />
+          <SidebarInset>
+            <main>page</main>
+          </SidebarInset>
+        </SidebarProvider>
+      </TooltipProvider>
+    );
+  }
+
+  it("shows the email with the role under it when expanded, linking to settings", () => {
+    render(<User open />);
+    const link = screen.getByRole("link", { name: /me@acme.dev/ });
+    expect(link.getAttribute("href")).toBe("#/settings");
+    expect(within(link).getByText("me@acme.dev")).toBeTruthy();
+    expect(within(link).getByText("Owner, Acme")).toBeTruthy();
+  });
+
+  it("keeps only the avatar when collapsed and names the person in a tooltip", async () => {
+    const user = userEvent.setup();
+    render(<User open={false} />);
+    expect(screen.queryByText("me@acme.dev")).toBeNull();
+    const avatar = screen.getByRole("link", { name: "me@acme.dev, Owner, Acme" });
+    await user.tab();
+    expect(document.activeElement).toBe(avatar);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("me@acme.dev");
+    expect(tooltip.textContent).toContain("Owner, Acme");
   });
 });
 

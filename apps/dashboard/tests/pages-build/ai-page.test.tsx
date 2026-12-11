@@ -341,7 +341,7 @@ describe("AiPage: playground", () => {
   it("runs a prompt with the exact input and shows the result", async () => {
     fake.mocks.aiChat.mockResolvedValue(result);
     const { user } = renderAi();
-    const run = screen.getByRole("button", { name: "Run" }) as HTMLButtonElement;
+    const run = screen.getByRole("button", { name: "Run prompt" }) as HTMLButtonElement;
     expect(run.disabled).toBe(true); // no prompt yet
 
     await user.type(screen.getByLabelText("Model"), " claude-main/claude-haiku ");
@@ -369,7 +369,7 @@ describe("AiPage: playground", () => {
     const { user } = renderAi();
     await user.type(screen.getByLabelText("Prompt"), "Give JSON");
     await user.click(screen.getByRole("checkbox", { name: "JSON output" }));
-    await user.click(screen.getByRole("button", { name: "Run" }));
+    await user.click(screen.getByRole("button", { name: "Run prompt" }));
     await waitFor(() => expect(fake.mocks.aiChat).toHaveBeenCalledTimes(1));
     expect(fake.mocks.aiChat.mock.calls[0]![0]).toEqual({ prompt: "Give JSON", json: true });
     expect(
@@ -382,7 +382,7 @@ describe("AiPage: playground", () => {
     fake.mocks.aiChat.mockRejectedValue(new Error("Token limit reached"));
     const { user } = renderAi();
     await user.type(screen.getByLabelText("Prompt"), "Hi");
-    await user.click(screen.getByRole("button", { name: "Run" }));
+    await user.click(screen.getByRole("button", { name: "Run prompt" }));
     expect(await screen.findByText("Token limit reached")).toBeTruthy();
   });
 
@@ -390,7 +390,7 @@ describe("AiPage: playground", () => {
     const { user } = renderAi(memberSession());
     expect(screen.getByText(/This session can't call the AI gateway/)).toBeTruthy();
     await user.type(screen.getByLabelText("Prompt"), "Hi");
-    expect((screen.getByRole("button", { name: "Run" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Run prompt" }) as HTMLButtonElement).disabled).toBe(true);
     expect(fake.mocks.aiChat).not.toHaveBeenCalled();
   });
 
@@ -405,7 +405,7 @@ describe("AiPage: playground", () => {
     expectAbsent(screen.queryByText(/This session can't call the AI gateway/));
     expectAbsent(screen.queryByRole("button", { name: "Add provider" }));
     await user.type(screen.getByLabelText("Prompt"), "Hi");
-    await user.click(screen.getByRole("button", { name: "Run" }));
+    await user.click(screen.getByRole("button", { name: "Run prompt" }));
     await waitFor(() => expect(fake.mocks.aiChat).toHaveBeenCalledTimes(1));
   });
 
