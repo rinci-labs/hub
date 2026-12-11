@@ -189,6 +189,53 @@ describe("Select", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(onValueChange).not.toHaveBeenCalled();
   });
+
+  // happy-dom has no layout, so the boxes are stubbed: the trigger sits at
+  // y=500 and a 60px list was placed (as Almach does) 280px above it.
+  function stubBoxes(listTop: number, listHeight: number) {
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const rect = (top: number, height: number) =>
+        ({ top, bottom: top + height, left: 0, right: 200, width: 200, height, x: 0, y: top, toJSON() {} }) as DOMRect;
+      if (this.getAttribute("role") === "listbox") {
+        const margin = Number.parseFloat(this.style.marginTop || "0");
+        return rect(listTop + margin, listHeight);
+      }
+      if (this.getAttribute("aria-haspopup") === "listbox") return rect(500, 36);
+      return original.call(this);
+    };
+    return () => {
+      HTMLElement.prototype.getBoundingClientRect = original;
+    };
+  }
+
+  it("moves a short list that opens above down next to its trigger", async () => {
+    const restore = stubBoxes(500 - 6 - 280, 60);
+    try {
+      const user = userEvent.setup();
+      render(<Select aria-label="Range" onValueChange={() => {}} options={options} value="day" />);
+      await user.click(screen.getByRole("button", { name: "Range" }));
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      const list = screen.getByRole("listbox");
+      // 280px reserved minus the 60px list: 220px of gap removed.
+      expect(list.style.marginTop).toBe("220px");
+    } finally {
+      restore();
+    }
+  });
+
+  it("leaves a list that opens below where Almach put it", async () => {
+    const restore = stubBoxes(500 + 36 + 6, 60);
+    try {
+      const user = userEvent.setup();
+      render(<Select aria-label="Range" onValueChange={() => {}} options={options} value="day" />);
+      await user.click(screen.getByRole("button", { name: "Range" }));
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      expect(screen.getByRole("listbox").style.marginTop).toBe("0px");
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe("ToggleGroup", () => {

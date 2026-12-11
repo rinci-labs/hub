@@ -49,18 +49,21 @@ describe("SidebarNavLink (expanded)", () => {
     expect(inbox.getAttribute("aria-current")).toBe("page");
     expect(domains.hasAttribute("aria-current")).toBe(false);
 
-    // The styling difference is the behaviour: the current page is tinted,
-    // bold, has an accent bar and an accent icon; hover on others is a wash.
-    expect(inbox.className).toContain("bg-signal/12");
-    expect(inbox.className).toContain("before:bg-signal");
-    expect(inbox.className).toContain("font-semibold");
-    expect(inbox.className).toContain("[&_svg]:text-signal");
+    // The styling difference is the behaviour: the current page sits on a
+    // surface tile with a hairline edge; hovering another row only brightens
+    // its text and never paints a background.
+    expect(inbox.className).toMatch(/(^|\s)bg-sidebar-accent(\s|$)/);
+    expect(inbox.className).toContain("ring-line");
+    expect(inbox.className).toContain("[&_svg]:text-sidebar-foreground");
     expect(inbox.className).not.toContain("text-dim");
     expect(inbox.hasAttribute("data-active")).toBe(true);
     expect(domains.className).toContain("text-dim");
-    expect(domains.className).toContain("data-[hovered]:bg-sidebar-accent/40");
-    expect(domains.className).not.toMatch(/(^|\s)bg-signal\/12(\s|$)/);
-    expect(domains.className).not.toContain("before:bg-signal");
+    expect(domains.className).toContain("data-[hovered]:bg-transparent");
+    expect(domains.className).not.toMatch(/(^|\s)bg-sidebar-accent(\s|$)/);
+    expect(domains.className).not.toContain("ring-line");
+    // No accent colour or edge bar on any row.
+    expect(inbox.className + domains.className).not.toContain("signal");
+    expect(inbox.className + domains.className).not.toContain("before:");
     expect(domains.hasAttribute("data-active")).toBe(false);
   });
 
