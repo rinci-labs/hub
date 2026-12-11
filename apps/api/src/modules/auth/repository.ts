@@ -231,6 +231,60 @@ export class AuthRepository {
     return apiKey ?? null;
   }
 
+  /**
+   * Change a key's name, scopes or expiry. Tenant-scoped; a revoked key is
+   * never changed (returns null).
+   */
+  static async updateApiKey(
+    id: string,
+    tenantId: string,
+    patch: { name?: string; scopes?: AuthScope[]; expiresAt?: Date | null },
+  ): Promise<DbApiKey | null> {
+    const db = getDatabase();
+    if (!db) return null;
+    const { apiKeys } = getTables();
+
+    const [apiKey] = await db
+      .update(apiKeys)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(apiKeys.id, id), eq(apiKeys.tenantId, tenantId), isNull(apiKeys.revokedAt)))
+      .returning();
+
+    return apiKey ?? null;
+  }
+
+  /** Keys of one tenant (optionally one owner) with their owner. Never selects the hash. */
+  static async listTenantApiKeys(scope: ScopeFilter, limit = 500) {
+    const db = getDatabase();
+    if (!db) return null;
+    const { apiKeys, users } = getTables();
+
+    return await db
+      .select({
+        id: apiKeys.id,
+        name: apiKeys.name,
+        keyPrefix: apiKeys.keyPrefix,
+        scopes: apiKeys.scopes,
+        createdAt: apiKeys.createdAt,
+        lastUsedAt: apiKeys.lastUsedAt,
+        expiresAt: apiKeys.expiresAt,
+        revokedAt: apiKeys.revokedAt,
+        ownerId: users.id,
+        ownerEmail: users.email,
+        ownerName: users.name,
+      })
+      .from(apiKeys)
+      .innerJoin(users, eq(apiKeys.userId, users.id))
+      .where(
+        and(
+          eq(apiKeys.tenantId, scope.tenantId),
+          scope.userId ? eq(apiKeys.userId, scope.userId) : undefined,
+        ),
+      )
+      .orderBy(desc(apiKeys.createdAt))
+      .limit(limit);
+  }
+
   static async recordAuthEvent(input: {
     tenantId?: string | null;
     userId?: string | null;

@@ -8,6 +8,7 @@ import {
   type AuthSettingsPatch,
 } from "./auth-settings";
 import { PlatformSettingsRepository } from "./repository";
+import { setStoredTurnstileKeys } from "./turnstile-keys";
 
 const AUTH_KEY = "auth";
 /** How often each API process re-reads the settings, so every replica follows a change. */
@@ -45,10 +46,16 @@ export const AuthSettingsStore = {
     return loaded;
   },
 
-  /** Read from the database. A failure keeps the last known settings. */
+  /**
+   * Read from the database. A failure keeps the last known settings. Also
+   * refreshes the Turnstile keys the Cloudflare setup wizard stored, before
+   * applying the settings, because the env defaults depend on whether
+   * Turnstile keys exist.
+   */
   async load(): Promise<AuthSettings> {
     try {
       const row = await PlatformSettingsRepository.get(AUTH_KEY);
+      await AuthSettingsStore.loadTurnstileKeys();
       publish(mergeAuthSettings(row?.value));
       loaded = true;
       const { refreshSetupState } = await import("../../libs/auth");
@@ -57,6 +64,19 @@ export const AuthSettingsStore = {
       logger.warn({ err: error }, "Could not load sign-in settings; keeping the previous ones");
     }
     return AuthSettingsStore.current();
+  },
+
+  /** Reload the wizard-created Turnstile keys. A failure keeps the last known keys. */
+  async loadTurnstileKeys(): Promise<void> {
+    try {
+      const { CloudflareRepository } = await import("../cloudflare/repository");
+      setStoredTurnstileKeys(await CloudflareRepository.readTurnstileKeys());
+    } catch (error) {
+      logger.warn(
+        { errName: error instanceof Error ? error.name : "Error" },
+        "Could not load the stored Turnstile keys; keeping the previous ones",
+      );
+    }
   },
 
   /** The overrides stored so far (only fields an admin changed). */

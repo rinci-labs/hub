@@ -20,6 +20,10 @@ COPY apps/api/drizzle ./apps/api/drizzle
 ENV PORT=3000
 EXPOSE 3000
 
+# The Cloudflare wizard writes the tunnel token here. A fresh named volume
+# mounted at this path copies the directory's owner, so the API can write it.
+RUN mkdir -p /var/lib/hub/cloudflared && chown -R bun:bun /var/lib/hub && chmod 700 /var/lib/hub/cloudflared
+
 USER bun
 # Override CMD for the worker: ["bun", "run", "src/infra/worker.ts"]
 WORKDIR /app/apps/api

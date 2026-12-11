@@ -167,7 +167,7 @@ describe("Dashboard shell", () => {
     const manage = within(nav).getByRole("list", { name: "Manage" });
     const names = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => link.textContent?.trim());
     expect(names(monitor)).toEqual(["Overview", "Analytics", "Email events", "API usage", "Logs"]);
-    expect(names(build)).toEqual(["AI gateway", "Services", "Workflows"]);
+    expect(names(build)).toEqual(["Email", "AI gateway", "Services", "API keys", "Workflows"]);
     expect(names(manage)).toEqual(["Users", "Tenant", "Settings"]);
 
     const active = within(nav).getByRole("link", { name: "Analytics" });
@@ -175,6 +175,29 @@ describe("Dashboard shell", () => {
     expect(active.getAttribute("href")).toBe("#/analytics");
     expect(within(nav).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBeNull();
     expect(pageTitle()).toBe("Analytics");
+  });
+
+  it("shows the page description under the title", () => {
+    renderDashboard({ hash: "#/email" });
+    expect(pageTitle()).toBe("Email");
+    expect(screen.getByText("Send email: sender domains, providers and a test send.")).toBeTruthy();
+  });
+
+  it("lists Cloudflare only for platform admins", async () => {
+    renderDashboard({ session: makeSession({ platformAdmin: true }), hash: "#/overview" });
+    const manage = within(screen.getByRole("navigation", { name: "Dashboard" })).getByRole("list", { name: "Manage" });
+    expect(within(manage).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
+      "Users",
+      "Tenant",
+      "Settings",
+      "Cloudflare",
+    ]);
+  });
+
+  it("sends a tenant owner who is not a platform admin away from Cloudflare", async () => {
+    renderDashboard({ hash: "#/cloudflare" });
+    await waitFor(() => expect(window.location.hash).toBe("#/overview"));
+    await waitFor(() => expect(pageTitle()).toBe("Overview"));
   });
 
   it("hides manager-only pages from members", () => {
@@ -196,8 +219,10 @@ describe("Dashboard shell", () => {
       ["#/emails", "Email events"],
       ["#/usage", "API usage"],
       ["#/logs", "Logs"],
+      ["#/email", "Email"],
       ["#/ai", "AI gateway"],
       ["#/services", "Services"],
+      ["#/api-keys", "API keys"],
       ["#/workflows", "Workflows"],
       ["#/tenant", "Tenant"],
       ["#/users", "Users"],
@@ -226,7 +251,7 @@ describe("Dashboard shell", () => {
   it("shows the Mine / All scope switch only on scoped pages", async () => {
     renderDashboard({ hash: "#/overview" });
     expect(screen.getByRole("radiogroup", { name: "Dashboard data scope" })).toBeTruthy();
-    for (const hash of ["#/settings", "#/tenant", "#/ai"]) {
+    for (const hash of ["#/settings", "#/tenant", "#/ai", "#/email"]) {
       window.location.hash = hash;
       await waitFor(() => expect(count(screen.queryByRole("radiogroup", { name: "Dashboard data scope" }))).toBe(0));
     }
@@ -266,10 +291,16 @@ describe("Dashboard shell", () => {
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the signed-in user in the sidebar footer", () => {
+  it("shows the signed-in user and their role in the sidebar footer", () => {
     renderDashboard({ hash: "#/settings" });
     expect(screen.getByText("me@acme.dev")).toBeTruthy();
     expect(screen.getByText("ME")).toBeTruthy();
+    expect(screen.getByText("Owner, Acme")).toBeTruthy();
+  });
+
+  it("names a platform admin's role in the footer", () => {
+    renderDashboard({ hash: "#/settings", session: makeSession({ platformAdmin: true }) });
+    expect(screen.getByText("Platform admin")).toBeTruthy();
   });
 
   it("shows a query error above the page", async () => {
@@ -500,9 +531,9 @@ describe("Settings page", () => {
         }),
       },
     });
-    await user.click(await screen.findByRole("button", { name: "Register user" }));
-    const dialog = await findDialog("Register user");
-    const submit = within(dialog).getByRole("button", { name: "Create user and key" });
+    await user.click(await screen.findByRole("button", { name: "Add user" }));
+    const dialog = await findDialog("Add user");
+    const submit = within(dialog).getByRole("button", { name: "Add user and key" });
     expect(submit.hasAttribute("disabled")).toBe(true);
     await user.type(within(dialog).getByRole("textbox", { name: /^Email/ }), "grace@acme.dev");
     await user.type(within(dialog).getByLabelText("Name"), "Grace");
@@ -517,7 +548,7 @@ describe("Settings page", () => {
         scopes: ["user", "emails:send", "services:invoke"],
       }),
     );
-    const key = await findDialog("User registered");
+    const key = await findDialog("User added");
     expect(within(key).getByText("Created grace@acme.dev with a new API key.")).toBeTruthy();
     expect(within(key).getByText("hub_new_secret_token")).toBeTruthy();
     await user.click(within(key).getByRole("button", { name: "Copy API key" }));
@@ -533,57 +564,30 @@ describe("Settings page", () => {
         },
       },
     });
-    await user.click(await screen.findByRole("button", { name: "Register user" }));
-    const dialog = await findDialog("Register user");
+    await user.click(await screen.findByRole("button", { name: "Add user" }));
+    const dialog = await findDialog("Add user");
     const email = within(dialog).getByRole("textbox", { name: /^Email/ });
     await user.type(email, "nope");
     expect(within(dialog).getByText("Use a valid email address.")).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "Create user and key" }).hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByRole("button", { name: "Add user and key" }).hasAttribute("disabled")).toBe(true);
     await user.clear(email);
     await user.type(email, "dup@acme.dev");
-    await user.click(within(dialog).getByRole("button", { name: "Create user and key" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add user and key" }));
     expect(await within(dialog).findByText("Email already registered")).toBeTruthy();
     expect(fake.registerUser).toHaveBeenCalledTimes(1);
   });
 
   it("hides registration from members", async () => {
     renderDashboard({ hash: "#/settings", session: memberSession() });
-    expect(await screen.findByText("Send test email")).toBeTruthy();
-    expect(count(screen.queryByRole("button", { name: "Register user" }))).toBe(0);
+    expect(await screen.findByText("Access")).toBeTruthy();
+    expect(count(screen.queryByRole("button", { name: "Add user" }))).toBe(0);
     expect(screen.getByText("limited")).toBeTruthy();
   });
 
-  it("sends a test email and reports the queued id", async () => {
-    const { user, fake } = renderDashboard({ hash: "#/settings" });
-    const send = await screen.findByRole("button", { name: "Send test" });
-    expect(send.hasAttribute("disabled")).toBe(true);
-    await user.type(screen.getByLabelText(/Recipient/), "ada@example.com");
-    await user.click(screen.getByRole("button", { name: "Send test" }));
-    await waitFor(() =>
-      expect(fake.sendEmail).toHaveBeenCalledWith({
-        to: "ada@example.com",
-        subject: "Rinci Hub test email",
-        text: "Sent from the Rinci Hub dashboard.",
-      }),
-    );
-    expect(await screen.findByText("Queued em_1")).toBeTruthy();
-  });
-
-  it("sends the body as HTML when asked, and shows a send error", async () => {
-    const { user, fake } = renderDashboard({
-      hash: "#/settings",
-      api: {
-        sendEmail: async () => {
-          throw new Error("Sender domain not verified");
-        },
-      },
-    });
-    await user.type(await screen.findByLabelText(/Recipient/), "ada@example.com");
-    await user.click(screen.getByRole("checkbox", { name: "Send body as HTML" }));
-    await user.click(screen.getByRole("button", { name: "Send test" }));
-    await waitFor(() => expect(fake.sendEmail).toHaveBeenCalledTimes(1));
-    expect(fake.sendEmail.mock.calls[0]![0]).toMatchObject({ html: "Sent from the Rinci Hub dashboard." });
-    expect(await screen.findByText("Sender domain not verified")).toBeTruthy();
+  it("no longer holds the test send, which moved to the Email page", async () => {
+    renderDashboard({ hash: "#/settings" });
+    expect(await screen.findByText("Platform email providers")).toBeTruthy();
+    expect(count(screen.queryByRole("button", { name: "Send test email" }))).toBe(0);
   });
 
   describe("platform providers", () => {
@@ -635,6 +639,84 @@ describe("Settings page", () => {
   });
 });
 
+// ------------------------------------------------------------------ email page
+
+describe("Email page", () => {
+  it("sends a test email and reports the queued id", async () => {
+    const { user, fake } = renderDashboard({ hash: "#/email" });
+    const send = await screen.findByRole("button", { name: "Send test email" });
+    expect(send.hasAttribute("disabled")).toBe(true);
+    await user.type(screen.getByLabelText(/Recipient/), "ada@example.com");
+    await user.click(screen.getByRole("button", { name: "Send test email" }));
+    await waitFor(() =>
+      expect(fake.sendEmail).toHaveBeenCalledWith({
+        to: "ada@example.com",
+        subject: "Rinci Hub test email",
+        text: "Sent from the Rinci Hub dashboard.",
+      }),
+    );
+    expect(await screen.findByText("Queued em_1")).toBeTruthy();
+  });
+
+  it("sends the body as HTML when asked, and shows a send error", async () => {
+    const { user, fake } = renderDashboard({
+      hash: "#/email",
+      api: {
+        sendEmail: async () => {
+          throw new Error("Sender domain not verified");
+        },
+      },
+    });
+    await user.type(await screen.findByLabelText(/Recipient/), "ada@example.com");
+    await user.click(screen.getByRole("checkbox", { name: "Send body as HTML" }));
+    await user.click(screen.getByRole("button", { name: "Send test email" }));
+    await waitFor(() => expect(fake.sendEmail).toHaveBeenCalledTimes(1));
+    expect(fake.sendEmail.mock.calls[0]![0]).toMatchObject({ html: "Sent from the Rinci Hub dashboard." });
+    expect(await screen.findByText("Sender domain not verified")).toBeTruthy();
+  });
+
+  it("lists the recent emails and links to Email events", async () => {
+    const { fake } = renderDashboard({
+      hash: "#/email",
+      api: {
+        emailEvents: async () => ({
+          emailEvents: [makeEmail({ id: "e-x", status: "failed", error: "Mailbox full", to: "bounce@example.com" })],
+        }),
+      },
+    });
+    const list = await screen.findByRole("list", { name: "Recent emails" });
+    expect(within(list).getByText("bounce@example.com")).toBeTruthy();
+    expect(within(list).getByText("Mailbox full")).toBeTruthy();
+    expect(fake.emailEvents).toHaveBeenCalledWith("all", 5);
+    expect(screen.getByRole("link", { name: "All email events" }).getAttribute("href")).toBe("#/emails");
+  });
+
+  it("refreshes the recent emails after a test send", async () => {
+    const { user, fake } = renderDashboard({ hash: "#/email" });
+    await screen.findByText(/No emails yet/);
+    const before = fake.emailEvents.mock.calls.length;
+    await user.type(screen.getByLabelText(/Recipient/), "ada@example.com");
+    await user.click(screen.getByRole("button", { name: "Send test email" }));
+    await waitFor(() => expect(fake.emailEvents.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("shows sender domains and providers to tenant admins", async () => {
+    renderDashboard({ hash: "#/email" });
+    expect(await screen.findByText("Sender domains")).toBeTruthy();
+    expect(screen.getByText("Email providers")).toBeTruthy();
+    expect(screen.getByText(/How sending works/)).toBeTruthy();
+  });
+
+  it("tells members who manages domains and providers, without loading them", async () => {
+    const { fake } = renderDashboard({ hash: "#/email", session: memberSession() });
+    expect(await screen.findByText("Sender domains and providers")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send test email" })).toBeTruthy();
+    expect(fake.emailEvents).toHaveBeenCalledWith("mine", 5);
+    expect(fake.tenantDomains).not.toHaveBeenCalled();
+    expect(fake.tenantProviders).not.toHaveBeenCalled();
+  });
+});
+
 // ------------------------------------------------------------------ email events
 
 describe("Email events page", () => {
@@ -675,6 +757,11 @@ describe("Email events page", () => {
     await user.click(resend[0]!);
     await waitFor(() => expect(fake.resendEmailEvent).toHaveBeenCalledWith("e-fail"));
     expect(count(screen.queryAllByRole("dialog"))).toBe(0);
+  });
+
+  it("says what to do when there are no emails yet", async () => {
+    renderDashboard({ hash: "#/emails" });
+    expect((await screen.findAllByText(/No emails yet. Send a test email from the Email page/)).length).toBeGreaterThan(0);
   });
 
   it("opens the detail dialog with the event in its body", async () => {

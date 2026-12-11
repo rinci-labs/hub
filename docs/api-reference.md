@@ -195,6 +195,34 @@ Fields: `emailPassword`, `signUp`, `google`, `github`,
 `requireEmailVerification`, `allowedEmailDomains` (array of up to 50 domain
 names), `blockLeakedPasswords`, `turnstile`, `twoFactor`.
 
+### Cloudflare setup
+
+The Cloudflare setup wizard (`apps/api/src/modules/cloudflare/`). Only a
+signed-in platform admin or the service key; API keys get `403`. Guide:
+[Cloudflare setup](self-hosting.md#cloudflare-setup-optional).
+
+Every route except `POST /token` answers with the setup status:
+`connected`, the chosen `account`, `zone` and `hostname`, the `tunnel`, the
+`dns` record and the Turnstile `siteKey` once created, `tunnelTokenWritten`,
+`publicUrl`, `publicUrlMatchesHostname`, and `nextSteps` (the `.env` lines
+and Compose command still to apply). The API token and secrets are never
+returned.
+
+| Method | Path | Auth | Summary |
+| --- | --- | --- | --- |
+| GET | `/api/setup/cloudflare` | platform admin | Setup status. |
+| POST | `/api/setup/cloudflare/token` | platform admin | Body `{apiToken}`. Verifies the token, stores it encrypted, and answers `{accounts, zones}` it can reach. |
+| DELETE | `/api/setup/cloudflare/token` | platform admin | Forgets the token. The tunnel, DNS record and Turnstile widget stay in Cloudflare and keep working. |
+| POST | `/api/setup/cloudflare/target` | platform admin | Body `{accountId, zoneId, hostname}`. The hostname must be the zone apex or a name under it. |
+| POST | `/api/setup/cloudflare/tunnel` | platform admin | Creates or reuses tunnel `rinci-hub-<hostname>`, routes the hostname to `http://web:8080`, creates a proxied `CNAME`, and writes the tunnel token to `CLOUDFLARE_TUNNEL_TOKEN_FILE`. `409` if `A` or `AAAA` records exist for the hostname. |
+| POST | `/api/setup/cloudflare/dns` | platform admin | Body `{ip?, proxied?}`. Creates or updates an `A` (IPv4) or `AAAA` (IPv6) record. Without `ip` the server's public address is detected. `proxied` defaults to `true`. `409` if the hostname has a `CNAME` record. |
+| POST | `/api/setup/cloudflare/turnstile` | platform admin | Creates or reuses a Turnstile widget for the hostname, stores its keys (secret encrypted) and turns the Turnstile sign-in check on. `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the environment take precedence. |
+
+Errors: `400` for invalid input or when Cloudflare refuses the request
+(with Cloudflare's message), `409` for conflicting DNS records, `502` when
+Cloudflare fails or rate-limits, `503` when `TENANT_SECRET_KEY` is not set,
+and `500` when the tunnel token file cannot be written.
+
 ### Tenants
 
 | Method | Path | Auth | Summary | Details |
@@ -223,8 +251,8 @@ names), `blockLeakedPasswords`, `turnstile`, `twoFactor`.
 
 | Method | Path | Auth | Summary | Details |
 | --- | --- | --- | --- | --- |
-| POST | `/api/emails/send` | `emails:send` | Queue an email (hub format). | [Email](email.md#post-apiemailssend) |
-| POST | `/api/emails` | `emails:send` | Queue an email (Resend-compatible). | [Email](email.md#post-apiemails-resend-compatible) |
+| POST | `/api/emails/send` | `emails:send` or session admin | Queue an email (hub format). | [Email](email.md#post-apiemailssend) |
+| POST | `/api/emails` | `emails:send` or session admin | Queue an email (Resend-compatible). | [Email](email.md#post-apiemails-resend-compatible) |
 | GET | `/api/emails/providers` | any credential | Platform provider status. | [Email](email.md#get-apiemailsproviders) |
 | PUT | `/api/emails/providers` | platform admin | Platform provider order and switches. | [Email](email.md#put-apiemailsproviders) |
 
@@ -294,7 +322,7 @@ activity) or `all` (the whole tenant; tenant admin).
 | GET | `/api/dashboard/usage` | `user` | API usage events (method, path, status, duration, key, IP). |
 | GET | `/api/dashboard/logs` | `user` | Application logs of the tenant. |
 | GET | `/api/dashboard/email-events` | `user` | Email events (`queued`, `processing`, `sent`, `failed`). See [Email](email.md#tracking-delivery). |
-| POST | `/api/dashboard/email-events/:id/resend` | `emails:send` | Send a failed email again. Members only their own events. Answers `{"queued": true, "sourceEventId": "..."}`. |
+| POST | `/api/dashboard/email-events/:id/resend` | `emails:send` or session admin | Send a failed email again. Members only their own events. Answers `{"queued": true, "sourceEventId": "..."}`. |
 | GET | `/api/dashboard/users` | tenant admin (no scope) | Tenant users with key, request and email counts. |
 | GET | `/api/dashboard/api-keys` | tenant admin (no scope) | Tenant API keys without tokens. |
 

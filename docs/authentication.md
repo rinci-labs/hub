@@ -411,17 +411,88 @@ curl -X DELETE "$HUB_URL/api/auth/api-keys/5c4b3a29-1807-4f6e-9d5c-4b3a2918070f"
 }
 ```
 
-Who may renew or revoke a key: its owner, a tenant `admin` or `owner`, or a
+Who may change, renew or revoke a key: its owner, a tenant `admin` or `owner`, or a
 platform admin. For anyone else, and for keys of other tenants, the answer is
 `404 API key not found`. A key that is already revoked gives
 `400 API key is already revoked`.
 
 ### List keys
 
-`GET /api/dashboard/api-keys?limit=50` lists the tenant's keys (without
-tokens) with owner, scopes, `lastUsedAt`, `expiresAt` and `revokedAt`. It
-needs the tenant `admin` or `owner` role or a platform admin; it does not
-check scopes. `limit` is 1 to 200, default 50.
+`GET /api/auth/api-keys`. Needs the `user` scope. Lists the caller's own keys
+in the current tenant, newest first, including revoked and expired ones.
+Tenant `admin` and `owner` members and platform admins may add `?all=true` to
+list every key in the tenant; anyone else gets `403 Manager access required`.
+The response never contains a token or a hash.
+
+```bash
+curl "$HUB_URL/api/auth/api-keys?all=true" \
+  -H "Authorization: Bearer $HUB_API_KEY"
+```
+
+```json
+{
+  "all": true,
+  "apiKeys": [
+    {
+      "id": "5c4b3a29-1807-4f6e-9d5c-4b3a2918070f",
+      "name": "billing-service",
+      "keyPrefix": "hub_9e8d7c6b",
+      "scopes": ["emails:send", "ai:invoke"],
+      "createdAt": "2026-12-11T10:02:44.519Z",
+      "expiresAt": "2027-06-30T00:00:00.000Z",
+      "lastUsedAt": "2026-12-11T11:40:02.000Z",
+      "revokedAt": null,
+      "status": "active",
+      "owner": { "id": "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", "email": "ada@acme.test", "name": "Ada" }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `revoked` if `revokedAt` is set, else `expired` if `expiresAt` has passed, else `active`. |
+| `lastUsedAt` | Last successful use, or `null`. |
+| `owner` | The user the key acts as. |
+
+`GET /api/dashboard/api-keys?limit=50` is the older manager list: the tenant's
+keys (without tokens) with owner, scopes, `lastUsedAt`, `expiresAt` and
+`revokedAt`. It needs the tenant `admin` or `owner` role or a platform admin;
+it does not check scopes. `limit` is 1 to 200, default 50.
+
+### Change a key
+
+`PATCH /api/auth/api-keys/:id`. Needs the `user` scope. Changes the name,
+scopes or expiry of a key that is not revoked; the token stays the same and the
+change applies to the next request made with it. Send at least one field.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | string, 1 to 120 chars | New label. |
+| `scopes` | non-empty array of scope names | Replaces the key's scopes. |
+| `expiresAt` | ISO 8601 date-time or `null` | New expiry. Must be in the future; `null` means never. |
+
+Who may change a key: the same people who may revoke it (see below). Rules for
+scopes that are added (scopes the key already has may be kept or removed):
+
+- `*` can only be added by a platform admin. Tenant owners and admins get
+  `403 Only platform admins can grant the * scope`.
+- A caller using an API key can only add scopes that key has itself (unless it
+  has `*`), else `403 Cannot grant scopes this API key does not have: ...`.
+
+```bash
+curl -X PATCH "$HUB_URL/api/auth/api-keys/5c4b3a29-1807-4f6e-9d5c-4b3a2918070f" \
+  -H "Authorization: Bearer $HUB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "billing-v2", "scopes": ["emails:send"], "expiresAt": null}'
+```
+
+The response is the key in the list format above. A key of another tenant, or
+one you may not manage, gives `404 API key not found`; a revoked key gives
+`400 API key is revoked`; a past `expiresAt` gives
+`400 expiresAt must be in the future`. Each change is written to the app log
+(`app_logs`, message `auth.api_key_updated`) with the key id, prefix, owner and
+the old and new values; nothing is written when no field changes.
 
 ### Add a user and issue a key in one step
 

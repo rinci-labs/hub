@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
  * On phones the action drops under the title.
  */
 export function SectionCard({
+  id,
   title,
   description,
   action,
@@ -16,6 +17,8 @@ export function SectionCard({
   className,
   contentClassName,
 }: {
+  /** Anchor id, so other parts of the page can scroll to this section. */
+  id?: string;
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
@@ -24,7 +27,7 @@ export function SectionCard({
   contentClassName?: string;
 }) {
   return (
-    <Card className={cn("shadow-none", className)}>
+    <Card className={cn("min-w-0 shadow-none", className)} {...(id ? { id } : {})}>
       <CardHeader className="gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div className="grid min-w-0 gap-1">
           <CardTitle>{title}</CardTitle>

@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { env } from "../../config/env";
+import { resolveTurnstileKeys } from "./turnstile-keys";
 
 /**
  * Sign-in settings for the whole install. Defaults come from the environment
  * (AUTH_* variables); platform admins override them in the dashboard and the
  * overrides are stored in `platform_settings` under the key "auth".
- * Secrets (OAuth client secrets, Turnstile secret) only ever come from env.
+ * OAuth client secrets only ever come from env. Turnstile keys come from env,
+ * or else from the widget the Cloudflare setup wizard created (turnstile-keys.ts).
  */
 export const AuthSettingsSchema = z
   .object({
@@ -42,12 +44,12 @@ export type AuthSettings = z.infer<typeof AuthSettingsSchema>;
 export const AuthSettingsPatchSchema = AuthSettingsSchema.partial();
 export type AuthSettingsPatch = z.infer<typeof AuthSettingsPatchSchema>;
 
-/** Which optional integrations have their keys configured (read-only, from env). */
+/** Which optional integrations have their keys configured (env, or wizard-created Turnstile keys). */
 export function authIntegrations() {
   return {
     google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
     github: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
-    turnstile: Boolean(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY),
+    turnstile: resolveTurnstileKeys() !== null,
   };
 }
 

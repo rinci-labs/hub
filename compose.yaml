@@ -13,6 +13,11 @@
 #
 # Optional: `docker compose --profile mail-test up -d` adds Mailpit, a local
 # inbox at http://localhost:8025 that catches every email the hub sends.
+#
+# Optional: `docker compose --profile tunnel up -d` adds cloudflared, which
+# publishes the hub through a Cloudflare Tunnel (no open ports). It waits for
+# the token that the dashboard's Cloudflare wizard writes. Profiles combine:
+#   docker compose --profile tunnel --profile mail-test up -d
 
 x-hub-env: &hub-env
   NODE_ENV: production
@@ -31,6 +36,8 @@ x-hub-env: &hub-env
   SERVICE_KEY: ${SERVICE_KEY:?set SERVICE_KEY in .env (openssl rand -hex 32)}
   BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env (openssl rand -hex 32)}
   TENANT_SECRET_KEY: ${TENANT_SECRET_KEY:?set TENANT_SECRET_KEY in .env (openssl rand -hex 32)}
+  # Where the Cloudflare wizard writes the tunnel token (cloudflared-token volume).
+  CLOUDFLARE_TUNNEL_TOKEN_FILE: /var/lib/hub/cloudflared/token
 
 # Hardening shared by the hub's own containers: no privilege escalation and
 # no Linux capabilities (the API image already runs as a non-root user).
@@ -99,6 +106,9 @@ services:
   api:
     <<: *hub-service
     command: ["bun", "run", "src/index.ts"]
+    volumes:
+      # The Cloudflare wizard writes the tunnel token here; cloudflared reads it.
+      - cloudflared-token:/var/lib/hub/cloudflared
     healthcheck:
       test: ["CMD", "bun", "-e", "fetch('http://localhost:3000/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
@@ -141,7 +151,26 @@ services:
       - "8025:8025"
     restart: unless-stopped
 
+  # Cloudflare Tunnel connector (profile "tunnel"). Reads the token the
+  # dashboard's Cloudflare wizard writes and forwards traffic to web:8080.
+  # Until the token exists it exits with an error and Docker restarts it with
+  # a growing delay.
+  cloudflared:
+    <<: *hardened
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/etc/cloudflared/token"]
+    # Same uid as the API's "bun" user, so it can read the token file the API
+    # writes (the image's default user is 65532).
+    user: "1000:1000"
+    volumes:
+      - cloudflared-token:/etc/cloudflared:ro
+    depends_on:
+      - web
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   valkey-data:
   caddy-data:
+  cloudflared-token:

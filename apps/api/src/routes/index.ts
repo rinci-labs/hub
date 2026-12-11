@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { aiController } from "../modules/ai/controller";
 import { authController } from "../modules/auth/controller";
+import { cloudflareSetupController } from "../modules/cloudflare/controller";
 import { dashboardController } from "../modules/dashboard/controller";
 import { emailController } from "../modules/email/controller";
 import { servicesController } from "../modules/services/controller";
@@ -20,5 +21,6 @@ export const routes = new Elysia()
   .use(aiController)
   .use(servicesController)
   .use(settingsController)
+  .use(cloudflareSetupController)
   .use(workflowController)
   .use(usageController);

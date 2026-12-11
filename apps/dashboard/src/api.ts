@@ -588,13 +588,23 @@ export class ApiClient {
       return (await response.json()) as T;
     } catch (error) {
       if (error instanceof HTTPError) {
-        const body = await error.response
-          .json<{
-            error?: { message?: string };
-            message?: string;
-            requestId?: string;
-          }>()
-          .catch(() => null);
+        // ky 2 reads the error body itself and puts it in error.data; the
+        // response body is already used by then.
+        type ErrorBody = { error?: { message?: string }; message?: string; requestId?: string };
+        const data: unknown = error.data;
+        const body: ErrorBody | null =
+          data && typeof data === "object"
+            ? (data as ErrorBody)
+            : typeof data === "string"
+              ? (() => {
+                  try {
+                    return JSON.parse(data) as ErrorBody;
+                  } catch {
+                    // An HTML error page or plain text: report the status instead.
+                    return null;
+                  }
+                })()
+              : null;
         const message =
           body?.error?.message ??
           body?.message ??

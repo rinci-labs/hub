@@ -3,6 +3,7 @@ import { authHub } from "../../middleware";
 import { ErrorModel, ErrorResponses } from "../../libs/errors";
 import { AuthRepository, type ScopeFilter } from "../auth/repository";
 import { AuthManager } from "../auth/service";
+import { requireScopeOrTenantAdmin } from "../tenants/policy";
 import type { AuthContext } from "../auth/types";
 import { EmailService } from "../email/service";
 import { DashboardModel } from "./schema";
@@ -269,7 +270,7 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
   .post(
     "/email-events/:id/resend",
     async ({ auth, params, request }) => {
-      AuthManager.requireScope(auth, "emails:send");
+      requireScopeOrTenantAdmin(auth, "emails:send");
       const event = await AuthRepository.safe(
         AuthRepository.findEmailEventById(params.id, {
           tenantId: AuthManager.requireTenant(auth).id,

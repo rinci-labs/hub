@@ -1,6 +1,7 @@
 import { useId, useState, type MouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRightIcon,
   CheckIcon,
   CopyIcon,
   FileTextIcon,
@@ -14,6 +15,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { sessionCacheId } from "../api";
+import { dashboardPagePath } from "../paths";
 import type {
   ApiClient,
   AuthSession,
@@ -34,6 +36,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 
 const NEW_TENANT = "__new__";
+/** Anchor of the members list, for the "Invite your team" step. */
+const membersSectionId = "tenant-members";
 
 function errorText(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
@@ -213,7 +217,8 @@ function DnsRecordModal({
   );
 }
 
-function DomainsCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
+/** Sender domains of the current tenant. Shown on the Email page. */
+export function DomainsCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const key = ["tenant", cacheKey, "domains"];
@@ -575,7 +580,8 @@ function providerTarget(item: TenantProvider): string {
   return `${item.config.user ?? ""} @ ${item.config.host ?? ""}:${item.config.port ?? ""}`;
 }
 
-function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
+/** The tenant's own email providers. Shown on the Email page. */
+export function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const key = ["tenant", cacheKey, "providers"];
@@ -661,8 +667,9 @@ function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKey: stri
           },
         ]}
         empty={{
-          title: "No providers",
-          description: "Emails use the platform providers only if allowed.",
+          title: "No email providers yet",
+          description:
+            "Add an SMTP or Resend account to send through it. Until then, emails use the platform's providers if this tenant allows it.",
           action: addButton,
         }}
         loading={providersQuery.isLoading}
@@ -878,6 +885,8 @@ function MembersCard({
   return (
     <SectionCard
       action={addButton}
+      className="scroll-mt-24"
+      id={membersSectionId}
       description="Removing a member revokes the API keys they created for this tenant."
       title="Members"
     >
@@ -1095,6 +1104,9 @@ function InvitationsCard({
         ]}
         empty={{
           title: "No pending invitations",
+          description: signedIn
+            ? "Invite someone by email to give them access to this tenant."
+            : "Sign in with your account to invite people.",
           ...(inviteButton ? { action: inviteButton } : {}),
         }}
         loading={invitationsQuery.isLoading}
@@ -1139,22 +1151,33 @@ export function TenantPage({
   return <TenantSections cacheKey={cacheKey} client={client} session={session} />;
 }
 
-type TenantTab = "sending" | "people";
+/** Where a setup step leads: the Email page, or the members list below. */
+type StepTarget = "email" | "members";
+
+
+function openStep(target: StepTarget) {
+  if (target === "email") {
+    window.location.hash = dashboardPagePath("email");
+    return;
+  }
+  const section = document.getElementById(membersSectionId);
+  section?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  section?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+}
 
 /**
  * What a tenant still has to set up before it can send, worked out from the
- * same queries the cards below use (so nothing is fetched twice).
+ * same queries the Email page and the cards below use (so nothing is fetched
+ * twice).
  */
 function TenantSummary({
   client,
   session,
   cacheKey,
-  onOpen,
 }: {
   client: ApiClient;
   session: AuthSession;
   cacheKey: string;
-  onOpen: (tab: TenantTab) => void;
 }) {
   const tenantQuery = useQuery({
     queryKey: ["tenant", cacheKey, "current"],
@@ -1182,7 +1205,7 @@ function TenantSummary({
   const activeProviders = providers.filter((provider) => provider.enabled).length;
   const loading = tenantQuery.isLoading || domainsQuery.isLoading || providersQuery.isLoading;
 
-  const steps: Array<{ label: string; detail: string; done: boolean; tab: TenantTab }> = [
+  const steps: Array<{ label: string; detail: string; done: boolean; target: StepTarget }> = [
     {
       label: "Verify a sender domain",
       detail:
@@ -1194,7 +1217,7 @@ function TenantSummary({
               ? "Added, waiting for the DNS record. Email from it is refused until then."
               : "Email can only be sent from a domain you have proven you own.",
       done: settings.enforceVerifiedDomains === false || verifiedDomains > 0,
-      tab: "sending",
+      target: "email",
     },
     {
       label: "Connect an email provider",
@@ -1205,7 +1228,7 @@ function TenantSummary({
             ? "Using the platform's providers. Add your own to send through your account."
             : "No provider yet, so emails from this tenant cannot be delivered.",
       done: activeProviders > 0 || settings.allowPlatformProviders === true,
-      tab: "sending",
+      target: "email",
     },
     {
       label: "Invite your team",
@@ -1214,7 +1237,7 @@ function TenantSummary({
           ? `${members.length} members.`
           : "You are the only member. Invite people by email and pick their role.",
       done: members.length > 1,
-      tab: "people",
+      target: "members",
     },
   ];
   const remaining = steps.filter((step) => !step.done).length;
@@ -1239,14 +1262,14 @@ function TenantSummary({
           ) : null}
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="@container/steps">
         <ErrorLine error={tenantQuery.error} />
-        <ol className="grid gap-2 md:grid-cols-3">
+        <ol className="grid gap-2 @2xl/steps:grid-cols-3">
           {steps.map((step) => (
             <li key={step.label}>
               <button
                 className="flex h-full w-full items-start gap-3 rounded-lg border border-line p-3 text-left transition-colors hover:border-signal/60 focus-visible:border-signal"
-                onClick={() => onOpen(step.tab)}
+                onClick={() => openStep(step.target)}
                 type="button"
               >
                 <span
@@ -1275,6 +1298,61 @@ function TenantSummary({
   );
 }
 
+/** Points to the Email page, where domains, providers and test sends now live. */
+function SendingLink() {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-4 py-3">
+      <p className="flex min-w-0 items-center gap-2.5 text-sm text-dim">
+        <MailIcon aria-hidden="true" className="size-4 shrink-0 text-faint" />
+        <span>Sending is managed on the Email page: sender domains, email providers and test sends.</span>
+      </p>
+      <Button href={dashboardPagePath("email")} size="sm" variant="outline">
+        Open Email
+        <ArrowRightIcon data-icon="inline-end" />
+      </Button>
+    </div>
+  );
+}
+
+function settingValue(value: boolean | number | undefined, on = "Allowed", off = "Not allowed"): string {
+  if (value === undefined) return "Platform default";
+  if (typeof value === "number") return `${value.toLocaleString("en")} per minute`;
+  return value ? on : off;
+}
+
+/** The tenant's limits and sending rules, read-only. */
+function TenantSettingsCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
+  const tenantQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "current"],
+    queryFn: () => client.currentTenant(),
+  });
+  const settings = tenantQuery.data?.settings ?? {};
+  const rows: Array<[string, string]> = [
+    ["API requests", settingValue(settings.requestsPerMinute)],
+    ["Emails", settingValue(settings.emailsPerMinute)],
+    ["Verified sender domain", settingValue(settings.enforceVerifiedDomains, "Required", "Not required")],
+    ["Platform email providers", settingValue(settings.allowPlatformProviders)],
+    ["SMTP details in a send request", settingValue(settings.allowAdhocSmtp)],
+  ];
+
+  return (
+    <SectionCard description="Rate limits and sending rules that apply to this tenant." title="Tenant settings">
+      {tenantQuery.isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading...</p>
+      ) : (
+        <dl className="grid gap-x-6 gap-y-2 text-sm">
+          {rows.map(([label, value]) => (
+            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line pb-2 last:border-0 last:pb-0" key={label}>
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-medium">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </SectionCard>
+  );
+}
+
 function TenantSections({
   client,
   session,
@@ -1284,44 +1362,13 @@ function TenantSections({
   session: AuthSession;
   cacheKey: string;
 }) {
-  const [tab, setTab] = useState<TenantTab>("sending");
-  const tabs: Array<{ id: TenantTab; label: string }> = [
-    { id: "sending", label: "Sending" },
-    { id: "people", label: "People" },
-  ];
-
   return (
-    <div className="grid gap-4">
-      <TenantSummary cacheKey={cacheKey} client={client} onOpen={setTab} session={session} />
-      <div aria-label="Tenant sections" className="flex gap-1 border-b border-line" role="tablist">
-        {tabs.map((item) => (
-          <button
-            aria-selected={tab === item.id}
-            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-              tab === item.id
-                ? "border-signal text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-            key={item.id}
-            onClick={() => setTab(item.id)}
-            role="tab"
-            type="button"
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      {tab === "sending" ? (
-        <>
-          <DomainsCard cacheKey={cacheKey} client={client} />
-          <ProvidersCard cacheKey={cacheKey} client={client} />
-        </>
-      ) : (
-        <>
-          <MembersCard cacheKey={cacheKey} client={client} session={session} />
-          <InvitationsCard cacheKey={cacheKey} client={client} session={session} />
-        </>
-      )}
+    <div className="grid min-w-0 gap-4">
+      <TenantSummary cacheKey={cacheKey} client={client} session={session} />
+      <SendingLink />
+      <MembersCard cacheKey={cacheKey} client={client} session={session} />
+      <InvitationsCard cacheKey={cacheKey} client={client} session={session} />
+      <TenantSettingsCard cacheKey={cacheKey} client={client} />
     </div>
   );
 }

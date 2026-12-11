@@ -22,8 +22,10 @@ this page could not confirm from the repository are marked
 | `worker` | `ghcr.io/rinci-labs/hub-api` | Background jobs: email delivery, tasks and webhooks, workflow runs. |
 | `web` | `ghcr.io/rinci-labs/hub-web` (from `apps/dashboard/Dockerfile`) | Caddy. Serves the dashboard at `/`, your branding at `/branding/`, and proxies `/api/*`, `/health`, `/live`, `/openapi` and `/openapi/*` to the API. Starts after `api` is healthy. |
 | `mailpit` | `axllent/mailpit:latest` | Optional (`--profile mail-test`). Catches every email the hub sends; inbox at `http://localhost:8025`. |
+| `cloudflared` | `cloudflare/cloudflared:2026.12.0` | Optional (`--profile tunnel`). Cloudflare Tunnel connector: publishes the hub through Cloudflare without open ports. Reads the token the Cloudflare wizard writes to the `cloudflared-token` volume. See [Cloudflare setup](#cloudflare-setup-optional). |
 
 Only `web` (and `mailpit`, when enabled) publish ports on the host.
+`cloudflared` makes outbound connections only.
 
 ### Images
 
@@ -172,6 +174,154 @@ The API takes the client IP from `cf-connecting-ip`, else the first entry of
 does not configure `trusted_proxies` [unverified: in that case Caddy sets
 `X-Forwarded-For` to its own peer, which is your proxy's address, so
 per-IP rate limits and recorded IPs will show the proxy].
+
+## Cloudflare setup (optional)
+
+If your domain uses Cloudflare DNS, the dashboard's Cloudflare wizard can
+set up public access for you. Platform admins find it under Manage >
+Cloudflare. It needs a Cloudflare API token that you create. With it, the
+wizard can:
+
+- list your accounts and zones, so you pick an account, a zone and a
+  hostname such as `hub.example.com`;
+- create a Cloudflare Tunnel with a `CNAME` record for the hostname, and
+  write the tunnel token to a file for the `cloudflared` container;
+- or create an `A` or `AAAA` record that points the hostname at this
+  server;
+- create a Turnstile widget for the hostname, for the sign-in check.
+
+The routes are listed in the
+[API reference](api-reference.md#cloudflare-setup). [unverified: the
+dashboard page's labels; it was built in parallel with this page.]
+
+### Create the API token
+
+In the Cloudflare dashboard, create a custom API token (My Profile > API
+Tokens > Create Token) with these permissions:
+
+| Type | Permission | Access | Used for |
+| --- | --- | --- | --- |
+| Account | Cloudflare Tunnel | Edit | Create the tunnel and read its token. |
+| Account | Turnstile | Edit | Create the Turnstile widget. |
+| Account | Account Settings | Read | List your accounts. |
+| Zone | Zone | Read | List your zones. |
+| Zone | DNS | Edit | Create the `CNAME`, `A` or `AAAA` record. |
+
+Limit the token to the account and the zone you use. You only need
+Cloudflare Tunnel for the tunnel path, and Turnstile only if you want the
+widget. [unverified: permission names are taken from Cloudflare's
+[API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
+page, where the API calls "Edit" "Write"; check the labels in the token form.]
+
+The wizard stores the token encrypted with `TENANT_SECRET_KEY` (SecretBox,
+see [architecture](architecture.md#how-secrets-are-stored)) and never shows
+it again. Delete or roll the token in Cloudflare when you no longer need it.
+
+### Run the wizard
+
+1. Start the stack as in the [Quick start](#quick-start-about-10-minutes),
+   with `PUBLIC_URL=http://<server>:8080` in `.env`. If you plan to use the
+   tunnel, add the `tunnel` profile from the start:
+
+   ```bash
+   docker compose --profile tunnel up -d
+   docker compose --profile tunnel --profile mail-test up -d   # with Mailpit
+   ```
+
+   Until the wizard writes the token, `cloudflared` stops with
+   `Failed to read token file` and Docker restarts it. The delay doubles
+   after each failure; in a test it went from under a second to about 50
+   seconds within two minutes [unverified: Docker's maximum delay]. This is
+   expected and writes two log lines per try.
+2. Open `http://<server>:8080`, create the admin account, and open
+   Manage > Cloudflare.
+3. Paste the API token. Pick the account, the zone and the hostname.
+4. Choose one of the two paths below.
+5. Update `.env` as the wizard tells you and restart (see each path).
+6. Optionally create the Turnstile widget (see [Turnstile](#turnstile-keys-from-the-wizard)).
+
+Sign-in works only on the address in `PUBLIC_URL`. After you change it, sign
+in again on the new address; `http://<server>:8080` stops working for
+sign-in.
+
+### Path 1: Cloudflare Tunnel (no open ports)
+
+Cloudflare's edge terminates HTTPS and the `cloudflared` container forwards
+requests to `web` on port 8080 inside the Compose network. No inbound port
+has to be open, and the server does not need a public IP address.
+
+1. In the wizard, create the tunnel. It creates the tunnel and a `CNAME`
+   record for the hostname, and writes the tunnel token to
+   `CLOUDFLARE_TUNNEL_TOKEN_FILE` (`/var/lib/hub/cloudflared/token` in the
+   `cloudflared-token` volume). The tunnel sends the hostname's traffic to
+   `http://web:8080`. The wizard refuses if the hostname already has an
+   `A` or `AAAA` record.
+2. In `.env`, keep `SITE_ADDRESS=:8080` (Caddy serves plain HTTP behind the
+   tunnel) and set:
+
+   ```bash
+   PUBLIC_URL=https://hub.example.com
+   ```
+
+3. Restart with the profile. Compose recreates the containers whose
+   settings changed, and `cloudflared` picks up the token on its next try.
+   The wizard may show `docker compose up -d`; keep `--profile tunnel`, or
+   `cloudflared` is not started:
+
+   ```bash
+   docker compose --profile tunnel up -d
+   ```
+
+Every later `docker compose` command needs `--profile tunnel` too, or you
+can put `COMPOSE_PROFILES=tunnel` in `.env`.
+`docker compose --profile tunnel logs cloudflared` shows the connection. Port 8080 is still published on the host; firewall it, or
+remove the mapping in your own override file, if only the tunnel should
+reach the hub.
+
+The `cloudflared` container runs as uid 1000, the API image's `bun` user, so
+it can read the token file the API writes. The token lets anyone run your
+tunnel: keep the volume private, and if it leaks, delete the tunnel in
+Cloudflare and run the wizard again.
+
+### Path 2: DNS record and Caddy HTTPS
+
+The hostname points straight at the server and Caddy obtains the
+certificate, as in [Public deployment with HTTPS](#public-deployment-with-https).
+Ports 80 and 443 must be reachable from the internet.
+
+1. In the wizard, create the DNS record. It creates an `A` record for an
+   IPv4 address or an `AAAA` record for an IPv6 address. If you leave the
+   address empty, the API detects the server's public address. The wizard
+   refuses if the hostname already has a `CNAME` record. The record is proxied
+   through Cloudflare unless you turn that off. [unverified: whether Caddy
+   gets its certificate through Cloudflare's proxy with your zone's SSL
+   settings; with a DNS-only record it works as without Cloudflare.]
+2. In `.env`:
+
+   ```bash
+   SITE_ADDRESS=hub.example.com
+   PUBLIC_URL=https://hub.example.com
+   ```
+
+3. Restart with the TLS override:
+
+   ```bash
+   docker compose -f compose.yaml -f compose.tls.yaml up -d
+   ```
+
+### Turnstile keys from the wizard
+
+The wizard can create a Turnstile widget for the hostname. It stores the
+site key in Postgres (`platform_settings`, key `cloudflare`) and the secret
+key encrypted with `TENANT_SECRET_KEY`, and turns the Turnstile sign-in
+check on. Every API process loads the keys within 15 seconds, so no restart
+is needed. You can turn the check off again in Settings > Sign-in.
+
+If `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are both set in `.env`,
+those keys win over the wizard's keys. If `TENANT_SECRET_KEY` changes, the
+stored secret cannot be decrypted and the wizard's keys are ignored; create
+the widget again. See
+[authentication](authentication.md#cloudflare-turnstile).
 
 ## First admin
 
@@ -500,6 +650,10 @@ API process.
 | OAuth `redirect_uri_mismatch` | The registered callback differs from `PUBLIC_URL`. | Register `{PUBLIC_URL}/api/identity/callback/google` or `.../github` exactly. |
 | `502` from Caddy | The API is down or restarting. | `docker compose ps`, `docker compose logs api`. |
 | `/health` returns `503` | Postgres or Valkey is unreachable. | The response names the failing check; see `docker compose logs postgres valkey`. |
+| `cloudflared` restarts with `Failed to read token file` | The wizard has not written the tunnel token yet. | Run the tunnel step of the [Cloudflare wizard](#cloudflare-setup-optional). Docker keeps retrying with a growing delay. |
+| `cloudflared` log `Provided Tunnel token is not valid` | The token file holds a wrong or old token. | Run the tunnel step of the wizard again. |
+| Wizard error `Could not write the tunnel token` | The `api` container cannot write to the token directory. | Keep the `cloudflared-token` volume mounted at `/var/lib/hub/cloudflared` in `api`. A volume first created with an older API image is owned by root. Stop the stack, remove the volume (`docker volume ls` shows it as `<project>_cloudflared-token`), start again, and rerun the tunnel step. |
+| `cloudflared` log `permission denied` on the token | The container does not run as uid 1000. | Keep `user: "1000:1000"` on `cloudflared` in `compose.yaml`. |
 | Certificate not issued | DNS or ports 80/443. | DNS must point at the host and both ports must be reachable from the internet. `docker compose logs web`. |
 | Branding does not change | Wrong path, invalid JSON, or a cached page. | The file must be `branding/branding.json` next to `compose.yaml`. Open `{PUBLIC_URL}/branding/branding.json`: it must return JSON, not the app. Invalid fields are ignored one by one. |
 | Tenant providers stopped working after an `.env` change | `TENANT_SECRET_KEY` changed. | Restore the old key, or re-enter every tenant secret. See [Security checklist](#security-checklist). |
@@ -557,6 +711,9 @@ API process.
   `allowPlatformProviders` can send from any domain through your providers.
 - [ ] **Keep Postgres and Valkey unexposed.** Compose does not publish their
   ports and Valkey has no password; do not add `ports:` for them.
+- [ ] **Scope the Cloudflare API token** to one account and one zone, and
+  protect the `cloudflared-token` volume: the tunnel token in it lets anyone
+  run your tunnel.
 - [ ] **Do not run Mailpit in production.** It publishes every email on port
   8025 without a password.
 - [ ] **Strip forged client-IP headers** if you put another proxy in front.

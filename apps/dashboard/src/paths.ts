@@ -18,12 +18,15 @@ export const dashboardPageIds = [
   "emails",
   "usage",
   "logs",
+  "email",
   "ai",
   "services",
+  "api-keys",
   "workflows",
   "tenant",
   "users",
   "settings",
+  "cloudflare",
 ] as const;
 
 export type DashboardPage = (typeof dashboardPageIds)[number];

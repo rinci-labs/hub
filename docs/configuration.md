@@ -97,7 +97,8 @@ Better Auth is mounted at `/api/identity`. See
 | `AUTH_COOKIE_DOMAIN` | No | none | Domain, e.g. `example.com` | Shares the session cookie across subdomains. Only needed when the dashboard and API are on different subdomains. | api |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | none | Strings | Google sign-in. Available only when both are set. A platform admin can still switch it off in the sign-in settings. | api |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | No | none | Strings | GitHub sign-in. Available only when both are set. A platform admin can still switch it off in the sign-in settings. | api |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No | none | Strings from Cloudflare | Cloudflare Turnstile. With both set, the Turnstile sign-in setting can be on, and it starts on. The site key is public: `GET /api/auth/config` returns it to the sign-in page. Keep the secret key private. See [authentication](authentication.md#cloudflare-turnstile). | api |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No | none | Strings from Cloudflare | Cloudflare Turnstile. With both set, the Turnstile sign-in setting can be on, and it starts on. The site key is public: `GET /api/auth/config` returns it to the sign-in page. Keep the secret key private. When both are set they win over keys created by the Cloudflare wizard. See [authentication](authentication.md#cloudflare-turnstile). | api |
+| `CLOUDFLARE_TUNNEL_TOKEN_FILE` | No | `/var/lib/hub/cloudflared/token` | File path | Where the Cloudflare setup wizard writes the tunnel token. The `cloudflared` container reads it. Compose mounts the `cloudflared-token` volume at `/var/lib/hub/cloudflared` in `api` and sets this path. See [Cloudflare setup](self-hosting.md#cloudflare-setup-optional). | api |
 | `AUTH_FIRST_USER_ADMIN` | No | `true` | Boolean | On an install with no accounts yet, the first account becomes a platform admin and its email counts as verified. The system user of `SERVICE_KEY` does not count as an account. `false` leaves the first account a normal user; use `promote-admin.ts` then. | api |
 | `AUTH_SYSTEM_EMAIL` | No | `service@rinci.local` | Email address | Email of the system user the `SERVICE_KEY` acts as. The user is created on first use with role `service`. | api |
 
@@ -280,6 +281,7 @@ application.
 | `SITE_ADDRESS` | No | `:8080` | Caddy site address. `:8080` serves plain HTTP. A domain (`hub.example.com`) makes Caddy obtain a TLS certificate; use it with `compose.tls.yaml`. |
 | `HTTP_PORT` | No | `8080` | Host port mapped to Caddy's port 8080. |
 | `HUB_VERSION` | No | `latest` | Tag of `ghcr.io/rinci-labs/hub-api` and `hub-web` to run: a release such as `1.2.3`, `latest`, `main` or `sha-<commit>`. Pin a release for predictable upgrades. |
+| `COMPOSE_PROFILES` | No | none | Read by Docker Compose itself. `tunnel` starts `cloudflared`, `mail-test` starts Mailpit; separate several with commas. Same as passing `--profile`. |
 
 Compose sets these for `migrate`, `api` and `worker`, overriding `.env`:
 
@@ -289,6 +291,7 @@ Compose sets these for `migrate`, `api` and `worker`, overriding `.env`:
 | `DATABASE_URL` | `postgres://hub:${POSTGRES_PASSWORD}@postgres:5432/hub` |
 | `REDIS_URL` | `redis://valkey:6379` |
 | `BETTER_AUTH_URL`, `DASHBOARD_URL`, `AUTH_TRUSTED_ORIGINS` | `${PUBLIC_URL}` |
+| `CLOUDFLARE_TUNNEL_TOKEN_FILE` | `/var/lib/hub/cloudflared/token` |
 
 Compose refuses to start (`required variable ... is missing a value`) until
 these are non-empty in `.env`: `PUBLIC_URL`, `POSTGRES_PASSWORD`,
@@ -318,8 +321,9 @@ hub runs.
 ### Tenant settings
 
 Each tenant has a `settings` object in Postgres. A value set there shadows
-the env default for that tenant. Set it in the dashboard (Tenant page) or
-with `PATCH /api/tenants/current` and an `x-tenant-id` header:
+the env default for that tenant. The dashboard's Tenant page shows the
+current values; change them with `PATCH /api/tenants/current` and an
+`x-tenant-id` header:
 
 ```bash
 curl -X PATCH "$HUB/api/tenants/current" \

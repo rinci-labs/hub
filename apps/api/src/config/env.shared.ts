@@ -80,6 +80,11 @@ export const EnvSchema = z.object({
   /** Cloudflare Turnstile keys; with both set, sign-in and sign-up can require a Turnstile check. */
   TURNSTILE_SITE_KEY: z.string().min(1).optional(),
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+  /**
+   * Where the Cloudflare setup wizard writes the tunnel token for a
+   * cloudflared container to read (file mode 0600, directory created with mode 0700 if missing).
+   */
+  CLOUDFLARE_TUNNEL_TOKEN_FILE: z.string().trim().min(1).default("/var/lib/hub/cloudflared/token"),
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
   GITHUB_CLIENT_ID: z.string().min(1).optional(),
