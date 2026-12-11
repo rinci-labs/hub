@@ -27,7 +27,7 @@ import {
   type DbTenantDomain,
   type DbTenantEmailProvider,
 } from "./repository";
-import type { TenantModel } from "./schema";
+import { providerConfigError, type TenantModel } from "./schema";
 import { assertNewAccountEmailAllowed } from "../settings/service";
 
 type DnsTxtResolver = (name: string) => Promise<string[][]>;
@@ -528,9 +528,8 @@ export class TenantService {
     if (!existing) throw ErrorResponses.notFound("Email provider");
 
     const config = input.config ? { ...existing.config, ...input.config } : undefined;
-    if (existing.type !== "resend" && config && (!config.host || !config.port || !config.user)) {
-      throw ErrorResponses.validationError("SMTP providers need config.host, config.port and config.user");
-    }
+    const configError = config ? providerConfigError(existing.type, config) : null;
+    if (configError) throw ErrorResponses.validationError(configError);
     if (config) await assertDestinationAllowed(tenant.id, config);
 
     const updated = await TenantRepository.updateProvider(tenant.id, id, {

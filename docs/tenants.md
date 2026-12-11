@@ -18,7 +18,7 @@ by `x-tenant-id` (see [Authentication](authentication.md#which-tenant-a-request-
 | Member | A user in a tenant, with role `owner`, `admin` or `member`. A user can be in many tenants. A tenant always keeps at least one owner. |
 | Invitation | An email with an accept link. Accepting makes the person a member with the invited role. |
 | Sender domain | A domain the tenant proved it owns with a DNS TXT record. Subdomains of a verified domain are covered too. Only one tenant can hold a domain verified; an unverified claim does not block anyone. |
-| Tenant email provider | The tenant's own SMTP, Zoho SMTP or Resend account. Its secret is encrypted at rest (AES-256-GCM, `TENANT_SECRET_KEY`) and never returned. |
+| Tenant email provider | The tenant's own SMTP, Zoho SMTP, Resend, Amazon SES or Azure Communication Services account. Its secret is encrypted at rest (AES-256-GCM, `TENANT_SECRET_KEY`) and never returned. |
 | Settings | Policy flags and limits for the tenant. Some are platform-admin only. |
 
 ### The default tenant
@@ -291,17 +291,22 @@ All routes need the tenant `admin` role. Creating or changing a secret needs
 | Field | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `name` | string, 1 to 64 chars | yes (create) | | Unique within the tenant. |
-| `type` | `smtp`, `zoho` or `resend` | yes (create) | | `zoho` is SMTP. Cannot be changed later. |
+| `type` | `smtp`, `zoho`, `resend`, `ses` or `acs` | yes (create) | | `zoho` is SMTP. `ses` and `acs` send through the provider's HTTPS API. Cannot be changed later. |
 | `priority` | integer 0 to 1000 | no | `0` | Lower is tried first. |
 | `enabled` | boolean | no | `true` | Disabled providers are skipped. |
 | `config.host` | string, up to 253 chars | SMTP and Zoho | | SMTP server. Must resolve to a public address (except on the default tenant). |
 | `config.port` | integer 1 to 65535 | SMTP and Zoho | | SMTP port. |
 | `config.user` | string, up to 320 chars | SMTP and Zoho | | SMTP login. Also the From fallback. |
-| `config.endpoint` | URL | no | `RESEND_ENDPOINT` (`https://api.resend.com/emails`) | Resend API endpoint. Must be public (except on the default tenant). |
-| `config.defaultFrom` | string, 3 to 320 chars | no | `config.user` | From address when a request gives none. |
-| `secret` | string, 1 to 4096 chars | yes (create) | | SMTP password, or the Resend API key. Never returned. |
+| `config.tls` | `auto`, `starttls` or `implicit` | no (SMTP and Zoho only) | `auto` | How the SMTP connection uses TLS. See [TLS modes](#smtp-tls-modes). |
+| `config.endpoint` | URL | Resend: no. ACS: yes. | Resend: `RESEND_ENDPOINT` (`https://api.resend.com/emails`) | Resend API endpoint, or the ACS resource endpoint. Must be public (except on the default tenant). For ACS it must be `https://<name>.communication.azure.com`. |
+| `config.region` | AWS region, such as `us-east-1` | SES | | Region of the SES identity. The API host is `email.<region>.amazonaws.com`; it cannot be set otherwise. |
+| `config.accessKeyId` | string, up to 128 chars | SES | | IAM access key id. Not secret; returned in responses. |
+| `config.configurationSet` | string, up to 64 chars | no (SES only) | | SES configuration set applied to every email. |
+| `config.defaultFrom` | string, 3 to 320 chars | no | `config.user` | From address when a request gives none. SES and ACS have no `config.user`, so set this or send a From address. |
+| `secret` | string, 1 to 4096 chars | yes (create) | | SMTP password, Resend API key, SES secret access key, or ACS access key. Never returned. |
 
-Other `config` fields are rejected.
+Other `config` fields are rejected, and so are fields that belong to another
+type (for example `config.host` on an `ses` provider).
 
 | Response field | Meaning |
 | --- | --- |
@@ -341,6 +346,48 @@ curl -X POST "$HUB_URL/api/tenants/current/email-providers" \
 }
 ```
 
+An SES provider:
+
+```bash
+curl -X POST "$HUB_URL/api/tenants/current/email-providers" \
+  -H "Authorization: Bearer $HUB_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "name": "acme-ses",
+    "type": "ses",
+    "config": {"region": "eu-west-1", "accessKeyId": "AKIA...", "defaultFrom": "noreply@acme.com"},
+    "secret": "<secret access key>"
+  }'
+```
+
+An ACS provider. The dashboard also accepts the resource connection string
+(`endpoint=...;accesskey=...`) and splits it into `config.endpoint` and
+`secret` before saving. The API takes the two parts only.
+
+```bash
+curl -X POST "$HUB_URL/api/tenants/current/email-providers" \
+  -H "Authorization: Bearer $HUB_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "name": "acme-acs",
+    "type": "acs",
+    "config": {"endpoint": "https://acme.communication.azure.com", "defaultFrom": "DoNotReply@acme.com"},
+    "secret": "<access key>"
+  }'
+```
+
+What each provider type needs on the provider's side is in
+[Email](email.md#amazon-ses-and-azure-communication-services).
+
+### SMTP TLS modes
+
+`config.tls` applies to `smtp` and `zoho` providers. Platform SMTP from the
+environment is not affected.
+
+| Mode | Behaviour |
+| --- | --- |
+| `auto` (default, also for providers saved before this field existed) | Port 465 or 2465: implicit TLS. Port 587 or 2587: STARTTLS is required. Any other port: STARTTLS is used when the server offers it, plain otherwise. |
+| `starttls` | Connects in plain text and requires STARTTLS on any port. |
+| `implicit` | TLS from the first byte on any port. |
+
 The tenant's AI providers and service accounts are managed under
 `/api/ai/providers` ([AI gateway](ai-gateway.md#tenant-ai-providers)) and
 `/api/services/accounts` ([Services](services.md)).
@@ -355,6 +402,9 @@ The tenant's AI providers and service accounts are managed under
 | 400 | `TXT record ... was not found. ...` | Verify before the DNS record is visible. |
 | 400 | `A tenant needs at least one owner` | Changing or removing the last owner. |
 | 400 | `SMTP providers need config.host, config.port and config.user` | |
+| 400 | `SES providers need config.region, for example us-east-1` | Missing or malformed region. |
+| 400 | `ACS providers need config.endpoint as https://<name>.communication.azure.com` | Missing endpoint, or a host outside `communication.azure.com`. |
+| 400 | `SES providers do not use config.host` | A field of another provider type. |
 | 400 | `Destination host "10.0.0.5" resolves to a private address` | A non-default tenant used a private host or endpoint. |
 | 403 | `API keys are bound to one tenant and cannot create tenants` | |
 | 403 | `A user may own at most 5 tenants` | `TENANT_MAX_OWNED_PER_USER`. |

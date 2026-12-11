@@ -1,6 +1,9 @@
 import { SmtpTransport, type SmtpServerConfig } from "../config/smtp";
 import { env, type SmtpCredentials } from "../config/env";
 import { ResendTransport } from "../config/resend";
+import { SesTransport } from "../config/ses";
+import { AcsTransport } from "../config/acs";
+import { EmailTransportError } from "../config/email-transport";
 import { logger } from "../libs/logger";
 import type { EmailModel, EmailSendJob } from "../modules/email/schema";
 import { AuthRepository } from "../modules/auth/repository";
@@ -8,7 +11,7 @@ import { planDelivery, type DeliveryRoute } from "../modules/email/routing";
 import { emailDomain, isDomainCovered } from "../modules/tenants/policy";
 import { UnrecoverableError } from "bullmq";
 import { DEFAULT_TENANT_ID } from "../db/schema";
-import { assertProviderDestination } from "../libs/outbound";
+import { assertProviderDestination, BlockedDestinationError } from "../libs/outbound";
 import { UsageMeter } from "../modules/usage/meter";
 
 const FROM_DISPLAY_NAME = "Rinci";
@@ -288,11 +291,48 @@ export class EmailProcessor {
       return info.messageId;
     }
 
+    if (route.provider === "ses") {
+      if (!route.config.region || !route.config.accessKeyId) {
+        throw new EmailTransportError(`Provider "${route.name}" is missing region or accessKeyId`, false);
+      }
+      const transport = new SesTransport({
+        region: route.config.region,
+        accessKeyId: route.config.accessKeyId,
+        secretAccessKey: route.secret,
+        configurationSet: route.config.configurationSet,
+      });
+      const info = await transport.send({
+        from,
+        to: this.data.to,
+        subject: this.data.subject,
+        text: this.data.body,
+        html: this.data.html,
+      });
+      logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant SES");
+      return info.messageId;
+    }
+
+    if (route.provider === "acs") {
+      if (!route.config.endpoint) {
+        throw new EmailTransportError(`Provider "${route.name}" is missing endpoint`, false);
+      }
+      const transport = new AcsTransport({ endpoint: route.config.endpoint, accessKey: route.secret });
+      const info = await transport.send({
+        from,
+        to: this.data.to,
+        subject: this.data.subject,
+        text: this.data.body,
+        html: this.data.html,
+      });
+      logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant ACS");
+      return info.messageId;
+    }
+
     if (!route.config.host || !route.config.port || !route.config.user) {
       throw new Error(`Provider "${route.name}" is missing host, port or user`);
     }
     const transport = new SmtpTransport(
-      { host: route.config.host, port: route.config.port },
+      { host: route.config.host, port: route.config.port, tls: route.config.tls ?? "auto" },
       { user: route.config.user, pass: route.secret },
     );
     const info = await transport.send({
@@ -384,6 +424,7 @@ export class EmailProcessor {
     }
 
     let lastError: unknown;
+    let allPermanent = true;
 
     for (const [index, route] of routes.entries()) {
       try {
@@ -409,6 +450,7 @@ export class EmailProcessor {
           logger.warn({ provider: route.provider, error: errorMessage }, "Email rejected by sender policy");
           throw new UnrecoverableError(errorMessage);
         }
+        if (!isPermanentSendError(error)) allPermanent = false;
 
         logger.warn(
           { provider: route.provider, source: route.source, error: errorMessage },
@@ -417,10 +459,25 @@ export class EmailProcessor {
       }
     }
 
+    // Retrying cannot help when every provider rejected the email for good
+    // (for example bad credentials or an unverified sender).
+    if (allPermanent && lastError instanceof Error) {
+      throw new UnrecoverableError(lastError.message);
+    }
     throw lastError instanceof Error
       ? lastError
       : new Error("No email provider completed the transmission");
   }
+}
+
+/**
+ * A failure that repeats on every attempt: an HTTPS API rejected the request
+ * with a non-retryable status, or the destination is blocked. Other errors
+ * (SMTP, network, Resend) keep today's behaviour and are retried.
+ */
+export function isPermanentSendError(error: unknown): boolean {
+  if (error instanceof EmailTransportError) return !error.retryable;
+  return error instanceof BlockedDestinationError;
 }
 
 /** The From address is not allowed for the tenant: retrying cannot help. */

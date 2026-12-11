@@ -1,5 +1,5 @@
 import { env } from "../../config/env";
-import type { EmailProviderName } from "../../config/env.shared";
+import type { EmailProviderName, EmailProviderType } from "../../config/env.shared";
 import { getEmailProviderOrder } from "../../config/email-providers";
 import { getDatabase } from "../../db/client";
 import { DEFAULT_TENANT_ID, type TenantProviderConfig } from "../../db/schema";
@@ -13,7 +13,7 @@ export type DeliveryRoute =
   | { source: "platform"; provider: EmailProviderName }
   | {
       source: "tenant";
-      provider: EmailProviderName;
+      provider: EmailProviderType;
       providerId: string;
       name: string;
       config: TenantProviderConfig;

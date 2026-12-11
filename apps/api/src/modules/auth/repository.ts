@@ -2,6 +2,7 @@ import { and, count, desc, eq, gt, inArray, isNull, sql, type SQL } from "drizzl
 import { getDatabase } from "../../db/client";
 import * as pgSchema from "../../db/schema";
 import { logger } from "../../libs/logger";
+import type { EmailProviderType } from "../../config/env.shared";
 import type { AuthContext, AuthMethod, AuthScope, TenantRole, UserRole } from "./types";
 
 function getTables(): typeof pgSchema {
@@ -48,7 +49,7 @@ export interface EmailEventInput {
   to: string;
   subject: string;
   status: "queued" | "processing" | "sent" | "failed";
-  provider?: "smtp" | "zoho" | "resend" | null;
+  provider?: EmailProviderType | null;
   providerId?: string | null;
   messageId?: string | null;
   error?: string | null;

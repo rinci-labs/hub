@@ -1,8 +1,12 @@
 import { z } from "zod";
 import { SLUG_PATTERN } from "./policy";
+import { EmailProviderTypeSchema, type EmailProviderType } from "../../config/env.shared";
+import { SMTP_TLS_MODES } from "../../config/smtp";
+import { AWS_REGION_PATTERN } from "../../config/ses";
+import { parseAcsEndpoint } from "../../config/acs";
 
 const TenantRoleSchema = z.enum(["owner", "admin", "member"]);
-const ProviderTypeSchema = z.enum(["smtp", "zoho", "resend"]);
+const ProviderTypeSchema = EmailProviderTypeSchema;
 
 const TenantSettingsSchema = z
   .object({
@@ -58,10 +62,55 @@ const ProviderConfigSchema = z
     host: z.string().min(1).max(253).optional(),
     port: z.number().int().min(1).max(65535).optional(),
     user: z.string().min(1).max(320).optional(),
+    tls: z.enum(SMTP_TLS_MODES).optional(),
     endpoint: z.string().url().optional(),
+    region: z.string().min(1).max(32).optional(),
+    accessKeyId: z.string().min(1).max(128).optional(),
+    configurationSet: z.string().min(1).max(64).optional(),
     defaultFrom: z.string().min(3).max(320).optional(),
   })
   .strict();
+
+type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
+
+const SMTP_ONLY_FIELDS = ["host", "port", "user", "tls"] as const;
+const SES_ONLY_FIELDS = ["region", "accessKeyId", "configurationSet"] as const;
+
+function presentFields(config: ProviderConfig, fields: readonly (keyof ProviderConfig)[]): string[] {
+  return fields.filter((field) => config[field] !== undefined);
+}
+
+/**
+ * Checks that a provider config has the fields its type needs, and none
+ * that belong to another type. Returns an error message or null.
+ */
+export function providerConfigError(type: EmailProviderType, config: ProviderConfig): string | null {
+  if (type === "smtp" || type === "zoho") {
+    if (!config.host || !config.port || !config.user) {
+      return "SMTP providers need config.host, config.port and config.user";
+    }
+    const foreign = presentFields(config, [...SES_ONLY_FIELDS]);
+    return foreign.length ? `SMTP providers do not use config.${foreign.join(", config.")}` : null;
+  }
+  if (type === "ses") {
+    if (!config.region || !AWS_REGION_PATTERN.test(config.region)) {
+      return "SES providers need config.region, for example us-east-1";
+    }
+    if (!config.accessKeyId) return "SES providers need config.accessKeyId";
+    const foreign = presentFields(config, [...SMTP_ONLY_FIELDS, "endpoint"]);
+    return foreign.length ? `SES providers do not use config.${foreign.join(", config.")}` : null;
+  }
+  if (type === "acs") {
+    if (!config.endpoint || !parseAcsEndpoint(config.endpoint)) {
+      return "ACS providers need config.endpoint as https://<name>.communication.azure.com";
+    }
+    const foreign = presentFields(config, [...SMTP_ONLY_FIELDS, ...SES_ONLY_FIELDS]);
+    return foreign.length ? `ACS providers do not use config.${foreign.join(", config.")}` : null;
+  }
+  // resend: endpoint is optional; the API key is the secret.
+  const foreign = presentFields(config, ["tls", ...SES_ONLY_FIELDS]);
+  return foreign.length ? `Resend providers do not use config.${foreign.join(", config.")}` : null;
+}
 
 const ProviderSchema = z.object({
   id: z.string(),
@@ -138,17 +187,15 @@ export const TenantModel = {
       priority: z.number().int().min(0).max(1000).default(0),
       enabled: z.boolean().default(true),
       config: ProviderConfigSchema.default({}),
-      /** SMTP password, or the API key for Resend. Stored encrypted. */
+      /**
+       * SMTP password, Resend API key, SES secret access key or ACS access
+       * key. Stored encrypted.
+       */
       secret: z.string().min(1).max(4096),
     })
     .superRefine((value, ctx) => {
-      if (value.type !== "resend" && (!value.config.host || !value.config.port || !value.config.user)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "SMTP providers need config.host, config.port and config.user",
-          path: ["config"],
-        });
-      }
+      const message = providerConfigError(value.type, value.config);
+      if (message) ctx.addIssue({ code: "custom", message, path: ["config"] });
     }),
   updateProviderBody: z
     .object({

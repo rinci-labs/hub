@@ -1,7 +1,15 @@
 import { z } from "zod";
 
+/** Platform providers configured from env and ordered by platform routing. */
 export const EmailProviderNameSchema = z.enum(["smtp", "zoho", "resend"]);
 export type EmailProviderName = z.infer<typeof EmailProviderNameSchema>;
+
+/**
+ * Every provider type a send can go through. Tenant providers may also use
+ * the HTTPS API types ("ses", "acs"); platform routing does not offer them.
+ */
+export const EmailProviderTypeSchema = z.enum([...EmailProviderNameSchema.options, "ses", "acs"]);
+export type EmailProviderType = z.infer<typeof EmailProviderTypeSchema>;
 
 export const AiProviderNameSchema = z.enum(["anthropic", "openai", "gemini"]);
 export type AiProviderName = z.infer<typeof AiProviderNameSchema>;
