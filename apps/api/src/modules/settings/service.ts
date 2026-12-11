@@ -84,6 +84,7 @@ export const AuthSettingsService = {
       requireEmailVerification: settings.requireEmailVerification,
       allowedEmailDomains: settings.allowedEmailDomains,
       twoFactor: settings.twoFactor,
+      keySignIn: settings.keySignIn,
       turnstileSiteKey: settings.turnstile ? (resolveTurnstileKeys()?.siteKey ?? null) : null,
     };
   },

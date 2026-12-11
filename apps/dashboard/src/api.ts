@@ -515,6 +515,8 @@ export type AuthSettings = {
   turnstile: boolean;
   /** Users may turn on two-factor sign-in. */
   twoFactor: boolean;
+  /** The sign-in page offers "Use an API key or service key". */
+  keySignIn: boolean;
 };
 
 export type AuthSettingsView = {
@@ -539,6 +541,7 @@ export type AuthPublicConfig = {
   allowedEmailDomains: string[];
   /** Whether users may turn on two-factor sign-in. */
   twoFactor: boolean;
+  keySignIn: boolean;
   turnstileSiteKey: string | null;
 };
 

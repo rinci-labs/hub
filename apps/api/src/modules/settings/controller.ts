@@ -28,6 +28,7 @@ export const AuthPublicConfig = z.object({
   requireEmailVerification: z.boolean(),
   allowedEmailDomains: z.array(z.string()),
   twoFactor: z.boolean(),
+  keySignIn: z.boolean(),
   turnstileSiteKey: z.string().nullable(),
 });
 

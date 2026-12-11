@@ -136,6 +136,7 @@ key `auth`), and from then on the stored values win over the variables. See
 | Cloudflare Turnstile (`turnstile`) | on when both Turnstile keys are set | none (keys: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`) | A Turnstile check on email sign-in, email sign-up and password reset requests. See [Cloudflare Turnstile](#cloudflare-turnstile). |
 | Block leaked passwords (`blockLeakedPasswords`) | off | `AUTH_BLOCK_LEAKED_PASSWORDS` | Refuses passwords found in known data breaches, at sign-up, password change and password reset. See [Leaked passwords](#leaked-passwords). |
 | Allow two-factor (`twoFactor`) | on | `AUTH_ALLOW_TWO_FACTOR` | Users may turn on two-factor sign-in. Off stops new enrolments only. See [Two-factor sign-in](#two-factor-sign-in). |
+| Sign in with a key (`keySignIn`) | on | `AUTH_KEY_SIGN_IN` | The sign-in page offers "Use an API key or service key". Off hides that form only: API keys and the service key keep working against the API. |
 
 Things to know:
 
@@ -182,6 +183,7 @@ The sign-in page reads the public part of these settings from
   "requireEmailVerification": true,
   "allowedEmailDomains": ["acme.com"],
   "twoFactor": true,
+  "keySignIn": true,
   "turnstileSiteKey": "0x4AAAAAAA..."
 }
 ```

@@ -39,6 +39,11 @@ const groups: Array<{ title: string; rows: Row[] }> = [
       { key: "emailPassword", label: "Email and password", hint: "Sign in with an email address and a password." },
       { key: "google", label: "Google", hint: "Sign in with a Google account.", integration: "google" },
       { key: "github", label: "GitHub", hint: "Sign in with a GitHub account.", integration: "github" },
+      {
+        key: "keySignIn",
+        label: "Sign in with a key",
+        hint: "Shows \"Use an API key or service key\" on the sign-in page. Off only hides it: keys keep working against the API.",
+      },
     ],
   },
   {
@@ -85,6 +90,7 @@ const labels: Record<keyof AuthSettings, string> = {
   blockLeakedPasswords: "Block leaked passwords",
   turnstile: "Cloudflare Turnstile",
   twoFactor: "Allow two-factor sign-in",
+  keySignIn: "Sign in with a key",
 };
 
 function sameDomains(a: string[], b: string[]): boolean {

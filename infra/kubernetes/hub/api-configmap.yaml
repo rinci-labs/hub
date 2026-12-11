@@ -21,7 +21,7 @@ data:
   # the value here. Unlisted ones keep their code defaults:
   # AUTH_EMAIL_PASSWORD "true", AUTH_REQUIRE_EMAIL_VERIFICATION "true",
   # AUTH_ALLOWED_EMAIL_DOMAINS "" (any), AUTH_BLOCK_LEAKED_PASSWORDS "false",
-  # AUTH_ALLOW_TWO_FACTOR "true". See docs/configuration.md.
+  # AUTH_ALLOW_TWO_FACTOR "true", AUTH_KEY_SIGN_IN "true". See docs/configuration.md.
   AUTH_DISABLE_SIGNUP: "false"
   # This install already has accounts, so this has no effect; kept explicit so
   # an empty database never makes the first sign-up a platform admin.

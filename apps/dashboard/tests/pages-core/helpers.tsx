@@ -336,6 +336,7 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
       requireEmailVerification: false,
       allowedEmailDomains: [],
       twoFactor: true,
+      keySignIn: true,
       turnstileSiteKey: null,
     }),
   };

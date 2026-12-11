@@ -74,6 +74,7 @@ const ENV_KEYS = [
   "AUTH_ALLOWED_EMAIL_DOMAINS",
   "AUTH_BLOCK_LEAKED_PASSWORDS",
   "AUTH_ALLOW_TWO_FACTOR",
+  "AUTH_KEY_SIGN_IN",
   "AUTH_FIRST_USER_ADMIN",
   "TURNSTILE_SITE_KEY",
   "TURNSTILE_SECRET_KEY",
@@ -207,8 +208,17 @@ describe("AuthSettingsService.publicConfig", () => {
       requireEmailVerification: true,
       allowedEmailDomains: ["acme.com"],
       twoFactor: true,
+      keySignIn: true,
       turnstileSiteKey: null,
     });
+  });
+
+  it("reports keySignIn from AUTH_KEY_SIGN_IN and from a stored override", async () => {
+    humanUsers = 2;
+    useEnv({ AUTH_KEY_SIGN_IN: "false" });
+    expect((await AuthSettingsService.publicConfig()).keySignIn).toBe(false);
+    AuthSettingsStore.setForTests({ ...defaultAuthSettings(), keySignIn: true });
+    expect((await AuthSettingsService.publicConfig()).keySignIn).toBe(true);
   });
 
   it("with no accounts yet, needs setup and forces email + password and sign-up on", async () => {
@@ -425,6 +435,7 @@ describe("GET /api/auth/config", () => {
         "needsSetup",
         "requireEmailVerification",
         "signUp",
+        "keySignIn",
         "turnstileSiteKey",
         "twoFactor",
       ].sort(),
@@ -438,6 +449,7 @@ describe("GET /api/auth/config", () => {
       requireEmailVerification: true,
       allowedEmailDomains: [],
       twoFactor: true,
+      keySignIn: true,
       turnstileSiteKey: "turnstile-site-key",
     });
     expect(JSON.stringify(body)).not.toMatch(/secret-value/);
@@ -602,6 +614,16 @@ describe("PUT /api/settings/auth", () => {
     const reopened = await call("PUT", "/settings/auth", { json: { signUp: true, allowedEmailDomains: [] } });
     expect(reopened.status).toBe(200);
     expect(getAuth().options.emailAndPassword?.requireEmailVerification).toBe(false);
+  });
+
+  it("lets a platform admin hide the key sign-in, and the public config follows", async () => {
+    humanUsers = 2;
+    const response = await call("PUT", "/settings/auth", { json: { keySignIn: false } });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { settings: AuthSettings };
+    expect(body.settings.keySignIn).toBe(false);
+    const config = (await (await call("GET", "/auth/config", { auth: false })).json()) as { keySignIn: boolean };
+    expect(config.keySignIn).toBe(false);
   });
 
   it("answers 400 for unknown fields, bad domains and wrong types", async () => {

@@ -193,7 +193,7 @@ curl -X PUT "$HUB_URL/api/settings/auth" \
 
 Fields: `emailPassword`, `signUp`, `google`, `github`,
 `requireEmailVerification`, `allowedEmailDomains` (array of up to 50 domain
-names), `blockLeakedPasswords`, `turnstile`, `twoFactor`.
+names), `blockLeakedPasswords`, `turnstile`, `twoFactor`, `keySignIn`.
 
 ### Cloudflare setup
 

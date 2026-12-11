@@ -28,6 +28,7 @@ const AUTH_ENV_KEYS = [
   "AUTH_ALLOWED_EMAIL_DOMAINS",
   "AUTH_BLOCK_LEAKED_PASSWORDS",
   "AUTH_ALLOW_TWO_FACTOR",
+  "AUTH_KEY_SIGN_IN",
   "AUTH_FIRST_USER_ADMIN",
   "TURNSTILE_SITE_KEY",
   "TURNSTILE_SECRET_KEY",
@@ -132,6 +133,7 @@ describe("defaultAuthSettings", () => {
       AUTH_ALLOWED_EMAIL_DOMAINS: "Acme.com",
       AUTH_BLOCK_LEAKED_PASSWORDS: "true",
       AUTH_ALLOW_TWO_FACTOR: "false",
+      AUTH_KEY_SIGN_IN: "false",
     });
     expect(defaultAuthSettings()).toEqual({
       emailPassword: false,
@@ -143,6 +145,7 @@ describe("defaultAuthSettings", () => {
       blockLeakedPasswords: true,
       turnstile: false,
       twoFactor: false,
+      keySignIn: false,
     });
   });
 

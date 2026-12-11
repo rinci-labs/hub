@@ -963,7 +963,7 @@ function AuthForms({
           </>
         )}
       </p>
-      {mode === "sign-in" ? (
+      {mode === "sign-in" && config.keySignIn ? (
         <div className="grid gap-4 border-t border-line pt-4">
           <Button
             aria-expanded={showToken}

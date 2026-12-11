@@ -36,6 +36,11 @@ export const AuthSettingsSchema = z
     turnstile: z.boolean(),
     /** Users may turn on two-factor sign-in with an authenticator app. */
     twoFactor: z.boolean(),
+    /**
+     * The dashboard's sign-in page offers "Use an API key or service key".
+     * Only hides that form: keys keep working against the API.
+     */
+    keySignIn: z.boolean(),
   })
   .strict();
 
@@ -65,6 +70,7 @@ export function defaultAuthSettings(): AuthSettings {
     blockLeakedPasswords: env.AUTH_BLOCK_LEAKED_PASSWORDS,
     turnstile: integrations.turnstile,
     twoFactor: env.AUTH_ALLOW_TWO_FACTOR,
+    keySignIn: env.AUTH_KEY_SIGN_IN,
   };
 }
 

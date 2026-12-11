@@ -57,6 +57,7 @@ describe("auth config", () => {
             requireEmailVerification: false,
             allowedEmailDomains: ["acme.dev", 3, ""],
             twoFactor: true,
+            keySignIn: true,
             turnstileSiteKey: " 0x4AAA ",
           })
         : undefined,
@@ -72,6 +73,7 @@ describe("auth config", () => {
       requireEmailVerification: false,
       allowedEmailDomains: ["acme.dev"],
       twoFactor: true,
+      keySignIn: true,
       turnstileSiteKey: "0x4AAA",
     });
   });
@@ -115,6 +117,15 @@ describe("SignInPage with install settings", () => {
     expect(count(within(region).queryByText("or with email"))).toBe(0);
     // The API key sign-in is always there.
     expect(within(region).getByRole("button", { name: /Use an API key or service key/ })).toBeTruthy();
+  });
+
+  it("hides the API key and service key sign-in when keySignIn is off", () => {
+    useFetch(() => undefined);
+    renderSignIn(makeAuthConfig({ keySignIn: false }));
+    const region = card();
+    expect(count(within(region).queryByRole("button", { name: /Use an API key or service key/ }))).toBe(0);
+    // Email sign-in is unaffected.
+    expect(within(region).getByLabelText("Email")).toBeTruthy();
   });
 
   it("offers social sign-up only when email and password is off", async () => {
