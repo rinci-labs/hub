@@ -486,6 +486,7 @@ function SignUpForm({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [adminCreated, setAdminCreated] = useState(false);
   const captcha = useTurnstile(config.turnstileSiteKey);
   const domainsHint = allowedDomainsHint(config.allowedEmailDomains);
   const form = useForm({
@@ -516,9 +517,33 @@ function SignUpForm({
         }
         return;
       }
+      // The first admin's address counts as verified (the API marks it so):
+      // sign straight in instead of waiting for an email that isn't needed.
+      if (config.needsSetup && config.firstUserBecomesAdmin) {
+        const signIn = await authClient.signIn.email({ email, password: value.password });
+        if (!signIn.error) {
+          try {
+            await finishCookieSignIn(onLogin);
+            return;
+          } catch {
+            // Fall through to the sign-in prompt below.
+          }
+        }
+        setAdminCreated(true);
+        return;
+      }
       setSentTo(email);
     },
   });
+
+  if (adminCreated) {
+    return (
+      <div className="grid gap-4">
+        <Notice>Your admin account is ready. Sign in with the email and password you just chose.</Notice>
+        {afterNotice}
+      </div>
+    );
+  }
 
   if (sentTo) {
     return (

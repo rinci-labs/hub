@@ -12,6 +12,11 @@ const { cleanup } = await import("@testing-library/react");
 
 afterEach(() => {
   cleanup();
+  // Some tests move the page to another address; put it back so the next
+  // file (in any order) starts at the same origin.
+  if (window.location.href !== "http://localhost:5173/" && !window.location.href.startsWith("http://localhost:5173/#")) {
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL("http://localhost:5173/");
+  }
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.location.hash = "";
