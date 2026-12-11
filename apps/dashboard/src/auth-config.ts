@@ -19,6 +19,8 @@ export type AuthConfig = {
   /** Only these domains may create accounts; empty means any. */
   allowedEmailDomains: string[];
   twoFactor: boolean;
+  /** Offer "Use an API key or service key" on the sign-in page. */
+  keySignIn: boolean;
   /** Cloudflare Turnstile site key; null when the check is off. */
   turnstileSiteKey: string | null;
 };
@@ -36,6 +38,7 @@ export const fallbackAuthConfig: AuthConfig = {
   requireEmailVerification: true,
   allowedEmailDomains: [],
   twoFactor: false,
+  keySignIn: true,
   turnstileSiteKey: null,
 };
 
@@ -64,6 +67,7 @@ export function parseAuthConfig(raw: unknown): AuthConfig {
       ? input.allowedEmailDomains.filter((domain): domain is string => typeof domain === "string" && domain !== "")
       : base.allowedEmailDomains,
     twoFactor: asBoolean(input.twoFactor, base.twoFactor),
+    keySignIn: asBoolean(input.keySignIn, base.keySignIn),
     turnstileSiteKey:
       typeof input.turnstileSiteKey === "string" && input.turnstileSiteKey.trim()
         ? input.turnstileSiteKey.trim()

@@ -21,6 +21,7 @@ export function makeAuthConfig(overrides: Partial<AuthConfig> = {}): AuthConfig 
     requireEmailVerification: true,
     allowedEmailDomains: [],
     twoFactor: false,
+    keySignIn: true,
     turnstileSiteKey: null,
     ...overrides,
   };

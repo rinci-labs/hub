@@ -18,6 +18,7 @@ const settings: AuthSettings = {
   blockLeakedPasswords: false,
   turnstile: false,
   twoFactor: true,
+  keySignIn: true,
 };
 
 let cleanups: Array<() => void> = [];

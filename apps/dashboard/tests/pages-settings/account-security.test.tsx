@@ -77,6 +77,7 @@ function config(twoFactor: boolean): AuthPublicConfig {
     requireEmailVerification: false,
     allowedEmailDomains: [],
     twoFactor,
+    keySignIn: true,
     turnstileSiteKey: null,
   };
 }

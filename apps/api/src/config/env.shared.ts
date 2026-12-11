@@ -75,6 +75,7 @@ export const EnvSchema = z.object({
   AUTH_BLOCK_LEAKED_PASSWORDS: EnvBoolean.default(false),
   /** Let users turn on two-factor sign-in with an authenticator app. */
   AUTH_ALLOW_TWO_FACTOR: EnvBoolean.default(true),
+  AUTH_KEY_SIGN_IN: EnvBoolean.default(true),
   /** On an install with no accounts yet, the first account becomes platform admin. */
   AUTH_FIRST_USER_ADMIN: EnvBoolean.default(true),
   /** Cloudflare Turnstile keys; with both set, sign-in and sign-up can require a Turnstile check. */

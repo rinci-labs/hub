@@ -118,6 +118,7 @@ the first save, the stored settings win over all of these variables. See
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | No | empty (any domain) | Comma-separated domains, e.g. `acme.com,acme.dev` | Only addresses at these domains, or their subdomains, may create accounts. Applies to every method. Existing accounts are not affected. Values are lower-cased. | api |
 | `AUTH_BLOCK_LEAKED_PASSWORDS` | No | `false` | Boolean | Refuse passwords found in known data breaches (HaveIBeenPwned). Only the first characters of a hash of the password leave the server. Needs outbound HTTPS to `api.pwnedpasswords.com`. | api |
 | `AUTH_ALLOW_TWO_FACTOR` | No | `true` | Boolean | Users may turn on two-factor sign-in with an authenticator app. `false` stops new enrolments; people who already use it keep it. | api |
+| `AUTH_KEY_SIGN_IN` | No | `true` | Boolean | The dashboard sign-in page offers "Use an API key or service key". `false` hides that form. It does not turn keys off: they keep working against the API. | api |
 
 There is no variable for the Turnstile setting. It starts on when both
 Turnstile keys are set.
@@ -379,7 +380,7 @@ Without Redis, the env order is used and the `PUT` returns `503`.
 
 The sign-in defaults (`AUTH_EMAIL_PASSWORD`, `AUTH_DISABLE_SIGNUP`,
 `AUTH_REQUIRE_EMAIL_VERIFICATION`, `AUTH_ALLOWED_EMAIL_DOMAINS`,
-`AUTH_BLOCK_LEAKED_PASSWORDS`, `AUTH_ALLOW_TWO_FACTOR`, and the Google,
+`AUTH_BLOCK_LEAKED_PASSWORDS`, `AUTH_ALLOW_TWO_FACTOR`, `AUTH_KEY_SIGN_IN`, and the Google,
 GitHub and Turnstile switches) are stored in Postgres, in the
 `platform_settings` table under the key `auth`. Nothing is stored until a
 platform admin saves a change, and then only the fields that admin changed

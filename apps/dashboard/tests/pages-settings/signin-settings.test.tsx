@@ -18,6 +18,7 @@ const defaults: AuthSettings = {
   blockLeakedPasswords: false,
   turnstile: false,
   twoFactor: true,
+  keySignIn: true,
 };
 
 function makeView(
@@ -64,6 +65,7 @@ describe("SignInSettings", () => {
     expect(toggle("Require email verification").checked).toBe(true);
     expect(toggle("Block leaked passwords").checked).toBe(false);
     expect(toggle("Allow two-factor sign-in").checked).toBe(true);
+    expect(toggle("Sign in with a key").checked).toBe(true);
     // Differs from the env default, so the default is shown.
     expect(screen.getAllByText("Default: off")).toHaveLength(1);
     expect(screen.getByText("Any domain may sign up.")).toBeTruthy();
