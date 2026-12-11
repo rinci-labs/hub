@@ -4,6 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import type { AuthResponse, AuthSession } from "@/api";
 import { InvitePage, ResetPasswordPage, SignInPage } from "@/dashboard/auth-pages";
 import { tenantKey, tokenKey } from "@/session";
+import { makeAuthConfig } from "./auth-helpers";
 import { count, json, makeSession, renderPage, stubFetch, type FetchCall, type FetchHandler } from "./helpers";
 
 let restoreFetch: (() => void) | null = null;
@@ -29,9 +30,10 @@ const meResponse: AuthResponse = {
   platformAdmin: false,
 };
 
+/** The sign-in page with every method on (as before the install settings existed). */
 function renderSignIn(props: Partial<Parameters<typeof SignInPage>[0]> = {}) {
   const onLogin = mock((_session: AuthSession) => {});
-  const utils = renderPage(<SignInPage onLogin={onLogin} {...props} />);
+  const utils = renderPage(<SignInPage config={makeAuthConfig()} onLogin={onLogin} {...props} />);
   return { ...utils, onLogin };
 }
 
@@ -288,10 +290,10 @@ describe("InvitePage", () => {
     return { ...utils, onSession, onSignOut };
   }
 
-  it("asks visitors to sign in first", () => {
+  it("asks visitors to sign in first", async () => {
     useFetch(() => undefined);
     renderInvite(null);
-    expect(screen.getByRole("heading", { level: 1, name: "Join a tenant" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Join a tenant" })).toBeTruthy();
     expect(screen.getByText(/with the email address the invitation was sent to/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
   });

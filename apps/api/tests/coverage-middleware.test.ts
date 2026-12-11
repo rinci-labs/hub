@@ -345,7 +345,7 @@ describe("authHub inside the real server", () => {
     }
   });
 
-  // BUG: src/core/server.ts registers a global onError (before `.use(routes)`) that
+  // Regression test (fixed): src/core/server.ts registers a global onError (before `.use(routes)`) that
   // returns the error response, so Elysia never calls authHub's scoped onError
   // (src/middleware/index.ts). Authenticated requests that end in an error (403,
   // 404, 500, ...) are therefore never written to api_usage_events. The same hook

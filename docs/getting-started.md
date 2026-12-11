@@ -39,8 +39,10 @@ Two shortcuts exist:
 - If a tenant has verified the domain of your (verified) email address, you
   join it automatically as a `member` the first time you sign in without any
   other membership.
-- On a self-hosted hub, the operator can make an account platform admin and
-  owner of the built-in `default` tenant with
+- On a fresh self-hosted hub, the first account you create in the browser
+  becomes platform admin and owner of the built-in `default` tenant (see
+  [first run](authentication.md#first-run-the-admin-account)). For other
+  accounts the operator can run
   `bun run src/db/promote-admin.ts you@example.com` (see
   [self-hosting](self-hosting.md)).
 

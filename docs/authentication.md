@@ -23,15 +23,20 @@ platform administration.
 ## Signing in (people)
 
 Sign-in is handled by [Better Auth](https://www.better-auth.com), mounted at
-`/api/identity`. Three methods exist:
+`/api/identity`. Three methods exist. Platform admins switch each one on or
+off in the [sign-in settings](#sign-in-settings).
 
 | Method | Available when | Notes |
 | --- | --- | --- |
-| Email and password | Always (sign-up can be turned off) | The email must be verified before sign-in. Passwords need at least 10 characters. Reset by email. `AUTH_DISABLE_SIGNUP=true` turns off self sign-up; invitations and social sign-in still work. |
-| Google | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set | Google asks the user to pick an account each time. |
-| GitHub | `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set | |
+| Email and password | The `emailPassword` setting is on (default) | Passwords need at least 10 characters. Reset by email. By default the email must be verified before sign-in (`requireEmailVerification`). |
+| Google | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, and the `google` setting is on | Google asks the user to pick an account each time. |
+| GitHub | `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set, and the `github` setting is on | |
 
-Accounts with the same email are linked automatically for Google and GitHub.
+The rules for new accounts (closed sign-up, allowed email domains) apply to
+every method, including a first sign-in with Google or GitHub.
+
+A Google or GitHub sign-in is linked to an existing account with the same
+email only when the provider reports that address as verified.
 OAuth callback URLs are `{BETTER_AUTH_URL}/api/identity/callback/google` and
 `{BETTER_AUTH_URL}/api/identity/callback/github`.
 
@@ -68,6 +73,12 @@ own (version 1.7.30 in this repository).
 | GET | `/api/identity/organization/get-invitation` | Read an invitation (by id). |
 | POST | `/api/identity/organization/accept-invitation`, `/reject-invitation` | Answer an invitation. Body: `invitationId`. |
 | GET | `/api/identity/organization/list-user-invitations` | Invitations sent to the signed-in user. |
+| POST | `/api/identity/two-factor/enable` | Start two-factor setup. Body: `password`. Returns `totpURI` (for the QR code) and `backupCodes`. `403` when the `twoFactor` setting is off. |
+| POST | `/api/identity/two-factor/get-totp-uri` | Show the authenticator URI again. Body: `password`. |
+| POST | `/api/identity/two-factor/verify-totp` | Check a code from the authenticator app. Body: `code`. Finishes setup, or finishes a sign-in that asked for a second factor. |
+| POST | `/api/identity/two-factor/verify-backup-code` | Finish a sign-in with a backup code instead. Body: `code`. |
+| POST | `/api/identity/two-factor/generate-backup-codes` | Replace the backup codes. Body: `password`. |
+| POST | `/api/identity/two-factor/disable` | Turn two-factor off for the signed-in user. Body: `password`. |
 
 Sign up and sign in with curl:
 
@@ -76,7 +87,8 @@ curl -X POST "$HUB_URL/api/identity/sign-up/email" \
   -H "Origin: https://in.example.com" -H "Content-Type: application/json" \
   -d '{"name": "Ada Lovelace", "email": "ada@example.com", "password": "correct horse battery"}'
 
-# After clicking the link in the verification email:
+# After clicking the link in the verification email
+# (only needed when requireEmailVerification is on):
 curl -c cookies.txt -X POST "$HUB_URL/api/identity/sign-in/email" \
   -H "Origin: https://in.example.com" -H "Content-Type: application/json" \
   -d '{"email": "ada@example.com", "password": "correct horse battery"}'
@@ -99,6 +111,198 @@ identity requests Better Auth rejects without it].
 - A session only carries the `user` scope. A signed-in user whose account is
   not `active` is treated as not signed in.
 - Every new session is recorded as a `login` auth event.
+
+## Sign-in settings
+
+Sign-in options apply to the whole install. Platform admins change them in
+the dashboard under Settings > Sign-in [unverified: the dashboard page is
+being built; check the label once it ships], or with
+`PUT /api/settings/auth` (see [API reference](api-reference.md#settings)).
+
+Each setting starts from its default in the table below, most of them taken
+from an environment variable. The defaults apply until a platform admin saves
+a change. A save stores every setting in Postgres (table `platform_settings`,
+key `auth`), and from then on the stored values win over the variables. See
+[configuration](configuration.md#sign-in-settings-store).
+
+| Setting (API field) | Default | Env variable | Effect |
+| --- | --- | --- | --- |
+| Email and password (`emailPassword`) | on | `AUTH_EMAIL_PASSWORD` | Sign-in and sign-up with email and password. |
+| Google (`google`) | on | none | Google sign-in. Only takes effect when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. |
+| GitHub (`github`) | on | none | GitHub sign-in. Only takes effect when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set. |
+| Allow sign-up (`signUp`) | on | `AUTH_DISABLE_SIGNUP` (inverted) | Anyone may create an account, with any method. When off, only people with a pending, unexpired invitation to their email, and the very first account of the install, can create one. Others get `Sign-up is closed. Ask an admin for an invitation.` |
+| Require email verification (`requireEmailVerification`) | on | `AUTH_REQUIRE_EMAIL_VERIFICATION` | New email and password accounts get a verification email and must open the link before they can sign in. Always on while an allowed-domains list is set or sign-up is closed, whatever this setting says: otherwise anyone could claim an allowed or invited address. |
+| Allowed email domains (`allowedEmailDomains`) | empty (any) | `AUTH_ALLOWED_EMAIL_DOMAINS` | Only addresses at these domains may create accounts. Subdomains count: `acme.com` also allows `eu.acme.com`. At most 50 domains. Others get `Accounts for this email domain are not allowed here`. Existing accounts can still sign in. |
+| Cloudflare Turnstile (`turnstile`) | on when both Turnstile keys are set | none (keys: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`) | A Turnstile check on email sign-in, email sign-up and password reset requests. See [Cloudflare Turnstile](#cloudflare-turnstile). |
+| Block leaked passwords (`blockLeakedPasswords`) | off | `AUTH_BLOCK_LEAKED_PASSWORDS` | Refuses passwords found in known data breaches, at sign-up, password change and password reset. See [Leaked passwords](#leaked-passwords). |
+| Allow two-factor (`twoFactor`) | on | `AUTH_ALLOW_TWO_FACTOR` | Users may turn on two-factor sign-in. Off stops new enrolments only. See [Two-factor sign-in](#two-factor-sign-in). |
+
+Things to know:
+
+- At least one sign-in method must stay on: email and password, or Google or
+  GitHub with their keys set. A change that would leave none is refused with
+  `400 Keep at least one sign-in method on: email and password, or a configured Google or GitHub app`.
+- Google, GitHub and Turnstile switch off when their keys are missing,
+  whatever the stored setting says. `GET /api/settings/auth` shows both the
+  stored `settings` and the `effective` values.
+- A change applies at once in the API process that saved it. Every other API
+  process re-reads the settings every 15 seconds, so a change reaches all of
+  them within 15 seconds.
+- Better Auth fixes its options when it is built. When the settings change,
+  each API process builds a new Better Auth instance with the new options.
+  Sessions are stored in the database, so nobody is signed out.
+- The domain and sign-up rules are checked when an account is created. They
+  never remove or block existing accounts.
+- Only a signed-in platform admin (or the service key) can read or change
+  these settings. API keys get `403`, even an admin's, so a leaked key cannot
+  open sign-up.
+- Only the fields an admin changed are stored. The others keep following
+  their environment variables.
+- A Google or GitHub address the provider has not verified cannot pass an
+  allowed-domains list or an invitation.
+- The service key's system address (`AUTH_SYSTEM_EMAIL`) cannot be used to
+  create an account, and the allowed-domains list also applies to people
+  added through `POST /api/tenants/current/members` and
+  `POST /api/auth/register`.
+- Every change is logged as `platform.auth_settings_updated` with the changed
+  fields, their new values and how the admin was signed in.
+- Client secrets and the Turnstile secret key are never stored in the
+  database. They only come from the environment.
+
+The sign-in page reads the public part of these settings from
+`GET /api/auth/config`, which needs no authentication:
+
+```json
+{
+  "appName": "Rinci Hub",
+  "methods": { "emailPassword": true, "google": false, "github": true },
+  "signUp": false,
+  "needsSetup": false,
+  "firstUserBecomesAdmin": false,
+  "requireEmailVerification": true,
+  "allowedEmailDomains": ["acme.com"],
+  "twoFactor": true,
+  "turnstileSiteKey": "0x4AAAAAAA..."
+}
+```
+
+`turnstileSiteKey` is `null` when Turnstile is off. While `needsSetup` is
+`true`, `methods.emailPassword` and `signUp` are always `true`, so the first
+account can be created.
+
+### Leaked passwords
+
+With `blockLeakedPasswords` on, Better Auth's HaveIBeenPwned plugin checks
+each new password against the Pwned Passwords range API. It uses k-anonymity:
+the API computes the SHA-1 hash of the password and sends only its first five
+characters to `https://api.pwnedpasswords.com/range/<prefix>`. The password
+and the full hash never leave the server.
+
+The API needs outbound HTTPS to `api.pwnedpasswords.com`. If that request
+fails, the sign-up or password change fails too (Better Auth answers `500`),
+so do not turn this on where the API has no internet access. A refused
+password gets `400 This password appears in a known data breach. Choose a different one.`
+
+### Cloudflare Turnstile
+
+Turnstile is Cloudflare's check that a request comes from a person. With it
+on, these requests must carry a Turnstile token in the `x-captcha-response`
+header:
+
+- `POST /api/identity/sign-in/email`
+- `POST /api/identity/sign-up/email`
+- `POST /api/identity/request-password-reset`
+
+A missing token gets `400 Missing CAPTCHA response`. The API checks each token
+with Cloudflare (`https://challenges.cloudflare.com/turnstile/v0/siteverify`),
+so it needs outbound HTTPS to that host. Google and GitHub sign-in are not
+checked. Scripts that sign in with email and password must solve the check
+too, so give them API keys instead.
+
+Set it up:
+
+1. In the Cloudflare dashboard, open Turnstile and add a widget
+   [unverified: menu names in the Cloudflare dashboard; they are not part of
+   this repository].
+2. Give it a name and add the hostname people use to open the dashboard, for
+   example `hub.example.com` (the host of `PUBLIC_URL`). Add each hostname
+   the sign-in page is served from. For local testing add `localhost`
+   [unverified: whether Cloudflare accepts `localhost` as a hostname, or
+   whether you should use its published test keys instead].
+3. Choose the widget mode. "Managed" is Cloudflare's default
+   [unverified: Cloudflare's current default mode].
+4. Create the widget and copy the site key and the secret key.
+5. Put them in the API's environment and restart the API (for Compose:
+   `docker compose up -d api`):
+
+   ```bash
+   TURNSTILE_SITE_KEY=your-site-key
+   TURNSTILE_SECRET_KEY=your-secret-key
+   ```
+
+6. The `turnstile` setting is on by default once both keys are set. Turn it
+   off or on again in the sign-in settings.
+
+The sign-in page loads the widget with the site key from `GET /api/auth/config`
+and sends the token in the header [unverified: the sign-in page is being
+built; check that it loads Cloudflare's script from
+`challenges.cloudflare.com`, and allow that host if you add a Content
+Security Policy].
+
+## First run: the admin account
+
+A fresh install has no accounts. The system user behind `SERVICE_KEY` does
+not count. Until the first account exists, `GET /api/auth/config` answers
+`needsSetup: true`, and the site shows "Create the admin account" instead of
+the normal sign-in page [unverified: the page text is being built].
+
+- The first account can always be created, even when sign-up is closed or
+  email and password sign-in is off. The allowed email domains still apply.
+- With `AUTH_FIRST_USER_ADMIN=true` (the default), the first account becomes
+  a platform admin (`users.role = 'admin'`) and its email counts as
+  verified, so it does not wait for a verification email.
+- It becomes `owner` of the `default` tenant, like `promote-admin.ts` does.
+- Once any account exists, the install never goes back to setup mode.
+
+Security: whoever creates the first account becomes the platform admin.
+Create it right after you start the hub, before the site is reachable by
+anyone else. If you cannot, set `AUTH_FIRST_USER_ADMIN=false` and use
+`promote-admin.ts` (see [self-hosting](self-hosting.md#first-admin)).
+
+`promote-admin.ts` still works for every other case: a second admin, an
+install with `AUTH_FIRST_USER_ADMIN=false`, or making an admin an owner of
+the `default` tenant.
+
+## Two-factor sign-in
+
+People can protect their own account with a second factor: a time-based code
+(TOTP) from an authenticator app, with backup codes as a fallback. There is
+no email or SMS code.
+
+For users:
+
+1. Sign in, open your account settings and turn on two-factor sign-in
+   [unverified: where the dashboard puts this control]. Enter your password.
+2. Scan the QR code with an authenticator app, then type the 6-digit code it
+   shows to finish.
+3. Save the backup codes somewhere safe. Each one works once.
+   The hub has no route for an admin to turn off another person's
+   two-factor. Losing both the app and the codes locks you out of email and
+   password sign-in.
+4. From now on, after your password the sign-in page asks for a code from
+   the app, or a backup code.
+
+You can create new backup codes or turn two-factor off later. Both ask for
+your password. Setting it up needs a password too, so an account that only
+signs in with Google or GitHub cannot turn it on. The second factor is asked
+for at email and password sign-in only. Google and GitHub sign-in do not ask
+for it (Better Auth 1.7.30 behaviour).
+
+For admins: the `twoFactor` setting (`AUTH_ALLOW_TWO_FACTOR`) only controls
+whether people can turn it on. When it is off, `/two-factor/enable` answers
+`403 Two-factor sign-in is turned off on this install`. People who already
+use two-factor keep it and are still asked for a code. Their secrets are
+stored encrypted in the `auth_two_factors` table.
 
 ## API keys
 
@@ -317,9 +521,11 @@ There are two kinds of roles.
 | `service` | The service key's user. Platform admin. |
 | `user` | Everyone else. |
 
-Platform admins can act on any tenant, set platform-only tenant settings and
-change platform email provider routing. Self-hosters make the first one with
-`promote-admin.ts` (see [self-hosting](self-hosting.md)).
+Platform admins can act on any tenant, set platform-only tenant settings,
+change platform email provider routing and change the
+[sign-in settings](#sign-in-settings). On a fresh install the first account
+becomes one (see [First run](#first-run-the-admin-account)). Make more with
+`promote-admin.ts` (see [self-hosting](self-hosting.md#first-admin)).
 
 **Tenant role** (per membership): `owner`, `admin` or `member`. Ranks are
 `member` < `admin` < `owner`; "admin" below means `admin` or `owner`.
@@ -340,6 +546,7 @@ change platform email provider routing. Self-hosters make the first one with
 | Grant or take away `owner` | | | yes | yes |
 | Tenant status, limits, platform provider and platform AI access, ad-hoc SMTP | | | | yes |
 | Platform email provider routing | | | | yes |
+| Sign-in settings | | | | yes |
 | List every tenant (`GET /api/tenants?all=true`) | | | | yes |
 
 An API key acts with its owner's tenant role, so an admin's key with the

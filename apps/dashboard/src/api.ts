@@ -502,6 +502,46 @@ export type ServiceCallInput = {
   body?: string;
 };
 
+/** Install-wide sign-in settings (GET/PUT /settings/auth, platform admins). */
+export type AuthSettings = {
+  emailPassword: boolean;
+  signUp: boolean;
+  google: boolean;
+  github: boolean;
+  requireEmailVerification: boolean;
+  /** Only these domains may create accounts; empty means any. */
+  allowedEmailDomains: string[];
+  blockLeakedPasswords: boolean;
+  turnstile: boolean;
+  /** Users may turn on two-factor sign-in. */
+  twoFactor: boolean;
+};
+
+export type AuthSettingsView = {
+  /** What is stored: the env defaults until an admin changes them. */
+  settings: AuthSettings;
+  /** What applies once unconfigured integrations are switched off. */
+  effective: AuthSettings;
+  /** Which integrations have their keys set in the environment. */
+  integrations: { google: boolean; github: boolean; turnstile: boolean };
+  /** The env defaults. */
+  defaults: AuthSettings;
+};
+
+/** Public sign-in options of this install (GET /auth/config). */
+export type AuthPublicConfig = {
+  appName: string;
+  methods: { emailPassword: boolean; google: boolean; github: boolean };
+  signUp: boolean;
+  needsSetup: boolean;
+  firstUserBecomesAdmin: boolean;
+  requireEmailVerification: boolean;
+  allowedEmailDomains: string[];
+  /** Whether users may turn on two-factor sign-in. */
+  twoFactor: boolean;
+  turnstileSiteKey: string | null;
+};
+
 export type ServiceCallResult = {
   status: number;
   statusText: string;
@@ -883,6 +923,23 @@ export class ApiClient {
 
   cancelWorkflowRun(runId: string) {
     return this.json<{ cancelled: boolean }>(this.client.post(`workflows/runs/${runId}/cancel`));
+  }
+
+  // ---------------------------------------------------------------- sign-in
+
+  /** Sign-in settings of the install; platform admins only. */
+  authSettings() {
+    return this.json<AuthSettingsView>(this.client.get("settings/auth"));
+  }
+
+  /** Change only the given fields; refused (400) if no sign-in method would remain. */
+  updateAuthSettings(patch: Partial<AuthSettings>) {
+    return this.json<AuthSettingsView>(this.client.put("settings/auth", { json: patch }));
+  }
+
+  /** Public sign-in options (no sign-in needed). */
+  authConfig() {
+    return this.json<AuthPublicConfig>(this.client.get("auth/config"));
   }
 
   resendEmailEvent(id: string) {

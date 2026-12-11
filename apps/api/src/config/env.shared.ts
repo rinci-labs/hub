@@ -56,8 +56,30 @@ export const EnvSchema = z.object({
     .transform((value) => value.split(",").map((origin) => origin.trim()).filter(Boolean)),
   /** Share the session cookie across subdomains, e.g. "rin.ci" for in.rin.ci + hub.rin.ci. */
   AUTH_COOKIE_DOMAIN: z.string().min(1).optional(),
-  /** Turn off self sign-up with email + password (invitations and social sign-in still work). */
+  /**
+   * Sign-in defaults. Platform admins can change each of these in the
+   * dashboard (Settings > Sign-in); these values apply until they do.
+   */
+  /** Close self sign-up for new accounts (email and social). Invitations still work. */
   AUTH_DISABLE_SIGNUP: EnvBoolean.default(false),
+  /** Allow signing in with email and password. */
+  AUTH_EMAIL_PASSWORD: EnvBoolean.default(true),
+  /** New email + password accounts must confirm their address before signing in. */
+  AUTH_REQUIRE_EMAIL_VERIFICATION: EnvBoolean.default(true),
+  /** Only addresses at these domains may create accounts, e.g. "acme.com,acme.dev". Empty: any. */
+  AUTH_ALLOWED_EMAIL_DOMAINS: z
+    .string()
+    .default("")
+    .transform((value) => value.split(",").map((domain) => domain.trim().toLowerCase()).filter(Boolean)),
+  /** Refuse passwords found in known breaches (HaveIBeenPwned range API; only a hash prefix is sent). */
+  AUTH_BLOCK_LEAKED_PASSWORDS: EnvBoolean.default(false),
+  /** Let users turn on two-factor sign-in with an authenticator app. */
+  AUTH_ALLOW_TWO_FACTOR: EnvBoolean.default(true),
+  /** On an install with no accounts yet, the first account becomes platform admin. */
+  AUTH_FIRST_USER_ADMIN: EnvBoolean.default(true),
+  /** Cloudflare Turnstile keys; with both set, sign-in and sign-up can require a Turnstile check. */
+  TURNSTILE_SITE_KEY: z.string().min(1).optional(),
+  TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
   GITHUB_CLIENT_ID: z.string().min(1).optional(),

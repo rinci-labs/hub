@@ -130,6 +130,11 @@ the verification link in Mailpit.
 
 ### 6. Make yourself platform admin
 
+On an empty database, the first account you create in the dashboard
+becomes platform admin and owner of the `default` tenant (unless
+`AUTH_FIRST_USER_ADMIN=false`). On a database that already has accounts,
+promote yours with:
+
 ```bash
 cd apps/api
 bun run src/db/promote-admin.ts you@example.com

@@ -66,7 +66,7 @@ example), so `git pull` never overwrites them.
 | `colors` | object | see [Colours](#colours) | | The seven brand colours. |
 | `corners` | `"sharp"`, `"soft"` or `"round"` | `"soft"` | | Corner radius scale. `sharp` sets every radius to 0; `round` uses 6 px to 26 px and fully round pills. |
 | `asciiArt` | boolean | `true` | | `false` hides the animated ASCII mark behind the landing hero and the sign-in page. |
-| `landing.enabled` | boolean | `true` | | `false` removes the landing page: signed-out visitors go straight to sign-in. |
+| `landing.enabled` | boolean | `true` (`false` in the self-hosted `hub-web` image, see [Landing page default](#landing-page-default)) | | `false` removes the landing page: signed-out visitors go straight to sign-in. `true` shows it. |
 | `landing.headline` | string | `One API for email, AI and` | 80 characters | First part of the hero headline. |
 | `landing.headlineAccent` | string | `workflows.` | 40 characters | Last words of the headline, drawn in the `signal` colour. If you set `headline` but not `headlineAccent`, the accent is empty. Set it to `""` to have no accent. |
 | `landing.subtext` | string | `Send email, call AI models and run multi-step workflows through one key. Every tenant isolated, every call metered.` | 240 characters | Paragraph under the headline. |
@@ -155,6 +155,26 @@ The stylesheet always applies the dark variants of its components and relies
 on these colours for contrast [unverified: a light theme has not been
 checked visually on every page; review the dashboard after switching].
 
+### Landing page default
+
+The landing page is a public front page for the hosted service. Most
+self-hosted installs do not need it, so the two builds differ:
+
+| Build | Landing page when `landing.enabled` is not set |
+| --- | --- |
+| Hosted dashboard and `bun run build:dashboard` | On |
+| Self-hosted `hub-web` image (`apps/dashboard/Dockerfile`) | Off. The image is built with the build argument `VITE_LANDING=off`. Signed-out visitors go straight to sign-in. |
+
+To show the landing page on a self-hosted install, set
+`"landing": { "enabled": true }` in `branding.json`. No rebuild is needed.
+`branding.example.json` already has `"enabled": true`, so a copy of it turns
+the landing page on; set it to `false` or remove the field if you do not
+want it.
+
+[unverified: the `VITE_LANDING` build argument was being added to
+`apps/dashboard/Dockerfile` and the dashboard code when this was written;
+check both before relying on it.]
+
 ### No landing page
 
 For an internal install where everyone should land on sign-in:
@@ -196,6 +216,7 @@ These are baked into the dashboard image. Edit the files and rebuild `web`
 | Default favicon and touch icon (`/logo.png`), used until `markUrl` replaces them | `apps/dashboard/public/` |
 | The in-app docs (`/#/docs`): five pages rendered from `docs/` | `apps/dashboard/src/docs-page.tsx`, `docs/*.md` |
 | The API address (`VITE_API_BASE_URL`; the Compose image uses `same-origin`) | `apps/dashboard/Dockerfile` build argument |
+| Whether the landing page shows when `landing.enabled` is not set (`VITE_LANDING`; the Compose image uses `off`) | `apps/dashboard/Dockerfile` build argument |
 | Fonts and the ASCII art | the `@rinci/brand` package |
 
 ## Fixed in code

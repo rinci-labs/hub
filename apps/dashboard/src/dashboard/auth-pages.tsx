@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { branding } from "@/branding";
 import { BrandAscii, BrandWordmark } from "@/components/brand";
+import { useTurnstile } from "@/components/turnstile";
 import { useForm, type AnyFieldApi } from "@tanstack/react-form";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -10,10 +11,12 @@ import {
   KeyRoundIcon,
   LogOutIcon,
   MailIcon,
+  ShieldCheckIcon,
   UserPlusIcon,
   XIcon,
 } from "lucide-react";
 import type { AuthSession } from "../api";
+import { authConfigQueryKey, useAuthConfig, type AuthConfig } from "../auth-config";
 import {
   authClient,
   authErrorMessage,
@@ -27,8 +30,10 @@ import { dashboardPagePath } from "./routes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -38,6 +43,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const minPasswordLength = 10;
+const totpLength = 6;
+const signUpClosedText = "Sign-up is closed. Ask an admin for an invitation.";
 
 function brandDelay(ms: number) {
   return { "--brand-delay": `${ms}ms` } as React.CSSProperties;
@@ -45,6 +52,12 @@ function brandDelay(ms: number) {
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
+}
+
+/** "a", "a or b", "a, b or c". */
+function orList(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
 }
 
 /** Better Auth error codes appended to callback URLs, in plain words. */
@@ -63,7 +76,15 @@ function callbackErrorText(code: string): string {
   }
 }
 
-/** Centered card shared by the sign-in, reset and invite pages. */
+/** Load the cookie session Better Auth just created and hand it to the app. */
+async function finishCookieSignIn(onLogin: (session: AuthSession) => void): Promise<void> {
+  sessionStorage.removeItem(tokenKey);
+  const session = await loadSession(null);
+  rememberTenant(session);
+  onLogin(session);
+}
+
+/** Centered card shared by the sign-in, setup, reset and invite pages. */
 function AuthShell({
   eyebrow,
   title,
@@ -102,6 +123,22 @@ function AuthShell({
   );
 }
 
+/** Placeholder card while the install's sign-in options load. */
+function AuthLoading() {
+  return (
+    <AuthShell description={<Skeleton className="h-4 w-3/4" />} eyebrow="Sign in" title={branding.name}>
+      <div aria-busy="true" className="grid gap-3">
+        <span className="sr-only" role="status">
+          Loading sign-in options
+        </span>
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+      </div>
+    </AuthShell>
+  );
+}
+
 function TextField({
   field,
   label,
@@ -109,6 +146,7 @@ function TextField({
   placeholder,
   autoComplete,
   mono,
+  description,
 }: {
   field: AnyFieldApi;
   label: string;
@@ -116,12 +154,15 @@ function TextField({
   placeholder?: string;
   autoComplete?: string;
   mono?: boolean;
+  description?: React.ReactNode;
 }) {
   const invalid = field.state.meta.errors.length > 0;
+  const descriptionId = description ? `${field.name}-description` : undefined;
   return (
     <Field data-invalid={invalid}>
       <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
       <Input
+        aria-describedby={descriptionId}
         aria-invalid={invalid}
         autoComplete={autoComplete}
         className={mono ? "h-10 font-mono text-sm" : "h-10"}
@@ -132,6 +173,11 @@ function TextField({
         type={type}
         value={String(field.state.value ?? "")}
       />
+      {description ? (
+        <FieldDescription className="text-xs text-dim" id={descriptionId}>
+          {description}
+        </FieldDescription>
+      ) : null}
       <FieldError errors={field.state.meta.errors} />
     </Field>
   );
@@ -155,6 +201,34 @@ function Notice({ children }: { children: React.ReactNode }) {
   );
 }
 
+function SubmitButton({
+  disabled,
+  icon,
+  busy,
+  label,
+  busyLabel,
+  variant,
+}: {
+  disabled: boolean;
+  icon: React.ReactNode;
+  busy: boolean;
+  label: string;
+  busyLabel: string;
+  variant?: "secondary";
+}) {
+  return (
+    <Button
+      className="pixel-type h-10 text-[12px]"
+      disabled={disabled || busy}
+      type="submit"
+      {...(variant ? { variant } : {})}
+    >
+      {icon}
+      {busy ? busyLabel : label}
+    </Button>
+  );
+}
+
 const requireEmail = ({ value }: { value: string }) =>
   /^\S+@\S+\.\S+$/.test(value.trim()) ? undefined : "Enter a valid email.";
 const requirePassword = ({ value }: { value: string }) =>
@@ -162,9 +236,26 @@ const requirePassword = ({ value }: { value: string }) =>
     ? undefined
     : `Use at least ${minPasswordLength} characters.`;
 
+/** Submit handler for the forms below: no native submit, no bubbling. */
+function submitWith(handleSubmit: () => Promise<unknown>) {
+  return (event: React.FormEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void handleSubmit();
+  };
+}
+
 // ---------------------------------------------------------------- social
 
-function SocialButtons({ returnHash }: { returnHash: string }) {
+function SocialButtons({
+  returnHash,
+  google,
+  github,
+}: {
+  returnHash: string;
+  google: boolean;
+  github: boolean;
+}) {
   const [pending, setPending] = useState<"google" | "github" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -185,26 +276,31 @@ function SocialButtons({ returnHash }: { returnHash: string }) {
     }
   }
 
+  if (!google && !github) return null;
   return (
     <div className="grid gap-2">
-      <Button
-        className="h-10"
-        disabled={pending !== null}
-        onClick={() => void start("google")}
-        type="button"
-        variant="outline"
-      >
-        {pending === "google" ? "Redirecting..." : "Continue with Google"}
-      </Button>
-      <Button
-        className="h-10"
-        disabled={pending !== null}
-        onClick={() => void start("github")}
-        type="button"
-        variant="outline"
-      >
-        {pending === "github" ? "Redirecting..." : "Continue with GitHub"}
-      </Button>
+      {google ? (
+        <Button
+          className="h-10"
+          disabled={pending !== null}
+          onClick={() => void start("google")}
+          type="button"
+          variant="outline"
+        >
+          {pending === "google" ? "Redirecting..." : "Continue with Google"}
+        </Button>
+      ) : null}
+      {github ? (
+        <Button
+          className="h-10"
+          disabled={pending !== null}
+          onClick={() => void start("github")}
+          type="button"
+          variant="outline"
+        >
+          {pending === "github" ? "Redirecting..." : "Continue with GitHub"}
+        </Button>
+      ) : null}
       <ErrorAlert message={error} />
     </div>
   );
@@ -214,16 +310,21 @@ function SocialButtons({ returnHash }: { returnHash: string }) {
 
 function EmailSignInForm({
   returnHash,
+  turnstileSiteKey,
   onLogin,
   onForgot,
+  onTwoFactor,
 }: {
   returnHash: string;
+  turnstileSiteKey: string | null;
   onLogin: (session: AuthSession) => void;
   onForgot: (email: string) => void;
+  onTwoFactor: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [unverified, setUnverified] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
+  const captcha = useTurnstile(turnstileSiteKey);
   const form = useForm({
     defaultValues: { email: "", password: "" },
     onSubmit: async ({ value }) => {
@@ -231,24 +332,29 @@ function EmailSignInForm({
       setUnverified(null);
       setResent(false);
       const email = value.email.trim();
-      const { error: authError } = await authClient.signIn.email({
+      const { data, error: authError } = await authClient.signIn.email({
         email,
         password: value.password,
         callbackURL: dashboardUrl(returnHash),
+        fetchOptions: { headers: captcha.headers() },
       });
+      captcha.reset();
       if (authError) {
-        if (authError.status === 403) {
+        // 403 also answers a failed captcha (VERIFICATION_FAILED); only an
+        // unverified address gets the resend prompt.
+        if (authError.status === 403 && (!authError.code || authError.code === "EMAIL_NOT_VERIFIED")) {
           setUnverified(email);
           return;
         }
         setError(authErrorMessage(authError, "Sign-in failed"));
         return;
       }
+      if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+        onTwoFactor();
+        return;
+      }
       try {
-        sessionStorage.removeItem(tokenKey);
-        const session = await loadSession(null);
-        rememberTenant(session);
-        onLogin(session);
+        await finishCookieSignIn(onLogin);
       } catch (err) {
         setError(errorText(err, "Could not load your account"));
       }
@@ -267,13 +373,7 @@ function EmailSignInForm({
   });
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void form.handleSubmit();
-      }}
-    >
+    <form onSubmit={submitWith(form.handleSubmit)}>
       <FieldGroup>
         <form.Field name="email" validators={{ onChange: requireEmail }}>
           {(field) => (
@@ -318,6 +418,7 @@ function EmailSignInForm({
             </Field>
           )}
         </form.Field>
+        {captcha.widget}
         <ErrorAlert message={error} />
         {unverified ? (
           <Alert>
@@ -347,14 +448,13 @@ function EmailSignInForm({
         ) : null}
         <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className="pixel-type h-10 text-[12px]"
-              disabled={!canSubmit || Boolean(isSubmitting)}
-              type="submit"
-            >
-              <MailIcon data-icon="inline-start" />
-              {isSubmitting ? "Signing in..." : "Sign in"}
-            </Button>
+            <SubmitButton
+              busy={Boolean(isSubmitting)}
+              busyLabel="Signing in..."
+              disabled={!canSubmit || !captcha.ready}
+              icon={<MailIcon data-icon="inline-start" />}
+              label="Sign in"
+            />
           )}
         </form.Subscribe>
       </FieldGroup>
@@ -362,46 +462,103 @@ function EmailSignInForm({
   );
 }
 
-function SignUpForm({ returnHash }: { returnHash: string }) {
+function allowedDomainsHint(domains: string[]): string | null {
+  if (domains.length === 0) return null;
+  return `Use an email address at ${orList(domains)}.`;
+}
+
+/**
+ * Name, email and password. With email verification on, ends on a "check
+ * your email" notice; otherwise the new account is signed in at once.
+ */
+function SignUpForm({
+  returnHash,
+  config,
+  onLogin,
+  onCreated,
+  afterNotice,
+}: {
+  returnHash: string;
+  config: AuthConfig;
+  onLogin: (session: AuthSession) => void;
+  onCreated?: () => void;
+  afterNotice?: React.ReactNode;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [adminCreated, setAdminCreated] = useState(false);
+  const captcha = useTurnstile(config.turnstileSiteKey);
+  const domainsHint = allowedDomainsHint(config.allowedEmailDomains);
   const form = useForm({
     defaultValues: { name: "", email: "", password: "" },
     onSubmit: async ({ value }) => {
       setError(null);
       const email = value.email.trim();
-      const { error: authError } = await authClient.signUp.email({
+      const { data, error: authError } = await authClient.signUp.email({
         name: value.name.trim(),
         email,
         password: value.password,
         // The verification link signs the user in and lands here.
         callbackURL: dashboardUrl(returnHash),
+        fetchOptions: { headers: captcha.headers() },
       });
+      captcha.reset();
       if (authError) {
         setError(authErrorMessage(authError, "Sign-up failed"));
+        return;
+      }
+      onCreated?.();
+      // Without verification Better Auth signs the new account in (it returns a token).
+      if (!config.requireEmailVerification && data?.token) {
+        try {
+          await finishCookieSignIn(onLogin);
+        } catch (err) {
+          setError(errorText(err, "Your account was created, but loading it failed. Sign in to continue."));
+        }
+        return;
+      }
+      // The first admin's address counts as verified (the API marks it so):
+      // sign straight in instead of waiting for an email that isn't needed.
+      if (config.needsSetup && config.firstUserBecomesAdmin) {
+        const signIn = await authClient.signIn.email({ email, password: value.password });
+        if (!signIn.error) {
+          try {
+            await finishCookieSignIn(onLogin);
+            return;
+          } catch {
+            // Fall through to the sign-in prompt below.
+          }
+        }
+        setAdminCreated(true);
         return;
       }
       setSentTo(email);
     },
   });
 
+  if (adminCreated) {
+    return (
+      <div className="grid gap-4">
+        <Notice>Your admin account is ready. Sign in with the email and password you just chose.</Notice>
+        {afterNotice}
+      </div>
+    );
+  }
+
   if (sentTo) {
     return (
-      <Notice>
-        Check your email to verify your account. We sent a link to {sentTo};
-        opening it signs you in.
-      </Notice>
+      <div className="grid gap-4">
+        <Notice>
+          Check your email to verify your account. We sent a link to {sentTo};
+          opening it signs you in.
+        </Notice>
+        {afterNotice}
+      </div>
     );
   }
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void form.handleSubmit();
-      }}
-    >
+    <form onSubmit={submitWith(form.handleSubmit)}>
       <FieldGroup>
         <form.Field
           name="name"
@@ -417,6 +574,7 @@ function SignUpForm({ returnHash }: { returnHash: string }) {
           {(field) => (
             <TextField
               autoComplete="email"
+              description={domainsHint}
               field={field}
               label="Email"
               placeholder="you@example.com"
@@ -435,6 +593,7 @@ function SignUpForm({ returnHash }: { returnHash: string }) {
             />
           )}
         </form.Field>
+        {captcha.widget}
         <ErrorAlert message={error} />
         <form.Subscribe
           selector={(state) => [state.canSubmit, state.isSubmitting, state.values]}
@@ -446,14 +605,13 @@ function SignUpForm({ returnHash }: { returnHash: string }) {
               current.email.trim() &&
               current.password.length >= minPasswordLength;
             return (
-              <Button
-                className="pixel-type h-10 text-[12px]"
-                disabled={!canSubmit || Boolean(isSubmitting) || !filled}
-                type="submit"
-              >
-                <UserPlusIcon data-icon="inline-start" />
-                {isSubmitting ? "Creating..." : "Create account"}
-              </Button>
+              <SubmitButton
+                busy={Boolean(isSubmitting)}
+                busyLabel="Creating..."
+                disabled={!canSubmit || !filled || !captcha.ready}
+                icon={<UserPlusIcon data-icon="inline-start" />}
+                label="Create account"
+              />
             );
           }}
         </form.Subscribe>
@@ -462,9 +620,16 @@ function SignUpForm({ returnHash }: { returnHash: string }) {
   );
 }
 
-function ForgotPasswordForm({ initialEmail }: { initialEmail: string }) {
+function ForgotPasswordForm({
+  initialEmail,
+  turnstileSiteKey,
+}: {
+  initialEmail: string;
+  turnstileSiteKey: string | null;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const captcha = useTurnstile(turnstileSiteKey);
   const form = useForm({
     defaultValues: { email: initialEmail },
     onSubmit: async ({ value }) => {
@@ -473,7 +638,9 @@ function ForgotPasswordForm({ initialEmail }: { initialEmail: string }) {
       const { error: authError } = await authClient.requestPasswordReset({
         email,
         redirectTo: dashboardUrl(resetPasswordPath),
+        fetchOptions: { headers: captcha.headers() },
       });
+      captcha.reset();
       if (authError) {
         setError(authErrorMessage(authError, "Could not send the reset email"));
         return;
@@ -491,13 +658,7 @@ function ForgotPasswordForm({ initialEmail }: { initialEmail: string }) {
   }
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void form.handleSubmit();
-      }}
-    >
+    <form onSubmit={submitWith(form.handleSubmit)}>
       <FieldGroup>
         <form.Field name="email" validators={{ onChange: requireEmail }}>
           {(field) => (
@@ -510,19 +671,147 @@ function ForgotPasswordForm({ initialEmail }: { initialEmail: string }) {
             />
           )}
         </form.Field>
+        {captcha.widget}
         <ErrorAlert message={error} />
         <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className="pixel-type h-10 text-[12px]"
-              disabled={!canSubmit || Boolean(isSubmitting)}
-              type="submit"
-            >
-              <MailIcon data-icon="inline-start" />
-              {isSubmitting ? "Sending..." : "Send reset link"}
-            </Button>
+            <SubmitButton
+              busy={Boolean(isSubmitting)}
+              busyLabel="Sending..."
+              disabled={!canSubmit || !captcha.ready}
+              icon={<MailIcon data-icon="inline-start" />}
+              label="Send reset link"
+            />
           )}
         </form.Subscribe>
+      </FieldGroup>
+    </form>
+  );
+}
+
+/**
+ * Second step for accounts with two-factor sign-in: a code from the
+ * authenticator app, or one of the backup codes. Better Auth keeps the
+ * pending sign-in in a short-lived cookie between the two steps.
+ */
+function TwoFactorForm({
+  onLogin,
+  onCancel,
+}: {
+  onLogin: (session: AuthSession) => void;
+  onCancel: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const form = useForm({
+    defaultValues: { code: "", backup: false, trustDevice: false },
+    onSubmit: async ({ value }) => {
+      setError(null);
+      const code = value.code.trim();
+      const { error: authError } = value.backup
+        ? await authClient.twoFactor.verifyBackupCode({ code, trustDevice: value.trustDevice })
+        : await authClient.twoFactor.verifyTotp({ code, trustDevice: value.trustDevice });
+      if (authError) {
+        setError(authErrorMessage(authError, "That code did not work. Try again."));
+        return;
+      }
+      try {
+        await finishCookieSignIn(onLogin);
+      } catch (err) {
+        setError(errorText(err, "Could not load your account"));
+      }
+    },
+  });
+
+  return (
+    <form onSubmit={submitWith(form.handleSubmit)}>
+      <FieldGroup>
+        <form.Subscribe selector={(state) => state.values.backup}>
+          {(backup) => (
+            <form.Field name="code">
+              {(field) => (
+                <Field>
+                  <FieldLabel htmlFor="two-factor-code">
+                    {backup ? "Backup code" : "Authentication code"}
+                  </FieldLabel>
+                  <Input
+                    autoComplete={backup ? "off" : "one-time-code"}
+                    className="h-10 font-mono text-sm tracking-widest"
+                    id="two-factor-code"
+                    inputMode={backup ? "text" : "numeric"}
+                    maxLength={backup ? 64 : totpLength}
+                    onBlur={field.handleBlur}
+                    onChange={(event) =>
+                      field.handleChange(
+                        backup
+                          ? event.target.value
+                          : event.target.value.replace(/\D/g, "").slice(0, totpLength),
+                      )
+                    }
+                    placeholder={backup ? "xxxxx-xxxxx" : "123456"}
+                    value={field.state.value}
+                  />
+                  <FieldDescription className="text-xs text-dim">
+                    {backup
+                      ? "Each backup code works once."
+                      : `Enter the ${totpLength}-digit code from your authenticator app.`}
+                  </FieldDescription>
+                </Field>
+              )}
+            </form.Field>
+          )}
+        </form.Subscribe>
+        <form.Field name="trustDevice">
+          {(field) => (
+            <div className="flex items-center gap-2.5">
+              <Checkbox
+                aria-labelledby="two-factor-trust"
+                checked={field.state.value}
+                onCheckedChange={(checked) => field.handleChange(checked)}
+              />
+              <span className="text-sm" id="two-factor-trust">
+                Trust this device for 30 days
+              </span>
+            </div>
+          )}
+        </form.Field>
+        <ErrorAlert message={error} />
+        <form.Subscribe
+          selector={(state) => [state.isSubmitting, state.values.code, state.values.backup] as const}
+        >
+          {([isSubmitting, code, backup]) => (
+            <SubmitButton
+              busy={isSubmitting}
+              busyLabel="Verifying..."
+              disabled={backup ? !code.trim() : code.length !== totpLength}
+              icon={<ShieldCheckIcon data-icon="inline-start" />}
+              label="Verify"
+            />
+          )}
+        </form.Subscribe>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-dim">
+          <form.Subscribe selector={(state) => state.values.backup}>
+            {(backup) => (
+              <button
+                className="underline-offset-4 hover:text-paper hover:underline"
+                onClick={() => {
+                  setError(null);
+                  form.setFieldValue("code", "");
+                  form.setFieldValue("backup", !backup);
+                }}
+                type="button"
+              >
+                {backup ? "Use your authenticator app" : "Use a backup code"}
+              </button>
+            )}
+          </form.Subscribe>
+          <button
+            className="underline-offset-4 hover:text-paper hover:underline"
+            onClick={onCancel}
+            type="button"
+          >
+            Back to sign in
+          </button>
+        </div>
       </FieldGroup>
     </form>
   );
@@ -547,13 +836,7 @@ function TokenSignInForm({ onLogin }: { onLogin: (session: AuthSession) => void 
   });
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void form.handleSubmit();
-      }}
-    >
+    <form onSubmit={submitWith(form.handleSubmit)}>
       <FieldGroup>
         <form.Field
           name="token"
@@ -578,15 +861,14 @@ function TokenSignInForm({ onLogin }: { onLogin: (session: AuthSession) => void 
           selector={(state) => [state.canSubmit, state.isSubmitting, state.values.token]}
         >
           {([canSubmit, isSubmitting, token]) => (
-            <Button
-              className="pixel-type h-10 text-[12px]"
-              disabled={!canSubmit || Boolean(isSubmitting) || String(token).trim().length < 16}
-              type="submit"
+            <SubmitButton
+              busy={Boolean(isSubmitting)}
+              busyLabel="Checking..."
+              disabled={!canSubmit || String(token).trim().length < 16}
+              icon={<KeyRoundIcon data-icon="inline-start" />}
+              label="Open dashboard"
               variant="secondary"
-            >
-              <KeyRoundIcon data-icon="inline-start" />
-              {isSubmitting ? "Checking..." : "Open dashboard"}
-            </Button>
+            />
           )}
         </form.Subscribe>
       </FieldGroup>
@@ -596,77 +878,86 @@ function TokenSignInForm({ onLogin }: { onLogin: (session: AuthSession) => void 
 
 // ---------------------------------------------------------------- sign-in page
 
-type AuthMode = "sign-in" | "sign-up" | "forgot";
+type AuthMode = "sign-in" | "sign-up" | "forgot" | "two-factor";
+
+const linkClass = "text-paper underline-offset-4 hover:text-signal hover:underline";
 
 /**
- * Sign-in, sign-up and forgot-password forms, social buttons, and the
- * collapsed API-key sign-in. `returnHash` is where email verification and
- * social sign-in bring the browser back to.
+ * Sign-in, sign-up and forgot-password forms, social buttons, the two-factor
+ * step and the collapsed API-key sign-in, each shown only when the install
+ * allows it. `returnHash` is where email verification and social sign-in
+ * bring the browser back to.
  */
 function AuthForms({
+  config,
   onLogin,
   returnHash,
   mode,
   onModeChange,
+  signUpAllowed,
 }: {
+  config: AuthConfig;
   onLogin: (session: AuthSession) => void;
   returnHash: string;
   mode: AuthMode;
   onModeChange: (mode: AuthMode) => void;
+  signUpAllowed: boolean;
 }) {
   const [forgotEmail, setForgotEmail] = useState("");
   const [showToken, setShowToken] = useState(false);
   const [callbackError] = useState(() => readCallbackParam("error"));
+  const { methods } = config;
+  const social = methods.google || methods.github;
 
   useEffect(() => {
     clearCallbackParams();
   }, []);
 
+  if (mode === "two-factor") {
+    return <TwoFactorForm onCancel={() => onModeChange("sign-in")} onLogin={onLogin} />;
+  }
+
   return (
     <div className="grid gap-6">
       {callbackError ? <ErrorAlert message={callbackErrorText(callbackError)} /> : null}
       {mode === "forgot" ? (
-        <ForgotPasswordForm initialEmail={forgotEmail} />
+        <ForgotPasswordForm initialEmail={forgotEmail} turnstileSiteKey={config.turnstileSiteKey} />
       ) : (
         <>
-          <SocialButtons returnHash={returnHash} />
-          <FieldSeparator>
-            or with email
-          </FieldSeparator>
-          {mode === "sign-in" ? (
+          <SocialButtons github={methods.github} google={methods.google} returnHash={returnHash} />
+          {social && methods.emailPassword ? <FieldSeparator>or with email</FieldSeparator> : null}
+          {!methods.emailPassword ? null : mode === "sign-in" ? (
             <EmailSignInForm
               onForgot={(email) => {
                 setForgotEmail(email);
                 onModeChange("forgot");
               }}
               onLogin={onLogin}
+              onTwoFactor={() => onModeChange("two-factor")}
               returnHash={returnHash}
+              turnstileSiteKey={config.turnstileSiteKey}
             />
           ) : (
-            <SignUpForm returnHash={returnHash} />
+            <SignUpForm config={config} onLogin={onLogin} returnHash={returnHash} />
           )}
         </>
       )}
       <p className="text-sm text-dim">
         {mode === "sign-in" ? (
-          <>
-            New to {branding.name}?{" "}
-            <button
-              className="text-paper underline-offset-4 hover:text-signal hover:underline"
-              onClick={() => onModeChange("sign-up")}
-              type="button"
-            >
-              Create an account
-            </button>
-          </>
+          signUpAllowed ? (
+            <>
+              New to {branding.name}?{" "}
+              <button className={linkClass} onClick={() => onModeChange("sign-up")} type="button">
+                Create an account
+              </button>
+            </>
+          ) : (
+            signUpClosedText
+          )
         ) : (
           <>
             {mode === "sign-up" ? "Already have an account? " : "Remembered it? "}
-            <button
-              className="text-paper underline-offset-4 hover:text-signal hover:underline"
-              onClick={() => onModeChange("sign-in")}
-              type="button"
-            >
+            <button className={linkClass} onClick={() => onModeChange("sign-in")} type="button">
               Sign in
             </button>
           </>
@@ -696,49 +987,175 @@ function AuthForms({
   );
 }
 
-const modeCopy: Record<AuthMode, { eyebrow: string; title: string; description: string }> = {
-  "sign-in": {
-    eyebrow: "Sign in",
-    get title() {
-      return branding.name;
-    },
-    description: "Sign in with your email, Google or GitHub.",
-  },
-  "sign-up": {
-    eyebrow: "Create account",
-    get title() {
-      return branding.name;
-    },
-    description: "We'll email you a link to verify your address.",
-  },
-  forgot: {
-    eyebrow: "Reset password",
-    title: "Forgot your password?",
-    description: "Enter your email and we'll send you a reset link.",
-  },
-};
+function methodNames(methods: AuthConfig["methods"]): string[] {
+  return [
+    ...(methods.emailPassword ? ["your email"] : []),
+    ...(methods.google ? ["Google"] : []),
+    ...(methods.github ? ["GitHub"] : []),
+  ];
+}
 
+/** "Sign in with your email, Google or GitHub.", for the methods that are on. */
+function signInDescription(methods: AuthConfig["methods"]): string {
+  const names = methodNames(methods);
+  return names.length > 0 ? `Sign in with ${orList(names)}.` : "Sign in with an API key or service key.";
+}
+
+function signUpDescription(config: AuthConfig): string {
+  if (!config.methods.emailPassword) return `Create an account with ${orList(methodNames(config.methods))}.`;
+  return config.requireEmailVerification
+    ? "We'll email you a link to verify your address."
+    : "Choose a name, email and password.";
+}
+
+function modeCopy(mode: AuthMode, config: AuthConfig): { eyebrow: string; title: string; description: string } {
+  switch (mode) {
+    case "sign-up":
+      return {
+        eyebrow: "Create account",
+        title: branding.name,
+        description: signUpDescription(config),
+      };
+    case "forgot":
+      return {
+        eyebrow: "Reset password",
+        title: "Forgot your password?",
+        description: "Enter your email and we'll send you a reset link.",
+      };
+    case "two-factor":
+      return {
+        eyebrow: "Two-factor sign-in",
+        title: "Enter your code",
+        description: "Your account uses two-factor sign-in.",
+      };
+    default:
+      return { eyebrow: "Sign in", title: branding.name, description: signInDescription(config.methods) };
+  }
+}
+
+/**
+ * The sign-in card. Pass `config` when it is already loaded; otherwise the
+ * page reads it from `GET /api/auth/config`. `invited` keeps sign-up open on
+ * invitation links, which the API accepts even when sign-up is closed.
+ */
 export function SignInPage({
   onLogin,
   returnHash = dashboardPagePath("overview"),
   title,
   description,
+  config: givenConfig,
+  invited = false,
 }: {
   onLogin: (session: AuthSession) => void;
   returnHash?: string;
   title?: string;
   description?: React.ReactNode;
+  config?: AuthConfig;
+  invited?: boolean;
 }) {
   const [mode, setMode] = useState<AuthMode>("sign-in");
-  const copy = modeCopy[mode];
+  const loaded = useAuthConfig({ enabled: !givenConfig });
+  const config = givenConfig ?? loaded.config;
+  if (!config) return <AuthLoading />;
+
+  const copy = modeCopy(mode, config);
+  const custom = mode === "sign-in" || mode === "sign-up";
   return (
     <AuthShell
-      description={mode === "forgot" ? copy.description : (description ?? copy.description)}
+      description={custom ? (description ?? copy.description) : copy.description}
       eyebrow={copy.eyebrow}
-      title={mode === "forgot" ? copy.title : (title ?? copy.title)}
+      title={custom ? (title ?? copy.title) : copy.title}
     >
-      <AuthForms mode={mode} onLogin={onLogin} onModeChange={setMode} returnHash={returnHash} />
+      <AuthForms
+        config={config}
+        mode={mode}
+        onLogin={onLogin}
+        onModeChange={setMode}
+        returnHash={returnHash}
+        signUpAllowed={(config.signUp || invited) && methodNames(config.methods).length > 0}
+      />
     </AuthShell>
+  );
+}
+
+// ---------------------------------------------------------------- first run
+
+/**
+ * Fresh install: no account exists yet. The first account is created here
+ * (the API makes it platform admin when AUTH_FIRST_USER_ADMIN is on).
+ */
+export function SetupPage({
+  config,
+  onLogin,
+  onCreated,
+  onSignIn,
+}: {
+  config: AuthConfig;
+  onLogin: (session: AuthSession) => void;
+  onCreated?: () => void;
+  onSignIn: () => void;
+}) {
+  return (
+    <AuthShell
+      description={
+        config.firstUserBecomesAdmin
+          ? "No accounts exist yet. This first account becomes the admin and manages this install."
+          : "No accounts exist yet. This first account manages this install."
+      }
+      eyebrow="Set up"
+      title="Create the admin account"
+    >
+      <SignUpForm
+        afterNotice={
+          <Button className="pixel-type h-10 text-[12px]" onClick={onSignIn} type="button" variant="outline">
+            Go to sign in
+          </Button>
+        }
+        config={config}
+        onCreated={onCreated}
+        onLogin={onLogin}
+        returnHash={dashboardPagePath("overview")}
+      />
+    </AuthShell>
+  );
+}
+
+/**
+ * What a signed-out visitor sees on a sign-in route: first-run setup while
+ * the install has no account, the sign-in card afterwards.
+ */
+export function SignedOutPage({ onLogin }: { onLogin: (session: AuthSession) => void }) {
+  const queryClient = useQueryClient();
+  const { config } = useAuthConfig();
+  // "created" keeps the setup card (and its "check your email" notice) up
+  // even if the config is refetched meanwhile; "done" moves on to sign-in.
+  const [setup, setSetup] = useState<"auto" | "created" | "done">("auto");
+
+  if (!config) return <AuthLoading />;
+
+  const signedIn = (session: AuthSession) => {
+    void queryClient.invalidateQueries({ queryKey: authConfigQueryKey });
+    onLogin(session);
+  };
+
+  if (setup === "created" || (setup === "auto" && config.needsSetup)) {
+    return (
+      <SetupPage
+        config={config}
+        onCreated={() => setSetup("created")}
+        onLogin={signedIn}
+        onSignIn={() => {
+          setSetup("done");
+          void queryClient.invalidateQueries({ queryKey: authConfigQueryKey });
+        }}
+      />
+    );
+  }
+  return (
+    <SignInPage
+      config={setup === "done" ? { ...config, needsSetup: false } : config}
+      onLogin={signedIn}
+    />
   );
 }
 
@@ -911,6 +1328,7 @@ export function InvitePage({
     return (
       <SignInPage
         description="Sign in or create an account with the email address the invitation was sent to."
+        invited
         onLogin={onSession}
         returnHash={returnHash}
         title="Join a tenant"

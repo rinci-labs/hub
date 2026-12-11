@@ -333,7 +333,7 @@ describe("domain and slug helpers", () => {
     expect(verificationRecordValue("tok123")).toBe("rinci-hub-verify=tok123");
   });
 
-  // BUG: slugify (src/modules/tenants/policy.ts) lowercases and NFKD-normalizes,
+  // Regression test (fixed): slugify (src/modules/tenants/policy.ts) lowercases and NFKD-normalizes,
   // then replaces every non [a-z0-9] run with "-", so the combining accents that
   // NFKD splits off become hyphens inside words: "Société" -> "socie-te",
   // "Müller" -> "mu-ller". The diacritics should be removed (e.g. strip

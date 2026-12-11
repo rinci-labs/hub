@@ -10,6 +10,7 @@ import { AuthRepository } from "./repository";
 import type { AuthModel } from "./schema";
 import type { AuthContext, AuthScope, AuthTenant, AuthUser, TenantRole } from "./types";
 import { isPlatformAdmin } from "./types";
+import { assertNewAccountEmailAllowed } from "../settings/service";
 
 export const TENANT_HEADER = "x-tenant-id";
 
@@ -372,6 +373,7 @@ export class AuthManager {
         "This user already exists. Add them as a member; they can create their own API keys.",
       );
     }
+    if (!existing) assertNewAccountEmailAllowed(input.email);
     const user = await AuthRepository.safe(
       AuthRepository.upsertUser({
         email: input.email,

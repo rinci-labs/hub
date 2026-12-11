@@ -26,6 +26,8 @@ afterEach(() => {
 });
 
 function stubUser(calls: Array<Parameters<typeof AuthRepository.upsertUser>[0]>) {
+  // Existing account: the domain allowlist only applies to new ones.
+  TenantRepository.findUserByEmail = (async (email: string) => ({ id: "user-2", email })) as unknown as typeof TenantRepository.findUserByEmail;
   AuthRepository.upsertUser = (async (input) => {
     calls.push(input);
     return { id: "user-2", email: input.email, name: "Existing Name", role: "user" };

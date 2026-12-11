@@ -5,13 +5,15 @@
  * element with Testing Library for each route.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 
 import type { AuthResponse } from "@/api";
-import { applyBranding, defaultBranding, parseBranding } from "@/branding";
+import type { AuthConfig } from "@/auth-config";
+import { applyBranding, defaultBranding, landingEnabledByDefault, parseBranding } from "@/branding";
 import { tokenKey } from "@/session";
+import { makeAuthConfig } from "./auth-helpers";
 import { json, stubFetch, type FetchCall, type FetchHandler } from "./helpers";
 
 let app: ReactElement | null = null;
@@ -58,6 +60,9 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  // Unmount before clearing the cache: a mounted page would refill it (the
+  // public auth config is cached for a minute) and leak into the next test.
+  cleanup();
   handler = () => undefined;
   applyBranding(defaultBranding);
   (await import("@/providers")).queryClient.clear();
@@ -76,13 +81,27 @@ const meResponse: AuthResponse = {
   platformAdmin: false,
 };
 
-/** Signed out unless `signedIn`: then a stored API key loads `meResponse`. */
-function renderApp(hash: string, { signedIn = false }: { signedIn?: boolean } = {}) {
+/**
+ * Signed out unless `signedIn`: then a stored API key loads `meResponse`.
+ * `authConfig` answers GET /api/auth/config (unanswered: the fallback config).
+ * `extra` answers anything else first.
+ */
+function renderApp(
+  hash: string,
+  {
+    signedIn = false,
+    authConfig,
+    extra,
+  }: { signedIn?: boolean; authConfig?: AuthConfig; extra?: FetchHandler } = {},
+) {
   window.location.hash = hash;
   if (signedIn) sessionStorage.setItem(tokenKey, "hub_stored_token_123");
   calls.length = 0;
   handler = (call) => {
     const p = path(call);
+    const answered = extra?.(call);
+    if (answered) return answered;
+    if (p === "/api/auth/config" && authConfig) return json(authConfig);
     if (p.endsWith("/get-session")) return json(null);
     if (p.endsWith("/api/auth/me")) return signedIn ? json(meResponse) : json({ error: { message: "Unauthorized" } }, 401);
     if (p.endsWith("/api/tenants")) return json({ tenants: [] });
@@ -174,5 +193,67 @@ describe("main.tsx routing", () => {
     expect(window.location.hash).toBe("#/sign-in");
     expect(sessionStorage.getItem(tokenKey)).toBeNull();
     expect(calls.some((call) => path(call).endsWith("/sign-out"))).toBe(true);
+  });
+  it("defaults the landing page off when built with VITE_LANDING=off", () => {
+    expect(landingEnabledByDefault("off")).toBe(false);
+    expect(landingEnabledByDefault(undefined)).toBe(true);
+    expect(landingEnabledByDefault("on")).toBe(true);
+    // The test run does not set VITE_LANDING, like the hosted build.
+    expect(defaultBranding.landing.enabled).toBe(true);
+    // branding.json still decides when it says so.
+    expect(parseBranding({ landing: { enabled: true } }).landing.enabled).toBe(true);
+    expect(parseBranding({}).landing.enabled).toBe(defaultBranding.landing.enabled);
+  });
+
+  it("shows sign-in at the root of a self-hosted build (landing off by default)", async () => {
+    applyBranding({ ...defaultBranding, landing: { ...defaultBranding.landing, enabled: landingEnabledByDefault("off") } });
+    renderApp("#/");
+    expect(await screen.findByRole("region", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryAllByRole("navigation", { name: "Main" }).length).toBe(0);
+  });
+
+  it("shows first-run setup at the root of a fresh self-hosted install", async () => {
+    applyBranding({ ...defaultBranding, landing: { ...defaultBranding.landing, enabled: false } });
+    renderApp("", { authConfig: makeAuthConfig({ needsSetup: true, firstUserBecomesAdmin: true }) });
+    expect(await screen.findByRole("heading", { level: 1, name: "Create the admin account" })).toBeTruthy();
+    expect(screen.queryAllByRole("region", { name: "Sign in" }).length).toBe(0);
+  });
+
+  it("keeps the landing page at the root but shows setup on #/sign-in of a fresh install", async () => {
+    const config = makeAuthConfig({ needsSetup: true });
+    const first = renderApp("", { authConfig: config });
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    await waitFor(() => expect(document.title).toBe("Rinci Hub"));
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    first.unmount();
+
+    renderApp("#/sign-in", { authConfig: config });
+    expect(await screen.findByRole("heading", { level: 1, name: "Create the admin account" })).toBeTruthy();
+  });
+
+  it("opens the dashboard after creating the first account", async () => {
+    applyBranding({ ...defaultBranding, landing: { ...defaultBranding.landing, enabled: false } });
+    let created = false;
+    const { user } = renderApp("", {
+      authConfig: makeAuthConfig({ needsSetup: true, requireEmailVerification: false }),
+      extra: (call) => {
+        const p = path(call);
+        if (p.endsWith("/sign-up/email")) {
+          created = true;
+          return json({ token: "session-token", user: { id: "u-1" } });
+        }
+        if (p.endsWith("/api/auth/me") && created) {
+          return json({ ...meResponse, auth: { method: "session", provider: "better-auth", scopes: ["user"] } });
+        }
+        return undefined;
+      },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Create the admin account" });
+    await user.type(screen.getByLabelText("Name"), "Ada");
+    await user.type(screen.getByLabelText("Email"), "ada@acme.dev");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByRole("navigation", { name: "Dashboard" })).toBeTruthy();
+    expect(window.location.hash).toBe("#/overview");
   });
 });

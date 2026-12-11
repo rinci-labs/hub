@@ -321,6 +321,23 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
     },
     cancelWorkflowRun: async () => ({ cancelled: true }),
     resendEmailEvent: async (id) => ({ queued: true as const, sourceEventId: id }),
+    authSettings: async () => {
+      throw new Error("not stubbed");
+    },
+    updateAuthSettings: async () => {
+      throw new Error("not stubbed");
+    },
+    authConfig: async () => ({
+      appName: "Hub",
+      methods: { emailPassword: true, google: false, github: false },
+      signUp: true,
+      needsSetup: false,
+      firstUserBecomesAdmin: false,
+      requireEmailVerification: false,
+      allowedEmailDomains: [],
+      twoFactor: true,
+      turnstileSiteKey: null,
+    }),
   };
   const fake = {} as Record<string, Mock<(...args: never[]) => unknown>>;
   for (const [name, impl] of Object.entries({ ...defaults, ...overrides })) {

@@ -108,6 +108,8 @@ export const users = pgTable(
     /** Better Auth user fields. */
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
+    /** Set by Better Auth's two-factor plugin once the user has confirmed an authenticator app. */
+    twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     role: userRole("role").notNull().default("user"),
     status: userStatus("status").notNull().default("active"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -318,6 +320,40 @@ export const tenantServiceAccounts = pgTable(
     tenantNameIdx: uniqueIndex("tenant_service_accounts_tenant_name_idx").on(table.tenantId, table.name),
   }),
 );
+
+/** Better Auth two-factor (TOTP) secrets and backup codes, one row per user. */
+export const authTwoFactors = pgTable(
+  "auth_two_factors",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    verified: boolean("verified").notNull().default(true),
+    failedVerificationCount: integer("failed_verification_count").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  },
+  (table) => ({
+    userIdx: uniqueIndex("auth_two_factors_user_idx").on(table.userId),
+    secretIdx: index("auth_two_factors_secret_idx").on(table.secret),
+  }),
+);
+
+/** Settings that apply to the whole install, edited by platform admins. One row per area. */
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$defaultFn(() => new Date())
+    .notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+});
 
 /** One metered unit of work, for every channel: an email, an AI call, a task, a workflow run. */
 export const usageRecords = pgTable(
@@ -758,6 +794,8 @@ export const schema = {
   tenantEmailProviders,
   tenantAiProviders,
   tenantServiceAccounts,
+  authTwoFactors,
+  platformSettings,
   usageRecords,
   workflows,
   workflowRuns,
