@@ -17,13 +17,43 @@ this page could not confirm from the repository are marked
 | --- | --- | --- |
 | `postgres` | `postgres:17-alpine` | Database `hub`, user `hub`. Data in the `postgres-data` volume. |
 | `valkey` | `valkey/valkey:8-alpine` | Queues, schedules, rate-limit counters and the email routing setting. Append-only file (AOF) persistence in the `valkey-data` volume. Valkey speaks the Redis protocol. |
-| `migrate` | `rinci-hub-api` (built from `apps/api/Dockerfile`) | Runs once: applies database migrations and converts legacy queue schedules, then exits. `api` and `worker` start only if it succeeds. |
-| `api` | `rinci-hub-api` | The HTTP API on port 3000 inside the Compose network. Health-checked on `/live` every 10 s. |
-| `worker` | `rinci-hub-api` | Background jobs: email delivery, tasks and webhooks, workflow runs. |
-| `web` | `rinci-hub-web` (built from `apps/dashboard/Dockerfile`) | Caddy. Serves the dashboard at `/`, your branding at `/branding/`, and proxies `/api/*`, `/health`, `/live`, `/openapi` and `/openapi/*` to the API. Starts after `api` is healthy. |
+| `migrate` | `ghcr.io/rinci-labs/hub-api` (from `apps/api/Dockerfile`) | Runs once: applies database migrations and converts legacy queue schedules, then exits. `api` and `worker` start only if it succeeds. |
+| `api` | `ghcr.io/rinci-labs/hub-api` | The HTTP API on port 3000 inside the Compose network. Health-checked on `/live` every 10 s. |
+| `worker` | `ghcr.io/rinci-labs/hub-api` | Background jobs: email delivery, tasks and webhooks, workflow runs. |
+| `web` | `ghcr.io/rinci-labs/hub-web` (from `apps/dashboard/Dockerfile`) | Caddy. Serves the dashboard at `/`, your branding at `/branding/`, and proxies `/api/*`, `/health`, `/live`, `/openapi` and `/openapi/*` to the API. Starts after `api` is healthy. |
 | `mailpit` | `axllent/mailpit:latest` | Optional (`--profile mail-test`). Catches every email the hub sends; inbox at `http://localhost:8025`. |
 
 Only `web` (and `mailpit`, when enabled) publish ports on the host.
+
+### Images
+
+The hub's two images are built by the repository's "Release images"
+workflow and published to GitHub's container registry:
+
+| Tag | Meaning |
+| --- | --- |
+| `1.2.3`, `1.2` | A release, and the newest patch of a minor version. |
+| `latest` | The newest release (never a pre-release). Compose's default. |
+| `main` | The newest commit on `main`. Not a release; for testing. |
+| `sha-1a2b3c4` | One exact commit. |
+
+Each published image is built for `linux/amd64` and `linux/arm64`, and comes
+with a software bill of materials (SBOM) and a signed build provenance. To
+check that an image was built from this repository before you run it:
+
+```bash
+gh attestation verify oci://ghcr.io/rinci-labs/hub-api:latest --owner rinci-labs
+gh attestation verify oci://ghcr.io/rinci-labs/hub-web:latest --owner rinci-labs
+```
+
+Pin a release in `.env` (`HUB_VERSION=1.2.3`) so an upgrade happens only
+when you change it. If an image cannot be pulled (for example before the
+first release, or offline), Compose builds it from your checkout instead;
+`--build` always builds from source.
+
+The containers run without Linux capabilities and cannot gain privileges
+(`no-new-privileges`); the API image runs as a non-root user. Caddy, in
+`web`, keeps only the right to bind ports 80 and 443.
 Postgres and Valkey are reachable only inside the Compose network.
 
 One address, `PUBLIC_URL`, serves both the dashboard and the API. The
@@ -81,11 +111,12 @@ real server, see [Email](#email).
 **4. Start the stack.**
 
 ```bash
-docker compose --profile mail-test up -d --build   # with Mailpit
-docker compose up -d --build                       # without Mailpit
+docker compose --profile mail-test up -d   # with Mailpit
+docker compose up -d                       # without Mailpit
 ```
 
-The first build takes a few minutes. `docker compose ps` should show
+Compose pulls the published images; if it has to build them instead, the
+first start takes a few minutes. `docker compose ps` should show
 `migrate` exited with code 0, `api` healthy, and `worker` and `web` running.
 
 **5. Create your account.** Open `http://localhost:8080` and sign up with
@@ -110,7 +141,7 @@ Caddy obtains and renews the TLS certificate itself.
 3. Start with the TLS override, which publishes ports 80, 443 and 443/udp:
 
    ```bash
-   docker compose -f compose.yaml -f compose.tls.yaml up -d --build
+   docker compose -f compose.yaml -f compose.tls.yaml up -d
    ```
 
 Every later `docker compose` command needs the same two `-f` flags. You can
@@ -327,13 +358,15 @@ BullMQ keeps the last 100 completed jobs per queue and failed jobs for
 ## Upgrades
 
 ```bash
-git pull
-docker compose up -d --build     # add the two -f flags if you use compose.tls.yaml
+git pull                         # new compose.yaml and migrations
+# set HUB_VERSION in .env to the new release, then:
+docker compose pull
+docker compose up -d             # add the two -f flags if you use compose.tls.yaml
 ```
 
 What happens:
 
-1. Compose rebuilds `rinci-hub-api` and `rinci-hub-web`.
+1. Compose starts the new `hub-api` and `hub-web` images.
 2. `migrate` runs `bun run src/db/migrate.ts`: it applies pending SQL
    migrations from `apps/api/drizzle/` under a Postgres advisory lock, then
    converts legacy BullMQ repeatable jobs to job schedulers. It is safe to
@@ -345,14 +378,16 @@ Before upgrading, read the release notes and back up Postgres. Migrations
 only go forward: to roll back after a migration ran, restore the backup
 taken before the upgrade and start the older images.
 
-To keep the previous images for a rollback, build each version under its
-own tag:
+To roll back, set `HUB_VERSION` back to the previous release and start
+again (restore the database first if the newer release ran a migration):
 
 ```bash
-HUB_VERSION=2026-01-31 docker compose up -d --build
-# roll back:
-HUB_VERSION=<previous tag> docker compose up -d --no-build
+HUB_VERSION=<previous release> docker compose up -d
 ```
+
+Running from source instead (your own changes, or an unreleased commit):
+`docker compose up -d --build` builds both images from your checkout and
+tags them with `HUB_VERSION`.
 
 ## Monitoring
 

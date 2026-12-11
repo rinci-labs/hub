@@ -30,7 +30,7 @@ You need Docker with Compose v2 and an SMTP server (or the bundled Mailpit test 
 ```bash
 git clone https://github.com/rinci-labs/hub.git && cd hub
 cp .env.selfhost.example .env   # set PUBLIC_URL, the four secrets and SMTP
-docker compose up -d --build    # dashboard and API on http://localhost:8080
+docker compose up -d            # pulls the images; dashboard and API on http://localhost:8080
 ```
 
 HTTPS, the first admin account, backups and upgrades: [self-hosting](docs/self-hosting.md). Kubernetes: [deployment-kubernetes](docs/deployment-kubernetes.md).

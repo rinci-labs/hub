@@ -188,42 +188,47 @@ Widen `api-egress` if your tenants need these.
 
 ## The deploy workflow
 
-`.github/workflows/deploy-api.yaml` ("Deploy API") builds and rolls out the
-API image.
+Images are built by `.github/workflows/release.yml` ("Release images"); see
+[Images](self-hosting.md#images) for the tags. `.github/workflows/deploy-api.yaml`
+("Deploy API") builds nothing: it rolls the cluster onto an image that
+release run already published and attested.
 
-**Trigger:** a push to `main` that changes `apps/api/**`,
-`packages/api-client/**`, `bun.lock`, `infra/kubernetes/hub/**`,
-`infra/kubernetes/mail/**`, `infra/kubernetes/cloudflare/**`,
-`infra/flux/**` or the workflow file. Dashboard-only changes do not trigger
-it.
+**Triggers:**
 
-**Job `build`** (permissions: `contents: read`, `packages: write`):
+- automatically, after "Release images" succeeds for a push to `main`; it
+  deploys `ghcr.io/rinci-labs/hub-api:sha-<7-char commit>` of that commit;
+- by hand from the Actions tab ("Run workflow"), with any tag, e.g. to roll
+  back to `sha-<good>` or a release such as `1.2.3`.
 
-1. Builds `apps/api/Dockerfile` with the repository root as context.
-2. Pushes `ghcr.io/rinci-labs/hub-api:sha-<7-char commit>` and `:latest`,
-   using the GitHub Actions build cache.
-3. Logs in to `ghcr.io` with the user name set in the workflow's `env`
-   and `GHCR_TOKEN`, falling back to the built-in `GITHUB_TOKEN`.
+The workflow is disabled in the repository settings while the hosted
+cluster is off; enable it with `gh workflow enable "Deploy API"`.
 
-**Job `deploy`** (environment `production`, after `build`):
+**Job `deploy`** (environment `production`; permissions `contents: read`,
+`packages: read`, `attestations: read`):
 
-1. Skips every step if the `KUBECONFIG` secret is empty.
-2. Writes the kubeconfig and checks it can patch both Deployments.
-3. `kubectl apply` of `api-configmap.yaml`, `api.yaml`, `api-route.yaml`
+1. Checks out the released commit (for the manifests) and picks the tag.
+   A hand-typed tag may only contain letters, digits, `.`, `_` and `-`.
+2. Verifies the image's GitHub artifact attestation with
+   `gh attestation verify`, so only images built by this repository are
+   deployed.
+3. Skips the cluster steps if the `KUBECONFIG` secret is empty.
+4. Writes the kubeconfig and masks the cluster address in the logs, which
+   are public. Checks it can patch both Deployments.
+5. `kubectl apply` of `api-configmap.yaml`, `api.yaml`, `api-route.yaml`
    and `api-netpol.yaml`.
-4. Re-creates `hub/ghcr-pull-secret` from `GHCR_TOKEN` (fails if it is
+6. Re-creates `hub/ghcr-pull-secret` from `GHCR_TOKEN` (fails if it is
    empty).
-5. `kubectl set image` to the new `sha-` tag for the `api`, `worker` and both
+7. `kubectl set image` to the chosen tag for the `api`, `worker` and both
    `migrate` containers.
-6. `kubectl rollout status` for both Deployments, 120 s each.
+8. `kubectl rollout status` for both Deployments, 120 s each.
 
 ### Required GitHub secrets
 
 | Secret | Required | Used for |
 | --- | --- | --- |
 | `KUBECONFIG` | For deploys (the job is skipped without it) | Base64-encoded kubeconfig for the cluster. |
-| `GHCR_TOKEN` | Yes, for the deploy job | Registry token: pushing the image (else `GITHUB_TOKEN`) and the cluster's pull secret. Needs package read and write. |
-| `GITHUB_TOKEN` | Provided by GitHub | Fallback for the registry login. |
+| `GHCR_TOKEN` | Yes, for the deploy job | The cluster's image pull secret. Needs package read. Not needed once both packages are public. |
+| `GITHUB_TOKEN` | Provided by GitHub | Publishing images (release workflow) and reading them and their attestations (deploy workflow). |
 
 Set these on the `production` environment or the repository. Never paste
 their values into issues, logs or docs.
@@ -271,13 +276,14 @@ kubectl -n hub logs deployment/api-worker -f
 
 ### Flux and the workflow both apply `hub/`
 
-The manifests in Git pin `ghcr.io/rinci-labs/hub-api:latest` with
-`imagePullPolicy: Always`. The workflow then sets a `sha-` tag with
+The manifests in Git pin `ghcr.io/rinci-labs/hub-api:main` with
+`imagePullPolicy: Always` (`main` follows the newest commit on `main`;
+`latest` is kept for releases). The workflow then sets a `sha-` tag with
 `kubectl set image`. On its next reconcile (every 5 minutes), Flux applies
-the Git version again, which sets the image back to `:latest`
+the Git version again, which sets the image back to `:main`
 [unverified: depends on Flux's server-side apply field ownership; check
 with `kubectl -n hub get deploy api -o jsonpath='{..image}'`]. Because
-`latest` is pushed by the same build, this normally runs the same code, but
+`main` is pushed by the same release run, this normally runs the same code, but
 it restarts the pods, and it undoes manual rollbacks done with
 `kubectl`.
 
@@ -285,9 +291,9 @@ it restarts the pods, and it undoes manual rollbacks done with
 
 Choose the path by what went wrong.
 
-**A bad release, no schema change.** Revert the commit on `main`. The
-workflow builds a new image from the reverted code, moves `latest`, and
-rolls out. This is the path that agrees with Flux.
+**A bad release, no schema change.** Revert the commit on `main`. The release
+workflow builds a new image from the reverted code, moves `main`, and the
+deploy workflow rolls it out. This is the path that agrees with Flux.
 
 ```bash
 git revert <bad commit>
@@ -295,7 +301,7 @@ git push origin main
 ```
 
 **Faster, temporary rollback.** Pin a known good image while you fix the
-code. Suspend Flux first, or it puts `:latest` back:
+code. Suspend Flux first, or it puts `:main` back (or run "Deploy API" by hand with `sha-<good>`):
 
 ```bash
 flux suspend kustomization hub-apps

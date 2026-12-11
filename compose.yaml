@@ -2,10 +2,14 @@
 # dashboard behind Caddy. Setup and operations: docs/self-hosting.md
 #
 #   cp .env.selfhost.example .env   # then fill in the secrets
-#   docker compose up -d --build
+#   docker compose up -d
+#
+# The API and web images are pulled from ghcr.io/rinci-labs (tag HUB_VERSION,
+# default "latest"). If an image can't be pulled, Compose builds it from this
+# checkout instead; `docker compose up -d --build` always builds from source.
 #
 # With a domain and automatic HTTPS, add compose.tls.yaml (ports 80/443):
-#   docker compose -f compose.yaml -f compose.tls.yaml up -d --build
+#   docker compose -f compose.yaml -f compose.tls.yaml up -d
 #
 # Optional: `docker compose --profile mail-test up -d` adds Mailpit, a local
 # inbox at http://localhost:8025 that catches every email the hub sends.
@@ -28,8 +32,17 @@ x-hub-env: &hub-env
   BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env (openssl rand -hex 32)}
   TENANT_SECRET_KEY: ${TENANT_SECRET_KEY:?set TENANT_SECRET_KEY in .env (openssl rand -hex 32)}
 
+# Hardening shared by the hub's own containers: no privilege escalation and
+# no Linux capabilities (the API image already runs as a non-root user).
+x-hardened: &hardened
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 x-hub-service: &hub-service
-  image: rinci-hub-api:${HUB_VERSION:-local}
+  <<: *hardened
+  image: ghcr.io/rinci-labs/hub-api:${HUB_VERSION:-latest}
   env_file: .env
   environment: *hub-env
   restart: unless-stopped
@@ -68,10 +81,11 @@ services:
 
   # Applies database migrations and converts legacy queue schedules, then exits.
   migrate:
+    <<: *hardened
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    image: rinci-hub-api:${HUB_VERSION:-local}
+    image: ghcr.io/rinci-labs/hub-api:${HUB_VERSION:-latest}
     command: ["bun", "run", "src/db/migrate.ts"]
     env_file: .env
     environment: *hub-env
@@ -99,7 +113,14 @@ services:
     build:
       context: .
       dockerfile: apps/dashboard/Dockerfile
-    image: rinci-hub-web:${HUB_VERSION:-local}
+    image: ghcr.io/rinci-labs/hub-web:${HUB_VERSION:-latest}
+    security_opt:
+      - no-new-privileges:true
+    # Caddy needs only to bind 80/443 (with compose.tls.yaml).
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
     ports:
