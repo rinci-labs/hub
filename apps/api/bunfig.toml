@@ -1,0 +1,6 @@
+[test]
+# Every API test gets the env the app needs (SERVICE_KEY). Without this a
+# test that reads env passes or fails depending on whether an earlier file
+# in the same run imported tests/support/eden-env.ts, and file order differs
+# between machines.
+preload = ["./tests/support/eden-env.ts"]
