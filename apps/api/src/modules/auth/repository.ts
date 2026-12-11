@@ -89,6 +89,8 @@ export class AuthRepository {
     email: string;
     name?: string | null;
     role?: UserRole;
+    /** Set the name only when the user is new; never rename an existing account. */
+    keepExistingName?: boolean;
   }): Promise<DbUser | null> {
     const db = getDatabase();
     if (!db) return null;
@@ -105,7 +107,7 @@ export class AuthRepository {
       .onConflictDoUpdate({
         target: users.email,
         set: {
-          name: input.name ?? sql`${users.name}`,
+          name: input.keepExistingName ? sql`${users.name}` : (input.name ?? sql`${users.name}`),
           lastSeenAt: new Date(),
           updatedAt: new Date(),
         },

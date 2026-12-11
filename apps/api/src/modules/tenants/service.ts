@@ -267,8 +267,19 @@ export class TenantService {
     const tenant = requireTenantRole(auth, "admin");
     this.assertCanGrant(auth, input.role);
 
-    const user = await AuthRepository.upsertUser({ email: input.email, name: input.name, role: "user" });
+    // A tenant admin may add people, but not rename someone else's account.
+    const user = await AuthRepository.upsertUser({
+      email: input.email,
+      name: input.name,
+      role: "user",
+      keepExistingName: true,
+    });
     if (!user) throw ErrorResponses.serviceUnavailable("Database");
+    // Adding someone who is already a member would overwrite their role and
+    // skip the owner checks in updateMember; role changes go through there.
+    if (await TenantRepository.getMembership(tenant.id, user.id)) {
+      throw ErrorResponses.conflict(`${input.email} is already a member; change their role instead`);
+    }
     await TenantRepository.upsertMember(tenant.id, user.id, input.role);
     await audit(auth, tenant.id, "member_added", { memberUserId: user.id, role: input.role });
 
