@@ -1,0 +1,19 @@
+{
+  "name": "@rinci/api-client",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "dependencies": {
+    "@rinci/hub-api": "workspace:*",
+    "@elysia/eden": "1.4.10"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

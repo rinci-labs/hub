@@ -1,0 +1,294 @@
+# Architecture
+
+How Rinci Hub is put together: the processes, how a request flows through
+them, how tenants are separated, where data and secrets live, and how the
+dashboard works. File paths are relative to the repository root.
+
+Related pages: [configuration](configuration.md), [development](development.md),
+[self-hosting](self-hosting.md), [tenants](tenants.md).
+
+## Components
+
+| Component | Code | Runs as | Job |
+| --- | --- | --- | --- |
+| API | `apps/api/src/index.ts` | Bun HTTP server (Elysia) | Authenticates callers, applies tenant policy and quotas, serves the AI and service gateways directly, and puts email, task and workflow work on queues. |
+| Worker | `apps/api/src/infra/worker.ts` | BullMQ workers in a Bun process | Consumes the `{email}`, `{task}` and `{workflow}` queues and talks to providers. Same image and code as the API, different entry point. |
+| Migrate | `apps/api/src/db/migrate.ts` | One-shot job | Applies SQL migrations under an advisory lock and converts legacy queue schedules. Runs before the API and worker on every deploy. |
+| Postgres | `apps/api/src/db/schema.ts`, `apps/api/drizzle/` | Database | Users, tenants, keys, providers, workflows, runs, events, usage and logs. Accessed through Drizzle ORM and `postgres-js`. |
+| Valkey / Redis | `apps/api/src/libs/redis.ts`, `libs/queue.ts` | Redis-protocol server | Queues, job schedulers, rate-limit counters and the platform email routing. |
+| Dashboard | `apps/dashboard/` | Static files | React single-page app: landing page, sign-in, docs and the dashboard. Talks to the API over HTTP. |
+| Web proxy | `deploy/Caddyfile` | Caddy (self-host only) | Serves the dashboard and branding, proxies API paths, terminates TLS. |
+| API client | `packages/api-client/` | Library | Typed Eden client built from the API's `App` type; used by the dashboard. |
+| Redis gateway | `apps/redis-gateway/` | Separate Bun service | Token-scoped HTTP access to Redis clusters. Not used by the API, Compose or the Kubernetes manifests. |
+
+```mermaid
+flowchart LR
+  user[Browser] -->|HTTPS| web[Caddy: dashboard + /branding]
+  client[API client] -->|HTTPS| web
+  web -->|/api, /health, /live, /openapi| api[API]
+  api --> pg[(Postgres)]
+  api --> vk[(Valkey)]
+  worker[Worker] --> vk
+  worker --> pg
+  migrate[migrate job] --> pg
+  migrate --> vk
+  api -->|AI calls, service gateway| ext[Outside providers]
+  worker -->|SMTP, Resend, webhooks, AI, HTTP steps| ext
+```
+
+In the hosted Kubernetes setup there is no Caddy: Cloudflare Tunnel and
+Traefik route to the API, and the dashboard is on Cloudflare Pages. See
+[Kubernetes deployment](deployment-kubernetes.md).
+
+## Request flow
+
+Every request goes through the same layers (`apps/api/src/core/server.ts`,
+`apps/api/src/middleware/`).
+
+1. **Context.** `Bun.serve` wraps the request in an AsyncLocalStorage
+   context with a `requestId` (a safe `x-request-id` header,
+   `[A-Za-z0-9._:-]{1,128}`, or a new id). Every log line carries it, and the
+   response returns it in `x-request-id`.
+2. **Public routes.** `/`, `/health` (Postgres and Redis ping), `/live`,
+   `/openapi` and `/favicon.ico` need no authentication.
+3. **CORS.** Allowed origins are a built-in list plus `AUTH_TRUSTED_ORIGINS`,
+   with credentials.
+4. **Identity routes.** `/api/identity/*` goes to Better Auth, but only paths
+   on an allow list (sign-up, sign-in, sign-out, OAuth callbacks, sessions,
+   email verification, password reset and change, account linking,
+   invitation accept and reject). Every other Better Auth path returns `404`.
+5. **Module routes** under `/api`. Each controller uses the `authHub` plugin:
+   - per-IP limit (120 per minute) when a client IP header is present;
+   - the `auth` macro resolves the caller, in this order: `SERVICE_KEY`
+     (compared as SHA-256 digests in constant time), a `hub_...` API key
+     (verified by Better Auth's api-key plugin), then a Better Auth session
+     cookie. No match is `401` and an `auth_failed` event;
+   - the tenant is resolved (see [Tenancy](#tenancy-model)), and the
+     per-identity (120 per minute) and per-tenant limits are applied;
+   - the handler checks scopes and roles (`AuthManager.requireScope`,
+     `requireTenantRole`, `requirePlatformAdmin`).
+6. **Module code.** The service applies tenant policy and quotas, the
+   repository runs tenant-scoped queries, and work that may take time is
+   queued.
+7. **After the response.** Every authenticated request is written to
+   `api_usage_events`. Errors go through one handler that returns
+   `{ error, code, message, timestamp, path, requestId }`
+   (`apps/api/src/libs/errors.ts`); 5xx errors are also stored in `app_logs`
+   when `LOG_TO_DATABASE` is on.
+
+Security headers on API responses: `x-content-type-options: nosniff`,
+`x-frame-options: DENY`, `referrer-policy: no-referrer`, a restrictive
+`permissions-policy` and `cache-control: no-store`.
+
+### Synchronous and queued work
+
+| Channel | Route | Done where |
+| --- | --- | --- |
+| AI chat | `POST /api/ai/chat`, `/api/ai/chat/stream` | In the API request. Tries the tenant's providers, then platform providers when allowed. |
+| Service gateway | `/api/services/<service>/*` | In the API request. Tries the tenant's accounts in order, failing over on `401`, `402`, `403`, `429` and (for safe methods) `5xx`. |
+| Email | `POST /api/emails`, `POST /api/emails/send` | Policy and quota checked in the API, then queued on `{email}`; delivered by the worker. |
+| Tasks | `POST /api/tasks` | Queued on `{task}` as one-off, delayed or cron jobs; webhooks called by the worker. |
+| Workflows | `POST /api/workflows/:id/runs`, schedules | Run row created in Postgres, job queued on `{workflow}`; executed by the worker. |
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant A as API
+  participant R as Valkey
+  participant W as Worker
+  participant P as Email provider
+  participant D as Postgres
+  C->>A: POST /api/emails (Bearer hub_...)
+  A->>A: auth, tenant, limits, scope emails:send
+  A->>A: sender domain check, emails-per-minute quota
+  A->>R: add job to {email}
+  A->>D: email_events: queued
+  A-->>C: { id, queued: true }
+  W->>R: take job (rate limited)
+  W->>D: load tenant, providers, verified domains
+  W->>W: decrypt tenant provider secret
+  W->>P: send (next provider on failure)
+  W->>D: email_events: processing, sent or failed
+  W->>D: usage_records: kind email
+```
+
+## Tenancy model
+
+| Concept | Stored in | Notes |
+| --- | --- | --- |
+| Tenant | `tenants` | An organization, addressed by id or slug. Also Better Auth's "organization". Has `status` (`active`, `suspended`) and a `settings` object. |
+| Member | `tenant_members` | A user in a tenant with role `owner`, `admin` or `member`. |
+| User | `users` | Global `role`: `user`, `admin`, `manager` or `service`. `admin`, `manager` and `service` are **platform admins**. |
+| Default tenant | id `00000000-0000-4000-8000-000000000001`, slug `default` | Created by migration `0004_multi_tenancy`. Trusted: uses platform providers, any sender, ad-hoc SMTP, private network addresses. |
+| Invitation | `tenant_invitations` | Sent by email, valid 7 days, accepted at `/#/invite/<id>`. |
+| Sender domain | `tenant_domains` | Proven by a DNS TXT record. New tenants can only send from verified domains and their subdomains. |
+
+Which tenant a request acts on (`apps/api/src/modules/auth/service.ts`):
+
+1. An **API key** acts on the tenant it was created in. An `x-tenant-id`
+   naming another tenant is `403`. The key stops working if its owner leaves
+   the tenant.
+2. A **session or the service key** acts on the tenant named by
+   `x-tenant-id` (id or slug). Members only; platform admins may pick any
+   tenant and act as `owner`. Without the header, users get their first
+   active tenant and the service key gets `default`.
+3. A signed-in user with a verified email and no membership joins, as
+   `member`, a tenant that verified their email's domain.
+
+A suspended tenant gets `403` on every request, and its queued jobs fail
+without retries.
+
+Policy flags and limits are per tenant, with env defaults
+([configuration](configuration.md#tenant-settings)). Every repository query
+on tenant data filters by the tenant id from the authenticated context.
+Idempotency keys, scheduler ids and reminder job ids include the tenant id,
+so tenants never collide.
+
+## How secrets are stored
+
+| Secret | Storage |
+| --- | --- |
+| Tenant email provider passwords and Resend keys (`tenant_email_providers`), tenant AI provider keys (`tenant_ai_providers`), service gateway account keys (`tenant_service_accounts`) | Encrypted with `SecretBox` in `secretCiphertext`. Never returned by the API; responses show `hasSecret`. |
+| API keys (`api_keys`) | Hashed by Better Auth (`keyHash`). Only the prefix (`keyPrefix`) is kept readable. The full key is shown once, at creation. |
+| Sessions (`auth_sessions`) | Better Auth session rows, referenced by a signed cookie. |
+| Passwords (`auth_accounts.password`) | Hashed by Better Auth [unverified: hashing is Better Auth's default; the hub does not configure it]. |
+| `SERVICE_KEY`, platform provider keys | Environment only, never in the database. |
+
+`SecretBox` (`apps/api/src/libs/secrets.ts`):
+
+- **Cipher:** AES-256-GCM with a random 12-byte IV per encryption and a
+  16-byte authentication tag.
+- **Key:** SHA-256 of `TENANT_SECRET_KEY` (which must be 32 characters or
+  more). Any change to the value, even one character, gives a different key.
+- **Format:** `v1.<iv>.<tag>.<ciphertext>`, each part base64url.
+- **Associated data (AAD)** binds each ciphertext to its tenant and row:
+
+  | Row type | AAD |
+  | --- | --- |
+  | Tenant email provider | `tenant-provider:<tenantId>:<providerId>` |
+  | Tenant AI provider | `tenant-ai-provider:<tenantId>:<providerId>` |
+  | Service account | `tenant-service-account:<tenantId>:<accountId>` |
+
+  A ciphertext copied to another row or tenant fails authentication and
+  cannot be decrypted.
+- **Use:** secrets are decrypted only in memory, for the call that needs
+  them. If decryption fails (wrong key or tampered data), email routing logs
+  the error and skips that provider; AI and service calls fail.
+
+There is no key rotation or re-encryption tool. Changing `TENANT_SECRET_KEY`
+means re-entering every tenant secret.
+
+## Queues and schedules
+
+Queue names contain braces so each queue's keys stay in one Redis Cluster
+hash slot (`apps/api/src/libs/queue-names.ts`).
+
+| Queue | Producers | Worker concurrency | Notes |
+| --- | --- | --- | --- |
+| `{email}` | Email routes, auth emails, workflow `email` steps | `EMAIL_RATE_LIMIT_PER_SECOND`, with a limiter of that many jobs per second | Policy failures (unverified sender, no providers, suspended tenant) fail at once without retries. |
+| `{task}` | `POST /api/tasks` | 5 | Webhook and Telegram tasks, cron schedules, event reminders. 15 s timeout, no redirects. |
+| `{workflow}` | Workflow runs and workflow schedules | `WORKFLOW_CONCURRENCY` | 60 s lock, so long runs are not seen as stalled. |
+
+Default job options (`apps/api/src/libs/queue.ts`): 3 attempts with
+exponential backoff from 1 s; keep the last 100 completed jobs; keep failed
+jobs for 24 hours, at most 500. The worker records a job in `app_logs` only
+when it has used up its retries or failed with an unrecoverable error.
+
+Schedules are BullMQ job schedulers stored in Valkey:
+
+| Schedule | Scheduler id | Source of truth |
+| --- | --- | --- |
+| Task cron | `cron_<tenantId>_<key or hash>` (`:` replaced by `_`) | Valkey only. Re-sending the same task updates it in place. |
+| Workflow cron | `wf_<workflowId>` | The workflow row in Postgres. Saving the workflow upserts or removes the scheduler. |
+| Event reminders | `event_<tenantId>_<key>_<epoch ms>` | Chains of delayed jobs; each step queues the next. |
+
+`migrate` converts legacy BullMQ 5 repeatable jobs into schedulers
+(`apps/api/src/infra/migrate-legacy-schedules.ts`) on every run.
+
+Other Valkey keys: rate-limit counters (prefixes `auth`, `auth-identity`,
+`tenant-requests`, `tenant-emails`, `tenant-ai-requests`,
+`tenant-ai-tokens`, `tenant-service-requests`) and the platform email
+routing (`hub:email:providers:config`).
+
+### Workflow execution
+
+The worker loads the run, marks it running, and executes ready steps in
+parallel (up to 8). Step state is saved after each change, so a run picked
+up again after a crash skips finished steps. The run limit
+(`WORKFLOW_MAX_RUN_MS`) counts from the first start. Steps run under the
+tenant's own policy: sender checks, email and AI quotas, provider routing
+and private-address rules. Details: [workflows](workflows.md).
+
+## Metering and records
+
+| Table | One row per | Written by |
+| --- | --- | --- |
+| `usage_records` | Metered unit of work: kind `email`, `ai`, `task`, `workflow` or `service`, with provider, model, tokens, cost (micro-USD from tenant pricing) and success | `UsageMeter.record` (`apps/api/src/modules/usage/meter.ts`), from the worker and the gateways. Recording never fails the work itself. |
+| `api_usage_events` | Authenticated API request: method, path, status, duration, IP, user agent | `authHub` after each request, including `429`s |
+| `email_events` | Email state change: `queued`, `processing`, `sent`, `failed`, with provider and message id | API (queued) and worker |
+| `auth_events` | Sign-in, key creation and revocation, failed authentication | API |
+| `app_logs` | 5xx errors, permanently failed jobs, tenant audit entries | API and worker |
+
+`GET /api/usage?days=N` (1 to 90) summarizes `usage_records` per kind,
+provider and model, plus a daily series and the tenant's current 24 h AI
+token window. The AI token budget itself is enforced from Valkey counters,
+not from this table.
+
+Nothing prunes these tables. See
+[self-hosting](self-hosting.md#data-growth).
+
+## Outbound requests
+
+Tenants other than `default` may only reach public addresses. Webhook URLs,
+workflow `http` URLs, AI base URLs, service base URLs, SMTP hosts and Resend
+endpoints are checked with `apps/api/src/libs/outbound.ts`: blocked host
+names (`localhost`, `*.localhost`, `*.local`, `*.internal`), then DNS
+resolution, then a check of every resolved address against private,
+loopback, link-local, CGNAT, multicast and reserved ranges (IPv4 and IPv6,
+including IPv4-mapped, NAT64 and 6to4 forms). Provider destinations are
+checked when saved and again when used.
+
+## Dashboard
+
+A static React 19 app built with Vite (`apps/dashboard/`).
+
+- **Hash routes.** The server only ever serves `index.html`; the route is in
+  the URL hash (`apps/dashboard/src/paths.ts`):
+
+  | Route | Page |
+  | --- | --- |
+  | `#/` (or empty) | Landing page (or sign-in when the landing is off) |
+  | `#/sign-in` | Sign-in and sign-up |
+  | `#/reset-password` | Password reset |
+  | `#/invite/<id>` | Accept or decline an invitation |
+  | `#/docs`, `#/docs/<slug>` | Public docs rendered from `docs/*.md` |
+  | `#/overview`, `#/analytics`, `#/emails`, `#/usage`, `#/logs`, `#/ai`, `#/services`, `#/workflows`, `#/tenant`, `#/users`, `#/settings` | Dashboard pages (signed in) |
+
+  Better Auth callbacks add `?token=` or `?error=` before the hash; the
+  dashboard reads them from both places.
+- **Code splitting.** The entry bundle contains only the landing page and
+  the branding loader. The session module, the data providers (TanStack
+  Query), the dashboard, the docs pages and the sign-in pages are separate
+  chunks loaded with dynamic `import()` when first needed
+  (`apps/dashboard/src/main.tsx`).
+- **Branding at runtime.** Before the first render the app fetches
+  `/branding/branding.json` and writes it into CSS variables, the title and
+  the favicon. See [branding](branding.md).
+- **API address.** `VITE_API_BASE_URL`, fixed at build time; `same-origin`
+  uses the page's own origin ([configuration](configuration.md#dashboard-build)).
+- **Sessions.** Normally a Better Auth cookie (`credentials: "include"`). A
+  user can also sign in with an API key or the service key, which is kept in
+  `sessionStorage` and sent as a bearer token. The selected tenant slug is
+  kept in `sessionStorage` and sent as `x-tenant-id`.
+- **Docs.** `apps/dashboard/src/docs-page.tsx` imports five Markdown files
+  from `docs/` at build time and renders them with `marked`. Links to other
+  docs in that set stay in the app; links to other repository files go to
+  `{footer.sourceUrl}/blob/main/<path>`.
+
+## Logging
+
+All processes log JSON lines through pino (`apps/api/src/libs/logger.ts`)
+with `service`, `env`, `level`, `time`, `msg`, and the current context:
+`requestId`, `method`, `path`, `tenantId`, `userId`, `apiKeyId`, `queue`,
+`jobId`, `runId`. Credential fields are redacted. See
+[configuration](configuration.md#logging).

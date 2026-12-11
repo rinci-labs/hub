@@ -1,0 +1,21 @@
+import { Elysia } from "elysia";
+import { aiController } from "../modules/ai/controller";
+import { authController } from "../modules/auth/controller";
+import { dashboardController } from "../modules/dashboard/controller";
+import { emailController } from "../modules/email/controller";
+import { servicesController } from "../modules/services/controller";
+import { taskController } from "../modules/tasks/controller";
+import { tenantController } from "../modules/tenants/controller";
+import { usageController } from "../modules/usage/controller";
+import { workflowController } from "../modules/workflows/controller";
+
+export const routes = new Elysia()
+  .use(authController)
+  .use(dashboardController)
+  .use(emailController)
+  .use(taskController)
+  .use(tenantController)
+  .use(aiController)
+  .use(servicesController)
+  .use(workflowController)
+  .use(usageController);

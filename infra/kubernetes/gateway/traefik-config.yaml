@@ -1,0 +1,24 @@
+# Keeps Traefik internal; Cloudflare Tunnel is the public entrypoint.
+# Adds TCP entrypoints for cluster-local data service routing.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      dragonfly:
+        port: 6379
+        expose:
+          default: true
+        exposedPort: 6379
+        protocol: TCP
+      postgres:
+        port: 5432
+        expose:
+          default: true
+        exposedPort: 5432
+        protocol: TCP
+    service:
+      type: ClusterIP

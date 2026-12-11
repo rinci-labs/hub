@@ -1,0 +1,9 @@
+# Keep host artifacts and secrets out of image builds.
+**/node_modules
+**/dist
+.git
+.env
+.env.*
+!.env.example
+!.env.selfhost.example
+**/*.log

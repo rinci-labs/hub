@@ -1,0 +1,35 @@
+{
+  "name": "@rinci/hub",
+  "type": "module",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "packageManager": "bun@1.4.4",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"bun run --cwd apps/api dev\" \"bun run --cwd apps/api dev:worker\"",
+    "dev:dashboard": "bun run --cwd apps/dashboard dev",
+    "build": "bun run --cwd apps/api build",
+    "build:api": "bun run --cwd apps/api build",
+    "build:dashboard": "bun run --cwd apps/dashboard build",
+    "build:all": "bun run --cwd apps/api build && bun run --cwd apps/dashboard build",
+    "build:cloudflare": "bun install --frozen-lockfile && bun run build:dashboard",
+    "deploy:dashboard": "bun run --cwd apps/dashboard deploy",
+    "lint": "bun x oxlint apps/api/src apps/api/tests apps/dashboard/src apps/dashboard/tests",
+    "db:generate": "bun run --cwd apps/api db:generate",
+    "db:migrate": "bun run --cwd apps/api db:migrate",
+    "db:push": "bun run --cwd apps/api db:push",
+    "db:studio": "bun run --cwd apps/api db:studio",
+    "test": "bun run --cwd apps/api test && bun run --cwd apps/dashboard test",
+    "typecheck": "bun run --cwd apps/api typecheck && bun run --cwd apps/dashboard typecheck",
+    "typecheck:dashboard": "bun run --cwd apps/dashboard build",
+    "test:api": "bun run --cwd apps/api test",
+    "test:dashboard": "bun run --cwd apps/dashboard test"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "shadcn": "^4.24.1"
+  }
+}

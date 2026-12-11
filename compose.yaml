@@ -1,0 +1,126 @@
+# Self-hosted Rinci Hub: Postgres, Valkey, migrations, API, worker, and the
+# dashboard behind Caddy. Setup and operations: docs/self-hosting.md
+#
+#   cp .env.selfhost.example .env   # then fill in the secrets
+#   docker compose up -d --build
+#
+# With a domain and automatic HTTPS, add compose.tls.yaml (ports 80/443):
+#   docker compose -f compose.yaml -f compose.tls.yaml up -d --build
+#
+# Optional: `docker compose --profile mail-test up -d` adds Mailpit, a local
+# inbox at http://localhost:8025 that catches every email the hub sends.
+
+x-hub-env: &hub-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://hub:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/hub
+  # Valkey speaks the Redis protocol, so the URL scheme and variable name stay.
+  REDIS_URL: redis://valkey:6379
+  # One public URL serves both the dashboard and the API (see deploy/Caddyfile).
+  BETTER_AUTH_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+  DASHBOARD_URL: ${PUBLIC_URL}
+  AUTH_TRUSTED_ORIGINS: ${PUBLIC_URL}
+  # Required so a blank value can't fall back to the built-in defaults.
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST in .env (or "mailpit" with the mail-test profile)}
+  SMTP_DEFAULT_USER: ${SMTP_DEFAULT_USER:?set SMTP_DEFAULT_USER in .env}
+  # Without it the platform SMTP account isn't created (Mailpit accepts any value).
+  SMTP_DEFAULT_PASS: ${SMTP_DEFAULT_PASS:?set SMTP_DEFAULT_PASS in .env}
+  SERVICE_KEY: ${SERVICE_KEY:?set SERVICE_KEY in .env (openssl rand -hex 32)}
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env (openssl rand -hex 32)}
+  TENANT_SECRET_KEY: ${TENANT_SECRET_KEY:?set TENANT_SECRET_KEY in .env (openssl rand -hex 32)}
+
+x-hub-service: &hub-service
+  image: rinci-hub-api:${HUB_VERSION:-local}
+  env_file: .env
+  environment: *hub-env
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: hub
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    # Persist queues and schedules across restarts.
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Applies database migrations and converts legacy queue schedules, then exits.
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: rinci-hub-api:${HUB_VERSION:-local}
+    command: ["bun", "run", "src/db/migrate.ts"]
+    env_file: .env
+    environment: *hub-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *hub-service
+    command: ["bun", "run", "src/index.ts"]
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3000/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    <<: *hub-service
+    command: ["bun", "run", "src/infra/worker.ts"]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile
+    image: rinci-hub-web:${HUB_VERSION:-local}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    volumes:
+      - caddy-data:/data
+      # Optional branding: branding/branding.json plus logo files (docs/self-hosting.md).
+      - ./branding:/srv/branding:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["mail-test"]
+    ports:
+      - "8025:8025"
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  valkey-data:
+  caddy-data:

@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: hub
+data:
+  NODE_ENV: "production"
+  LOG_LEVEL: "info"
+  LOG_TO_DATABASE: "true"
+  PORT: "3000"
+  REDIS_URL: "redis://dragonfly.mail.svc.cluster.local:6379"
+  DATABASE_POOL_SIZE: "5"
+  AUTH_SYSTEM_EMAIL: "service@rinci.local"
+  # Better Auth (sign-in). OAuth callbacks: https://hub.rin.ci/api/identity/callback/{google,github}
+  BETTER_AUTH_URL: "https://hub.rin.ci"
+  DASHBOARD_URL: "https://in.rin.ci" # set to your dashboard URL
+  AUTH_TRUSTED_ORIGINS: "https://in.rin.ci" # set to your dashboard URL (comma separated)
+  AUTH_COOKIE_DOMAIN: "rin.ci"
+  AUTH_DISABLE_SIGNUP: "false"
+  # Google / GitHub sign-in is enabled when both id and secret are set (secrets in api-secret).
+  GOOGLE_CLIENT_ID: ""
+  GITHUB_CLIENT_ID: ""
+  TENANT_DEFAULT_REQUESTS_PER_MINUTE: "600"
+  TENANT_DEFAULT_EMAILS_PER_MINUTE: "120"
+  TENANT_MAX_OWNED_PER_USER: "5"
+  AI_PROVIDER_ORDER: "anthropic,openai,gemini"
+  AI_REQUEST_TIMEOUT_MS: "120000"
+  TENANT_DEFAULT_AI_REQUESTS_PER_MINUTE: "60"
+  TENANT_DEFAULT_AI_TOKENS_PER_DAY: "1000000"
+  WORKFLOW_CONCURRENCY: "5"
+  WORKFLOW_MAX_RUN_MS: "900000"
+  SMTP_HOST: "stalwart.mail.svc.cluster.local"
+  SMTP_PORT: "587"
+  SMTP_DEFAULT_USER: "hello@mail.rin.ci"
+  EMAIL_PROVIDER_ORDER: "smtp,resend"
+  RESEND_DEFAULT_FROM: "noreply@send.rin.ci"
+  RESEND_ENDPOINT: "https://api.resend.com/emails"

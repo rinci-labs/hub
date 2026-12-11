@@ -1,0 +1,152 @@
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "packages/api-client/**"
+      - "bun.lock"
+      - "infra/kubernetes/hub/**"
+      - "infra/kubernetes/mail/**"
+      - "infra/kubernetes/cloudflare/**"
+      - "infra/flux/**"
+      - ".github/workflows/deploy-api.yaml"
+
+env:
+  GHCR_OWNER: rinci-labs
+  GHCR_USERNAME: rafaalrazzak
+  IMAGE: ghcr.io/rinci-labs/hub-api
+  NAMESPACE: hub
+  DEPLOYMENT_SERVER: api
+  DEPLOYMENT_WORKER: api-worker
+
+jobs:
+  build:
+    name: Build & Push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: sha-${{ steps.vars.outputs.short_sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Derive image tag
+        id: vars
+        run: echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ env.GHCR_USERNAME }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to Cluster
+    runs-on: ubuntu-latest
+    needs: build
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check kubeconfig secret
+        id: kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
+        run: |
+          if [ -z "$KUBECONFIG_B64" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "KUBECONFIG secret is not configured; skipping cluster deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write kubeconfig
+        if: steps.kubeconfig.outputs.configured == 'true'
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+          # Keep the cluster address out of the (public) logs: kubectl prints
+          # it in connection errors.
+          for server in $(grep -E '^\s*server:' ~/.kube/config | awk '{print $2}'); do
+            host=$(printf '%s' "$server" | sed -E 's#^[a-z]+://##; s#[:/].*$##')
+            echo "::add-mask::$server"
+            [ -n "$host" ] && echo "::add-mask::$host"
+          done
+
+      - name: Verify deploy access
+        if: steps.kubeconfig.outputs.configured == 'true'
+        run: |
+          kubectl auth can-i patch deployment/${{ env.DEPLOYMENT_SERVER }} -n ${{ env.NAMESPACE }}
+          kubectl auth can-i patch deployment/${{ env.DEPLOYMENT_WORKER }} -n ${{ env.NAMESPACE }}
+
+      - name: Apply manifests
+        if: steps.kubeconfig.outputs.configured == 'true'
+        run: |
+          kubectl apply \
+            -f infra/kubernetes/hub/api-configmap.yaml \
+            -f infra/kubernetes/hub/api.yaml \
+            -f infra/kubernetes/hub/api-route.yaml \
+            -f infra/kubernetes/hub/api-netpol.yaml
+
+      - name: Update GHCR pull secret
+        if: steps.kubeconfig.outputs.configured == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          if [ -z "$GHCR_TOKEN" ]; then
+            echo "GHCR_TOKEN secret is required to update ghcr-pull-secret."
+            exit 1
+          fi
+          kubectl create secret docker-registry ghcr-pull-secret \
+            --docker-server=ghcr.io \
+            --docker-username=${{ env.GHCR_USERNAME }} \
+            --docker-password="$GHCR_TOKEN" \
+            -n ${{ env.NAMESPACE }} \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Update image tag
+        if: steps.kubeconfig.outputs.configured == 'true'
+        run: |
+          TAG=${{ needs.build.outputs.image_tag }}
+          kubectl set image deployment/${{ env.DEPLOYMENT_SERVER }} \
+            api=${{ env.IMAGE }}:${TAG} \
+            migrate=${{ env.IMAGE }}:${TAG} \
+            -n ${{ env.NAMESPACE }}
+          kubectl set image deployment/${{ env.DEPLOYMENT_WORKER }} \
+            worker=${{ env.IMAGE }}:${TAG} \
+            migrate=${{ env.IMAGE }}:${TAG} \
+            -n ${{ env.NAMESPACE }}
+
+      - name: Wait for rollout
+        if: steps.kubeconfig.outputs.configured == 'true'
+        run: |
+          kubectl rollout status deployment/${{ env.DEPLOYMENT_SERVER }} \
+            -n ${{ env.NAMESPACE }} --timeout=120s
+          kubectl rollout status deployment/${{ env.DEPLOYMENT_WORKER }} \
+            -n ${{ env.NAMESPACE }} --timeout=120s
