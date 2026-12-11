@@ -112,14 +112,6 @@ import {
   useSidebarCollapsed,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   FormField,
@@ -130,6 +122,7 @@ import {
   useConfirm,
 } from "@/components/kit";
 import { cn } from "@/lib/utils";
+import { groupEmailEvents, type EmailThread } from "@/lib/email-threads";
 
 const numberFormatter = new Intl.NumberFormat("en");
 const percentFormatter = new Intl.NumberFormat("en", {
@@ -229,30 +222,6 @@ function BrandLogo() {
   );
 }
 
-function TableFrame({ children, className }: React.ComponentProps<"div">) {
-  return (
-    <div className={cn("min-w-0 overflow-hidden rounded-lg border", className)}>
-      {children}
-    </div>
-  );
-}
-
-function EmptyTableRow({
-  colSpan,
-  children,
-}: {
-  colSpan: number;
-  children: React.ReactNode;
-}) {
-  return (
-    <TableRow>
-      <TableCell className="text-muted-foreground" colSpan={colSpan}>
-        {children}
-      </TableCell>
-    </TableRow>
-  );
-}
-
 function DetailDialogContent({
   children,
 }: {
@@ -346,9 +315,6 @@ function BucketList({
   );
 }
 
-const noRouteActivity =
-  "No API requests in the last 24 hours. Calls made with an API key show up here.";
-
 function TopRoutesCard({
   routes,
 }: {
@@ -363,67 +329,53 @@ function TopRoutesCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <TableFrame className="hidden @3xl/page:block">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[55%]">Route</TableHead>
-                <TableHead className="w-[15%]">Requests</TableHead>
-                <TableHead className="w-[15%]">Errors</TableHead>
-                <TableHead className="w-[15%]">Avg duration</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {routes.map((route) => (
-                <TableRow key={`${route.method}:${route.path}`}>
-                  <TableCell className="min-w-0">
-                    <div className="min-w-0">
-                      <p className="font-medium">{route.method}</p>
-                      <p className="truncate text-sm text-muted-foreground">
-                        {route.path}
-                      </p>
-                    </div>
-                  </TableCell>
-                  <TableCell>{formatCount(route.requests)}</TableCell>
-                  <TableCell>{formatCount(route.errors)}</TableCell>
-                  <TableCell>{formatCount(route.averageDurationMs)}ms</TableCell>
-                </TableRow>
-              ))}
-              {routes.length === 0 ? (
-                <EmptyTableRow colSpan={4}>
-                  {noRouteActivity}
-                </EmptyTableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-        </TableFrame>
-        <div className="grid gap-2 @3xl/page:hidden">
-          {routes.map((route) => (
-            <div
-              className="grid gap-2 rounded-lg border bg-background p-3"
-              key={`${route.method}:${route.path}`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-medium">{route.method}</span>
-                <span className="text-sm text-muted-foreground">
-                  {formatCount(route.requests)} requests
-                </span>
-              </div>
-              <p className="truncate text-sm text-muted-foreground">
-                {route.path}
-              </p>
-              <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>{formatCount(route.errors)} errors</span>
-                <span>{formatCount(route.averageDurationMs)}ms avg</span>
-              </div>
-            </div>
-          ))}
-          {routes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {noRouteActivity}
-            </p>
-          ) : null}
-        </div>
+        <ResourceTable
+          aria-label="Top routes"
+          columns={[
+            {
+              id: "requests",
+              header: "Requests",
+              fit: true,
+              numeric: true,
+              cell: (route) => formatCount(route.requests),
+            },
+            {
+              id: "errors",
+              header: "Errors",
+              fit: true,
+              numeric: true,
+              cell: (route) =>
+                route.errors > 0 ? (
+                  <span className="text-destructive">{formatCount(route.errors)}</span>
+                ) : (
+                  <span className="text-dim">0</span>
+                ),
+            },
+            {
+              id: "duration",
+              header: "Avg duration",
+              fit: true,
+              numeric: true,
+              cell: (route) => `${formatCount(route.averageDurationMs)}ms`,
+            },
+          ]}
+          empty={{
+            title: "No API requests in the last 24 hours",
+            description: "Calls made with an API key show up here.",
+          }}
+          primary={{
+            id: "route",
+            header: "Route",
+            cell: (route) => (
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="shrink-0 font-mono text-xs text-dim">{route.method}</span>
+                <span className="truncate" title={route.path}>{route.path}</span>
+              </span>
+            ),
+          }}
+          rowKey={(route) => `${route.method}:${route.path}`}
+          rows={routes}
+        />
       </CardContent>
     </Card>
   );
@@ -950,7 +902,7 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
           {
             id: "role",
             header: "Role",
-            className: "w-[16%]",
+            fit: true,
             cell: (user) => (
               <StatusBadge tone={user.status === "active" ? "good" : "bad"}>
                 {user.role}
@@ -960,25 +912,30 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
           {
             id: "keys",
             header: "Keys",
-            className: "w-[10%]",
+            fit: true,
+            numeric: true,
+            showFrom: "3xl",
             cell: (user) => formatCount(user.apiKeyCount),
           },
           {
             id: "requests",
             header: "Requests",
-            className: "w-[13%]",
+            fit: true,
+            numeric: true,
             cell: (user) => formatCount(user.requestCount),
           },
           {
             id: "emails",
             header: "Emails",
-            className: "w-[11%]",
+            fit: true,
+            numeric: true,
+            showFrom: "3xl",
             cell: (user) => formatCount(user.emailCount),
           },
           {
             id: "last-seen",
             header: "Last seen",
-            className: "w-[16%]",
+            fit: true,
             cell: (user) => formatDate(user.lastSeenAt),
           },
         ]}
@@ -992,7 +949,6 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
         primary={{
           id: "user",
           header: "User",
-          className: "w-[34%]",
           cell: (user) => (
             <div className="min-w-0">
               <p className="truncate">{user.email}</p>
@@ -1339,23 +1295,36 @@ function DetailField({
   label,
   value,
   mono = false,
+  copy = false,
 }: {
   label: string;
   value: React.ReactNode;
   mono?: boolean;
+  /** Offer a copy button when the value is a non-empty string, e.g. an ID. */
+  copy?: boolean;
 }) {
-  const displayValue =
-    value === null || value === undefined || value === "" ? "None" : value;
+  const empty = value === null || value === undefined || value === "" || value === "None";
+  const displayValue = empty ? "None" : value;
+  const copyValue = copy && !empty && typeof value === "string" ? value : null;
   return (
     <div className="grid gap-1 rounded-lg border bg-background p-3">
       <span className="text-[12px] font-medium text-dim">
         {label}
       </span>
-      <span
-        className={mono ? "break-all font-mono text-xs" : "break-words text-sm"}
-      >
-        {displayValue}
-      </span>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <span
+          className={cn(
+            "min-w-0",
+            mono ? "break-all font-mono text-xs" : "break-words text-sm",
+            empty && "text-dim",
+          )}
+        >
+          {displayValue}
+        </span>
+        {copyValue ? (
+          <CopyButton className="-my-1 shrink-0" label={`Copy ${label}`} value={copyValue} />
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -1472,17 +1441,9 @@ function UsageDetailDialog({
                   label="Created"
                   value={formatDate(event.createdAt)}
                 />
-                <DetailField label="Request ID" mono value={event.requestId} />
-                <DetailField
-                  label="API key ID"
-                  mono
-                  value={event.apiKeyId ?? "None"}
-                />
-                <DetailField
-                  label="User ID"
-                  mono
-                  value={event.userId ?? "None"}
-                />
+                <DetailField copy label="Request ID" mono value={event.requestId} />
+                <DetailField copy label="API key ID" mono value={event.apiKeyId} />
+                <DetailField copy label="User ID" mono value={event.userId} />
                 <DetailField
                   label="Error code"
                   mono
@@ -1503,65 +1464,69 @@ function UsageDetailDialog({
   );
 }
 
+function threadProvider(thread: EmailThread) {
+  return thread.events.find((event) => event.provider)?.provider ?? null;
+}
+
 function EmailDetailDialog({
-  event: current,
+  thread: current,
   onClose,
 }: {
-  event: EmailEvent | null;
+  thread: EmailThread | null;
   onClose: () => void;
 }) {
-  const event = useRetained(current);
+  const thread = useRetained(current);
+  const event = thread?.latest;
+  const metadata =
+    thread?.events.find((item) => Object.keys(item.metadata).length > 0)?.metadata ?? {};
+  const pick = (field: "requestId" | "jobId" | "apiKeyId" | "userId" | "messageId") =>
+    thread?.events.find((item) => item[field])?.[field] ?? null;
   return (
     <Dialog open={Boolean(current)} onOpenChange={(open) => !open && onClose()}>
       <DetailDialogContent>
-        {event ? (
+        {thread && event ? (
           <>
             <DialogHeader>
               <DialogTitle>{event.subject}</DialogTitle>
               <DialogDescription>
-                Email event details, provider state, and resend context.
+                Delivery history, provider and request details.
               </DialogDescription>
             </DialogHeader>
             <DialogBody>
               <div className="grid gap-3 sm:grid-cols-2">
                 <DetailField label="Recipient" value={event.to} />
                 <DetailField label="Status" value={event.status} />
-                <DetailField
-                  label="Provider"
-                  value={event.provider ?? "pending"}
-                />
-                <DetailField
-                  label="Created"
-                  value={formatDate(event.createdAt)}
-                />
-                <DetailField
-                  label="Request ID"
-                  mono
-                  value={event.requestId ?? "None"}
-                />
-                <DetailField label="Job ID" mono value={event.jobId ?? "None"} />
-                <DetailField
-                  label="API key ID"
-                  mono
-                  value={event.apiKeyId ?? "None"}
-                />
-                <DetailField
-                  label="User ID"
-                  mono
-                  value={event.userId ?? "None"}
-                />
-                <DetailField
-                  label="Message ID"
-                  mono
-                  value={event.messageId ?? "None"}
-                />
-                <DetailField label="Error" value={event.error ?? "None"} />
+                <DetailField label="Provider" value={threadProvider(thread)} />
+                <DetailField label="Last update" value={formatDate(event.createdAt)} />
+              </div>
+              <div className="grid gap-2">
+                <span className="text-[12px] font-medium text-dim">History</span>
+                <ol aria-label="Status history" className="grid rounded-lg border">
+                  {[...thread.events].reverse().map((item) => (
+                    <li className="grid gap-1 border-b px-3 py-2.5 last:border-0" key={item.id}>
+                      <div className="flex items-center justify-between gap-3">
+                        <StatusBadge tone={emailStatusTone(item.status)}>{item.status}</StatusBadge>
+                        <span className="text-xs text-dim tabular-nums">{formatDate(item.createdAt)}</span>
+                      </div>
+                      {item.error ? (
+                        <p className="text-sm break-words text-destructive">{item.error}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DetailField copy label="Message ID" mono value={pick("messageId")} />
+                <DetailField copy label="Job ID" mono value={pick("jobId")} />
+                <DetailField copy label="Request ID" mono value={pick("requestId")} />
+                <DetailField copy label="API key ID" mono value={pick("apiKeyId")} />
+                <DetailField copy label="User ID" mono value={pick("userId")} />
               </div>
               <div className="grid gap-2">
                 <span className="text-[12px] font-medium text-dim">
                   Metadata
                 </span>
-                <MetadataBlock value={event.metadata} />
+                <MetadataBlock value={metadata} />
               </div>
             </DialogBody>
             <DialogFooter showCloseButton />
@@ -1597,12 +1562,8 @@ function LogDetailDialog({
                 <DetailField label="Level" value={log.level} />
                 <DetailField label="Created" value={formatDate(log.createdAt)} />
                 <DetailField label="Path" value={log.path ?? "None"} />
-                <DetailField
-                  label="Request ID"
-                  mono
-                  value={log.requestId ?? "None"}
-                />
-                <DetailField label="User ID" mono value={log.userId ?? "None"} />
+                <DetailField copy label="Request ID" mono value={log.requestId} />
+                <DetailField copy label="User ID" mono value={log.userId} />
               </div>
               <div className="grid gap-2">
                 <span className="text-[12px] font-medium text-dim">
@@ -1619,6 +1580,12 @@ function LogDetailDialog({
   );
 }
 
+function authLabel(method: UsageEvent["authMethod"]) {
+  if (method === "api_key") return "API key";
+  if (method === "session") return "Session";
+  return method ?? "Unknown";
+}
+
 function UsageTable({
   usage,
   canLoadMore,
@@ -1633,10 +1600,6 @@ function UsageTable({
     "all" | "errors" | "success" | "api_key"
   >("all");
   const [selected, setSelected] = useState<UsageEvent | null>(null);
-  const emptyText =
-    usage.length === 0
-      ? "No API requests yet. Calls made with an API key or from this dashboard show up here."
-      : "No usage events match this filter.";
   const filtered = usage.filter((event) => {
     const matchesFilter =
       filter === "all" ||
@@ -1670,108 +1633,90 @@ function UsageTable({
       title="API usage"
     >
       <TableToolbar>
-          <TableSearch
-            value={query}
-            onChange={setQuery}
-            placeholder="Search route, request, API key, or user"
-          />
-          <ToggleGroup
-            aria-label="Usage filter"
-            className="max-w-full overflow-x-auto"
-            onValueChange={(value) => {
-              if (value) setFilter(value as typeof filter);
-            }}
-            value={filter}
-          >
-            <ToggleGroupItem value="all">All</ToggleGroupItem>
-            <ToggleGroupItem value="errors">Errors</ToggleGroupItem>
-            <ToggleGroupItem value="success">OK</ToggleGroupItem>
-            <ToggleGroupItem value="api_key">API key</ToggleGroupItem>
-          </ToggleGroup>
+        <TableSearch
+          value={query}
+          onChange={setQuery}
+          placeholder="Search route, request, API key, or user"
+        />
+        <ToggleGroup
+          aria-label="Usage filter"
+          className="max-w-full overflow-x-auto"
+          onValueChange={(value) => {
+            if (value) setFilter(value as typeof filter);
+          }}
+          value={filter}
+        >
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="errors">Errors</ToggleGroupItem>
+          <ToggleGroupItem value="success">OK</ToggleGroupItem>
+          <ToggleGroupItem value="api_key">API key</ToggleGroupItem>
+        </ToggleGroup>
       </TableToolbar>
-        <TableFrame className="hidden @3xl/page:block">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[42%]">Request</TableHead>
-                <TableHead className="w-[12%]">Status</TableHead>
-                <TableHead className="w-[16%]">Auth</TableHead>
-                <TableHead className="w-[18%]">API key / user</TableHead>
-                <TableHead className="w-[12%] text-right">Created</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((event) => (
-                <TableRow
-                  className="cursor-pointer"
-                  key={event.id}
-                  onClick={() => setSelected(event)}
-                >
-                  <TableCell className="min-w-0">
-                    <div className="min-w-0">
-                      <p className="font-medium">{event.method}</p>
-                      <p className="truncate text-sm text-muted-foreground">
-                        {event.path}
-                      </p>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge
-                      tone={event.statusCode >= 400 ? "bad" : "good"}
-                    >
-                      {event.statusCode}
-                    </StatusBadge>
-                  </TableCell>
-                  <TableCell>{event.authMethod ?? "unknown"}</TableCell>
-                  <TableCell className="min-w-0">
-                    <p className="truncate font-mono text-xs">
-                      {event.apiKeyId ?? event.userId ?? "None"}
-                    </p>
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap tabular-nums">
-                    {formatDate(event.createdAt)}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {filtered.length === 0 ? (
-                <EmptyTableRow colSpan={5}>
-                  {emptyText}
-                </EmptyTableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-        </TableFrame>
-        <div className="grid gap-2 @3xl/page:hidden">
-          {filtered.map((event) => (
-            <button
-              className="grid gap-2 rounded-lg border bg-background p-3 text-left"
-              key={event.id}
-              onClick={() => setSelected(event)}
-              type="button"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-medium">{event.method}</span>
-                <StatusBadge tone={event.statusCode >= 400 ? "bad" : "good"}>
-                  {event.statusCode}
-                </StatusBadge>
-              </div>
-              <span className="truncate text-sm text-muted-foreground">
-                {event.path}
+      <ResourceTable
+        aria-label="API usage"
+        columns={[
+          {
+            id: "status",
+            header: "Status",
+            fit: true,
+            cell: (event) => (
+              <StatusBadge tone={event.statusCode >= 400 ? "bad" : "good"}>
+                {event.statusCode}
+              </StatusBadge>
+            ),
+          },
+          {
+            id: "auth",
+            header: "Auth",
+            fit: true,
+            showFrom: "3xl",
+            cell: (event) => <span className="text-dim">{authLabel(event.authMethod)}</span>,
+          },
+          {
+            id: "duration",
+            header: "Duration",
+            fit: true,
+            numeric: true,
+            showFrom: "4xl",
+            cell: (event) => <span className="text-dim">{formatCount(event.durationMs)}ms</span>,
+          },
+          {
+            id: "created",
+            header: "Time",
+            fit: true,
+            numeric: true,
+            cell: (event) => <span className="text-dim">{formatDate(event.createdAt)}</span>,
+          },
+        ]}
+        empty={
+          usage.length === 0
+            ? {
+                title: "No API requests yet",
+                description: "Calls made with an API key or from this dashboard show up here.",
+              }
+            : { title: "No usage events match this filter.", description: "Try a different search or filter." }
+        }
+        onRowClick={setSelected}
+        primary={{
+          id: "request",
+          header: "Request",
+          cell: (event) => (
+            <div className="min-w-0">
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="shrink-0 font-mono text-xs text-dim">{event.method}</span>
+                <span className="truncate" title={event.path}>{event.path}</span>
               </span>
-              <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>{event.authMethod ?? "unknown"}</span>
-                <span>{formatDate(event.createdAt)}</span>
-              </div>
-            </button>
-          ))}
-          {filtered.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {emptyText}
-            </p>
-          ) : null}
-        </div>
-        <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
-        <UsageDetailDialog event={selected} onClose={() => setSelected(null)} />
+              {event.errorCode ? (
+                <p className="truncate font-mono text-xs font-normal text-destructive">{event.errorCode}</p>
+              ) : null}
+            </div>
+          ),
+        }}
+        rowKey={(event) => event.id}
+        rows={filtered}
+      />
+      <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
+      <UsageDetailDialog event={selected} onClose={() => setSelected(null)} />
     </SectionCard>
   );
 }
@@ -1791,198 +1736,133 @@ function ActivityTable({
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<EmailEvent["status"] | "all">("all");
-  const [selected, setSelected] = useState<EmailEvent | null>(null);
-  const emptyText =
-    emailEvents.length === 0
-      ? "No emails yet. Send a test email from the Email page to check your setup."
-      : "No email events match this filter.";
-  const filtered = emailEvents.filter((event) => {
-    const matchesFilter = filter === "all" || event.status === filter;
-    return (
-      matchesFilter &&
-      matchesSearch(
-        [
-          event.to,
-          event.subject,
-          event.status,
-          event.provider,
-          event.error,
-          event.requestId,
-          event.jobId,
-          event.apiKeyId,
-          event.userId,
-        ],
-        query,
-      )
-    );
-  });
-
-  function resend(event: EmailEvent, clickEvent: React.MouseEvent) {
-    clickEvent.stopPropagation();
-    onResend(event);
-  }
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const threads = useMemo(() => groupEmailEvents(emailEvents), [emailEvents]);
+  const selected = threads.find((thread) => thread.key === selectedKey) ?? null;
+  const filtered = threads.filter(
+    (thread) =>
+      (filter === "all" || thread.latest.status === filter) &&
+      thread.events.some((event) =>
+        matchesSearch(
+          [
+            event.to,
+            event.subject,
+            event.status,
+            event.provider,
+            event.error,
+            event.requestId,
+            event.jobId,
+            event.apiKeyId,
+            event.userId,
+          ],
+          query,
+        ),
+      ),
+  );
 
   return (
     <SectionCard
       description={
         <>
-          {filtered.length} of {emailEvents.length} loaded queue and delivery records
+          {filtered.length} of {threads.length} loaded emails
         </>
       }
       title="Email events"
     >
       <TableToolbar>
-          <TableSearch
-            value={query}
-            onChange={setQuery}
-            placeholder="Search recipient, subject, error, API key, or user"
-          />
-          <ToggleGroup
-            aria-label="Email event filter"
-            className="max-w-full overflow-x-auto"
-            onValueChange={(value) => {
-              if (value) setFilter(value as typeof filter);
-            }}
-            value={filter}
-          >
-            <ToggleGroupItem value="all">All</ToggleGroupItem>
-            <ToggleGroupItem value="failed">Failed</ToggleGroupItem>
-            <ToggleGroupItem value="processing">Processing</ToggleGroupItem>
-            <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
-            <ToggleGroupItem value="sent">Sent</ToggleGroupItem>
-          </ToggleGroup>
+        <TableSearch
+          value={query}
+          onChange={setQuery}
+          placeholder="Search recipient, subject, error, API key, or user"
+        />
+        <ToggleGroup
+          aria-label="Email event filter"
+          className="max-w-full overflow-x-auto"
+          onValueChange={(value) => {
+            if (value) setFilter(value as typeof filter);
+          }}
+          value={filter}
+        >
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="failed">Failed</ToggleGroupItem>
+          <ToggleGroupItem value="processing">Processing</ToggleGroupItem>
+          <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
+          <ToggleGroupItem value="sent">Sent</ToggleGroupItem>
+        </ToggleGroup>
       </TableToolbar>
-        <TableFrame className="hidden @4xl/page:block">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Message</TableHead>
-                <TableHead className="w-[132px]">Status</TableHead>
-                <TableHead className="w-[104px]">Provider</TableHead>
-                <TableHead className="hidden w-[150px] @5xl/page:table-cell">API key / user</TableHead>
-                <TableHead className="hidden w-[18%] @6xl/page:table-cell">Error</TableHead>
-                <TableHead className="w-[156px] text-right">Created</TableHead>
-                <TableHead className="w-[124px] text-right">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((event) => (
-                <TableRow
-                  className="cursor-pointer"
-                  key={event.id}
-                  onClick={() => setSelected(event)}
-                >
-                  <TableCell className="min-w-0">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">
-                        {event.to}
-                      </p>
-                      <p className="truncate text-sm text-muted-foreground">
-                        {event.subject}
-                      </p>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge tone={emailStatusTone(event.status)}>
-                      {event.status}
-                    </StatusBadge>
-                  </TableCell>
-                  <TableCell>{event.provider ?? "pending"}</TableCell>
-                  <TableCell className="hidden min-w-0 @5xl/page:table-cell">
-                    <p className="truncate font-mono text-xs">
-                      {event.apiKeyId ?? event.userId ?? "None"}
-                    </p>
-                  </TableCell>
-                  <TableCell className="hidden truncate text-muted-foreground @6xl/page:table-cell">
-                    {event.error ?? "None"}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap tabular-nums">
-                    {formatDate(event.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {event.status === "failed" ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={resendingId === event.id}
-                        onClick={(clickEvent) => resend(event, clickEvent)}
-                      >
-                        <RepeatIcon data-icon="inline-start" />
-                        {resendingId === event.id ? "Retrying..." : "Resend"}
-                      </Button>
-                    ) : null}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {filtered.length === 0 ? (
-                <EmptyTableRow colSpan={7}>
-                  {emptyText}
-                </EmptyTableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-        </TableFrame>
-        <div className="grid gap-2 @4xl/page:hidden">
-          {filtered.map((event) => (
-            <div
-              className="grid gap-3 rounded-lg border bg-background p-3 text-left transition-colors hover:bg-muted/30"
-              key={event.id}
-              onClick={() => setSelected(event)}
-              onKeyDown={(keyEvent) => {
-                if (keyEvent.key === "Enter" || keyEvent.key === " ") {
-                  keyEvent.preventDefault();
-                  setSelected(event);
-                }
-              }}
-              role="button"
-              tabIndex={0}
-            >
-              <div className="grid min-w-0 gap-1">
-                <p className="break-words text-sm font-medium leading-5">
-                  {event.to}
+      <ResourceTable
+        aria-label="Email events"
+        columns={[
+          {
+            id: "status",
+            header: "Status",
+            fit: true,
+            cell: (thread) => (
+              <StatusBadge tone={emailStatusTone(thread.latest.status)}>
+                {thread.latest.status}
+              </StatusBadge>
+            ),
+          },
+          {
+            id: "provider",
+            header: "Provider",
+            fit: true,
+            showFrom: "3xl",
+            isEmpty: (thread) => !threadProvider(thread),
+            cell: (thread) => <span className="text-dim">{threadProvider(thread) ?? ""}</span>,
+          },
+          {
+            id: "created",
+            header: "Last update",
+            fit: true,
+            numeric: true,
+            cell: (thread) => <span className="text-dim">{formatDate(thread.latest.createdAt)}</span>,
+          },
+        ]}
+        empty={
+          emailEvents.length === 0
+            ? {
+                title: "No emails yet",
+                description: "Send a test email from the Email page to check your setup.",
+              }
+            : { title: "No emails match this filter.", description: "Try a different search or status." }
+        }
+        onRowClick={(thread) => setSelectedKey(thread.key)}
+        primary={{
+          id: "message",
+          header: "Message",
+          cell: (thread) => (
+            <div className="min-w-0">
+              <p className="truncate" title={thread.latest.to}>{thread.latest.to}</p>
+              <p className="truncate text-sm font-normal text-muted-foreground">
+                {thread.latest.subject}
+              </p>
+              {thread.latest.error ? (
+                <p className="truncate text-xs font-normal text-destructive" title={thread.latest.error}>
+                  {thread.latest.error}
                 </p>
-                <div className="flex min-w-0 items-start justify-between gap-3">
-                  <p className="truncate text-sm text-muted-foreground">
-                    {event.subject}
-                  </p>
-                  <StatusBadge tone={emailStatusTone(event.status)}>
-                    {event.status}
-                  </StatusBadge>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span>{event.provider ?? "pending"}</span>
-                <span>{formatDate(event.createdAt)}</span>
-              </div>
-              {event.error ? (
-                <p className="line-clamp-2 text-sm text-muted-foreground">
-                  {event.error}
-                </p>
-              ) : null}
-              {event.status === "failed" ? (
-                <Button
-                  className="justify-self-start"
-                  size="sm"
-                  variant="outline"
-                  disabled={resendingId === event.id}
-                  onClick={(clickEvent) => resend(event, clickEvent)}
-                >
-                  <RepeatIcon data-icon="inline-start" />
-                  {resendingId === event.id ? "Retrying..." : "Resend"}
-                </Button>
               ) : null}
             </div>
-          ))}
-          {filtered.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {emptyText}
-            </p>
-          ) : null}
-        </div>
-        <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
-        <EmailDetailDialog event={selected} onClose={() => setSelected(null)} />
+          ),
+        }}
+        rowAction={(thread) =>
+          thread.latest.status === "failed" ? (
+            <Button
+              disabled={resendingId === thread.latest.id}
+              onClick={() => onResend(thread.latest)}
+              size="sm"
+              variant="outline"
+            >
+              <RepeatIcon data-icon="inline-start" />
+              {resendingId === thread.latest.id ? "Retrying..." : "Resend"}
+            </Button>
+          ) : null
+        }
+        rowKey={(thread) => thread.key}
+        rows={filtered}
+      />
+      <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
+      <EmailDetailDialog thread={selected} onClose={() => setSelectedKey(null)} />
     </SectionCard>
   );
 }
@@ -1999,10 +1879,6 @@ function LogsPanel({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<AppLog["level"] | "all">("all");
   const [selected, setSelected] = useState<AppLog | null>(null);
-  const emptyText =
-    logs.length === 0
-      ? "No logs yet. Errors and warnings from the API and the worker show up here."
-      : "No logs match this filter.";
   const filtered = logs.filter((log) => {
     const matchesFilter = filter === "all" || log.level === filter;
     return (
@@ -2031,107 +1907,72 @@ function LogsPanel({
       title="System logs"
     >
       <TableToolbar>
-          <TableSearch
-            value={query}
-            onChange={setQuery}
-            placeholder="Search message, path, request, user, or metadata"
-          />
-          <ToggleGroup
-            aria-label="Log level filter"
-            className="max-w-full overflow-x-auto"
-            onValueChange={(value) => {
-              if (value) setFilter(value as typeof filter);
-            }}
-            value={filter}
-          >
-            <ToggleGroupItem value="all">All</ToggleGroupItem>
-            <ToggleGroupItem value="error">Error</ToggleGroupItem>
-            <ToggleGroupItem value="warn">Warn</ToggleGroupItem>
-            <ToggleGroupItem value="info">Info</ToggleGroupItem>
-            <ToggleGroupItem value="debug">Debug</ToggleGroupItem>
-          </ToggleGroup>
+        <TableSearch
+          value={query}
+          onChange={setQuery}
+          placeholder="Search message, path, request, user, or metadata"
+        />
+        <ToggleGroup
+          aria-label="Log level filter"
+          className="max-w-full overflow-x-auto"
+          onValueChange={(value) => {
+            if (value) setFilter(value as typeof filter);
+          }}
+          value={filter}
+        >
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="error">Error</ToggleGroupItem>
+          <ToggleGroupItem value="warn">Warn</ToggleGroupItem>
+          <ToggleGroupItem value="info">Info</ToggleGroupItem>
+          <ToggleGroupItem value="debug">Debug</ToggleGroupItem>
+        </ToggleGroup>
       </TableToolbar>
-        <TableFrame className="hidden @3xl/page:block">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[50%]">Signal</TableHead>
-                <TableHead className="w-[20%]">Path</TableHead>
-                <TableHead className="hidden w-[18%] @5xl/page:table-cell">
-                  Request / user
-                </TableHead>
-                <TableHead className="w-[12%] text-right">Created</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((log) => (
-                <TableRow
-                  className="cursor-pointer"
-                  key={log.id}
-                  onClick={() => setSelected(log)}
-                >
-                  <TableCell className="min-w-0">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <StatusBadge tone={logTone(log.level)}>
-                        {log.level}
-                      </StatusBadge>
-                      <span className="block min-w-0 truncate">{log.message}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="truncate text-muted-foreground">
-                    {log.path ?? "None"}
-                  </TableCell>
-                  <TableCell className="hidden min-w-0 @5xl/page:table-cell">
-                    <p className="truncate font-mono text-xs">
-                      {log.requestId ?? log.userId ?? "None"}
-                    </p>
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap tabular-nums">
-                    {formatDate(log.createdAt)}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {filtered.length === 0 ? (
-                <EmptyTableRow colSpan={4}>
-                  {emptyText}
-                </EmptyTableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-        </TableFrame>
-        <div className="grid gap-2 @3xl/page:hidden">
-          {filtered.map((log) => (
-            <button
-              className="grid gap-2 rounded-lg border bg-background p-3 text-left transition-colors hover:bg-muted/30"
-              key={log.id}
-              onClick={() => setSelected(log)}
-              type="button"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <p className="min-w-0 line-clamp-2 text-sm font-medium leading-5">
-                  {log.message}
-                </p>
-                <StatusBadge tone={logTone(log.level)}>{log.level}</StatusBadge>
-              </div>
-              <p className="truncate text-sm text-muted-foreground">
-                {log.path ?? "No path"}
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span className="min-w-0 truncate font-mono">
-                  {log.requestId ?? log.userId ?? "No request"}
-                </span>
-                <span>{formatDate(log.createdAt)}</span>
-              </div>
-            </button>
-          ))}
-          {filtered.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {emptyText}
-            </p>
-          ) : null}
-        </div>
-        <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
-        <LogDetailDialog log={selected} onClose={() => setSelected(null)} />
+      <ResourceTable
+        aria-label="System logs"
+        columns={[
+          {
+            id: "path",
+            header: "Path",
+            showFrom: "4xl",
+            className: "w-[28%]",
+            isEmpty: (log) => !log.path,
+            cell: (log) =>
+              log.path ? (
+                <span className="font-mono text-xs text-dim" title={log.path}>{log.path}</span>
+              ) : null,
+          },
+          {
+            id: "created",
+            header: "Time",
+            fit: true,
+            numeric: true,
+            cell: (log) => <span className="text-dim">{formatDate(log.createdAt)}</span>,
+          },
+        ]}
+        empty={
+          logs.length === 0
+            ? {
+                title: "No logs yet",
+                description: "Errors and warnings from the API and the worker show up here.",
+              }
+            : { title: "No logs match this filter.", description: "Try a different search or level." }
+        }
+        onRowClick={setSelected}
+        primary={{
+          id: "message",
+          header: "Message",
+          cell: (log) => (
+            <span className="flex min-w-0 items-center gap-2">
+              <StatusBadge tone={logTone(log.level)}>{log.level}</StatusBadge>
+              <span className="truncate" title={log.message}>{log.message}</span>
+            </span>
+          ),
+        }}
+        rowKey={(log) => log.id}
+        rows={filtered}
+      />
+      <LoadMoreMarker canLoadMore={canLoadMore} onLoadMore={onLoadMore} />
+      <LogDetailDialog log={selected} onClose={() => setSelected(null)} />
     </SectionCard>
   );
 }

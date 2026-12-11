@@ -65,6 +65,19 @@ describe("ResourceTable", () => {
     expect(within(cards()).getAllByText("Status")).toHaveLength(2);
   });
 
+  it("leaves a field out of a card when isEmpty says the row has no value", () => {
+    renderTable({
+      columns: [
+        { id: "status", header: "Status", cell: (row) => row.status, isEmpty: (row) => row.status === "Pending" },
+      ],
+    });
+    // Two rows; only the one with a value shows the Status label on its card.
+    expect(within(cards()).getAllByText("Status")).toHaveLength(1);
+    expect(within(cards()).queryByText("Pending")).toBeNull();
+    // The table keeps the column for every row.
+    expect(within(table()).getByRole("cell", { name: "Pending" })).toBeTruthy();
+  });
+
   it("right-aligns columns with align: end", () => {
     renderTable();
     expect(within(table()).getByRole("columnheader", { name: "Created" }).className).toContain("text-right");
@@ -202,5 +215,128 @@ describe("ResourceTable", () => {
     await user.click(within(table()).getByRole("button", { name: "Actions for alpha.test" }));
     expect(inner).toHaveBeenCalledTimes(2);
     expect(onRowClick).not.toHaveBeenCalled();
+  });
+
+  it("shrinks fit columns to their content and lets the others share the rest", () => {
+    renderTable({
+      columns: [
+        { id: "status", header: "Status", cell: (row) => row.status, fit: true },
+        { id: "created", header: "Created", cell: (row) => row.created },
+      ],
+    });
+    expect(table().className).toContain("table-auto");
+    expect(table().className).not.toContain("table-fixed");
+    const status = within(table()).getByRole("columnheader", { name: "Status" });
+    expect(status.className).toContain("w-px");
+    expect(status.className).toContain("whitespace-nowrap");
+    const statusCell = within(table()).getByRole("cell", { name: "Pending" });
+    expect(statusCell.className).toContain("w-px");
+    // A fit cell holds its content directly, without the truncating wrapper.
+    expect(statusCell.querySelector(".truncate")).toBeNull();
+
+    const created = within(table()).getByRole("cell", { name: "2026-01-01" });
+    expect(created.className).not.toContain("w-px");
+    expect(created.querySelector(".truncate")?.textContent).toBe("2026-01-01");
+    expect(created.querySelector(".grid-cols-\\[minmax\\(0\\,1fr\\)\\]")).not.toBeNull();
+  });
+
+  it("hides showFrom columns in narrow tables but keeps them on the cards", () => {
+    renderTable({
+      columns: [
+        { id: "status", header: "Status", cell: (row) => row.status },
+        { id: "created", header: "Created", cell: (row) => row.created, showFrom: "4xl" },
+      ],
+    });
+    const header = within(table()).getByRole("columnheader", { name: "Created" });
+    expect(header.className).toContain("hidden");
+    expect(header.className).toContain("@4xl/rt:table-cell");
+    const cell = within(table()).getByRole("cell", { name: "2026-01-01" });
+    expect(cell.className).toContain("@4xl/rt:table-cell");
+    expect(within(table()).getByRole("columnheader", { name: "Status" }).className).not.toContain("hidden");
+    expect(within(cards()).getByText("2026-01-01")).toBeTruthy();
+  });
+
+  it("maps every showFrom option to a full container class", () => {
+    const options = ["3xl", "4xl", "5xl", "6xl"] as const;
+    renderTable({
+      columns: options.map((size) => ({ id: size, header: `From ${size}`, cell: () => size, showFrom: size })),
+    });
+    for (const size of options) {
+      expect(within(table()).getByRole("columnheader", { name: `From ${size}` }).className).toContain(
+        `@${size}/rt:table-cell`,
+      );
+    }
+  });
+
+  it("end-aligns numeric columns with tabular figures", () => {
+    renderTable({
+      columns: [{ id: "count", header: "Count", cell: (row) => row.id, numeric: true, fit: true }],
+    });
+    const header = within(table()).getByRole("columnheader", { name: "Count" });
+    expect(header.className).toContain("text-right");
+    expect(header.className).toContain("tabular-nums");
+    expect(within(table()).getByRole("cell", { name: "1" }).className).toContain("tabular-nums");
+  });
+
+  it("lets align override the numeric default", () => {
+    renderTable({
+      columns: [{ id: "count", header: "Count", cell: (row) => row.id, numeric: true, align: "start" }],
+    });
+    expect(within(table()).getByRole("columnheader", { name: "Count" }).className).toContain("text-left");
+  });
+
+  it("renders an inline row action next to the menu without opening the row", async () => {
+    const user = userEvent.setup();
+    const onRowClick = mock((_row: Domain) => {});
+    const verify = mock((_row: Domain) => {});
+    renderTable({
+      onRowClick,
+      rowLabel: (row) => row.name,
+      actions: () => [{ label: "Edit", onSelect: () => {} }],
+      rowAction: (row) =>
+        row.status === "Pending" ? (
+          <button onClick={() => verify(row)} type="button">
+            Verify
+          </button>
+        ) : null,
+    });
+    const verifyButtons = within(table()).getAllByRole("button", { name: "Verify" });
+    expect(verifyButtons).toHaveLength(1);
+    expect(verifyButtons[0]!.closest("tr")?.textContent).toContain("beta.test");
+    // It sits in the narrow actions cell, beside the menu.
+    const actionsCell = verifyButtons[0]!.closest("td")!;
+    expect(actionsCell.className).toContain("w-px");
+    expect(within(actionsCell).getByRole("button", { name: "Actions for beta.test" })).toBeTruthy();
+    expect(within(cards()).getAllByRole("button", { name: "Verify" })).toHaveLength(1);
+
+    await user.click(verifyButtons[0]!);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(verify.mock.calls[0]![0]).toBe(rows[1]!);
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+
+  it("adds the actions column for a row action alone", () => {
+    renderTable({ rowAction: () => <button type="button">Go</button> });
+    expect(within(table()).getByRole("columnheader", { name: "Actions" })).toBeTruthy();
+    expect(within(table()).getAllByRole("button", { name: "Go" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
+  });
+
+  it("opens a row with Enter or Space", async () => {
+    const user = userEvent.setup();
+    const onRowClick = mock((_row: Domain) => {});
+    renderTable({ onRowClick });
+    const row = within(table()).getAllByRole("row")[1]!;
+    row.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+    expect(onRowClick.mock.calls[0]![0]).toBe(rows[0]!);
+  });
+
+  it("keeps the header quiet, without a background", () => {
+    renderTable();
+    const head = table().querySelector("thead")!;
+    expect(head.className).not.toContain("bg-");
   });
 });

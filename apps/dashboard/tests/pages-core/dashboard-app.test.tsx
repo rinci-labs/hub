@@ -383,6 +383,44 @@ describe("Overview", () => {
 
 // ------------------------------------------------------------------ users
 
+describe("Analytics page", () => {
+  it("lists the top routes with their counts", async () => {
+    renderDashboard({
+      hash: "#/analytics",
+      api: {
+        analytics: async () => ({
+          range: { since: iso, until: iso },
+          totals: {
+            requests: 1500,
+            errors: 3,
+            emails: 0,
+            failedEmails: 0,
+            activeUsers: 1,
+            averageDurationMs: 20,
+            failureRate: 0,
+          },
+          requestsByStatus: [],
+          emailsByStatus: [],
+          emailsByProvider: [],
+          topRoutes: [{ path: "/api/emails/send", method: "POST", requests: 1500, errors: 3, averageDurationMs: 87 }],
+        }),
+      },
+    });
+    const table = await screen.findByRole("table", { name: "Top routes" });
+    expect(within(table).getByText("/api/emails/send")).toBeTruthy();
+    expect(within(table).getByText("POST")).toBeTruthy();
+    expect(within(table).getByText("1,500")).toBeTruthy();
+    expect(within(table).getByText("87ms")).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Requests" }).className).toContain("w-px");
+  });
+
+  it("says when there are no routes", async () => {
+    renderDashboard({ hash: "#/analytics" });
+    expect(await screen.findByText("No API requests in the last 24 hours")).toBeTruthy();
+    expect(screen.getByText("Calls made with an API key show up here.")).toBeTruthy();
+  });
+});
+
 describe("Users page", () => {
   const users = [
     makeUser(),
@@ -720,29 +758,108 @@ describe("Email page", () => {
 // ------------------------------------------------------------------ email events
 
 describe("Email events page", () => {
+  const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const apiKeyUuid = "0b9f3c1e-7d2a-4c55-9e61-2f8a1b3c4d5e";
+  const userUuid = "5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716";
   const events = [
     makeEmail({
       id: "e-fail",
+      jobId: "job-fail",
+      requestId: "req-fail",
       to: "bounce@example.com",
       subject: "Password reset",
       status: "failed",
       error: "Mailbox full",
       metadata: { campaign: "reset" },
     }),
-    makeEmail({ id: "e-sent" }),
+    makeEmail({ id: "e-sent", jobId: "job-sent", requestId: "req-sent" }),
+  ];
+  // One email recorded three times as it moves through the queue, newest first.
+  const lifecycle = [
+    makeEmail({
+      id: "e-3",
+      jobId: "job-9",
+      status: "sent",
+      provider: "resend",
+      apiKeyId: apiKeyUuid,
+      userId: userUuid,
+      createdAt: "2026-12-01T10:00:05.000Z",
+    }),
+    makeEmail({
+      id: "e-2",
+      jobId: "job-9",
+      status: "processing",
+      provider: null,
+      apiKeyId: apiKeyUuid,
+      userId: userUuid,
+      createdAt: "2026-12-01T10:00:02.000Z",
+    }),
+    makeEmail({
+      id: "e-1",
+      jobId: "job-9",
+      status: "queued",
+      provider: null,
+      apiKeyId: apiKeyUuid,
+      userId: userUuid,
+      createdAt: "2026-12-01T10:00:00.000Z",
+    }),
   ];
 
-  it("filters and searches events", async () => {
+  it("filters and searches emails", async () => {
     const { user } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: events }) } });
-    expect(await screen.findByText("2 of 2 loaded queue and delivery records")).toBeTruthy();
+    expect(await screen.findByText("2 of 2 loaded emails")).toBeTruthy();
     await user.click(within(screen.getByRole("radiogroup", { name: "Email event filter" })).getByRole("radio", { name: "Failed" }));
-    expect(screen.getByText("1 of 2 loaded queue and delivery records")).toBeTruthy();
+    expect(screen.getByText("1 of 2 loaded emails")).toBeTruthy();
     expect(count(screen.queryAllByText("Welcome aboard"))).toBe(0);
 
     await user.click(within(screen.getByRole("radiogroup", { name: "Email event filter" })).getByRole("radio", { name: "All" }));
     await user.type(screen.getByRole("searchbox"), "welcome");
-    expect(screen.getByText("1 of 2 loaded queue and delivery records")).toBeTruthy();
+    expect(screen.getByText("1 of 2 loaded emails")).toBeTruthy();
     expect(count(screen.queryAllByText("Password reset"))).toBe(0);
+  });
+
+  it("shows one row per email with its latest status", async () => {
+    const { user } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: lifecycle }) } });
+    expect(await screen.findByText("1 of 1 loaded emails")).toBeTruthy();
+    const table = screen.getByRole("table", { name: "Email events" });
+    // Header row plus one row for the email.
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getByText("sent")).toBeTruthy();
+    expect(within(table).queryByText("queued")).toBeNull();
+    expect(within(table).getByText("resend")).toBeTruthy();
+
+    const filter = screen.getByRole("radiogroup", { name: "Email event filter" });
+    await user.click(within(filter).getByRole("radio", { name: "Queued" }));
+    expect(screen.getByText("0 of 1 loaded emails")).toBeTruthy();
+    await user.click(within(filter).getByRole("radio", { name: "Sent" }));
+    expect(screen.getByText("1 of 1 loaded emails")).toBeTruthy();
+  });
+
+  it("never shows raw IDs in the rows", async () => {
+    renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: lifecycle }) } });
+    await screen.findByText("1 of 1 loaded emails");
+    const table = screen.getByRole("table", { name: "Email events" });
+    const cards = screen.getByRole("list", { name: "Email events" });
+    expect(table.textContent).not.toMatch(uuidPattern);
+    expect(cards.textContent).not.toMatch(uuidPattern);
+    expect(within(table).queryByText("API key / user")).toBeNull();
+  });
+
+  it("lists the email's status history and its IDs in the dialog", async () => {
+    const { user } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: lifecycle }) } });
+    await screen.findByText("1 of 1 loaded emails");
+    await user.click(within(screen.getByRole("table", { name: "Email events" })).getByText("ada@example.com"));
+    const dialog = await findDialog("Welcome aboard");
+    const history = within(dialog).getByRole("list", { name: "Status history" });
+    const steps = within(history).getAllByRole("listitem");
+    expect(steps.map((step) => step.querySelector("[data-slot=badge], span")?.textContent)).toEqual([
+      "queued",
+      "processing",
+      "sent",
+    ]);
+    expect(within(dialog).getByText(apiKeyUuid)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Copy API key ID" })).toBeTruthy();
+    expect(within(dialog).getByText("job-9")).toBeTruthy();
   });
 
   it("offers Resend only for failed emails and does not open the details", async () => {
@@ -752,7 +869,7 @@ describe("Email events page", () => {
     // One in the table and one in the card list, both for the failed email.
     expect(resend.length).toBe(2);
     for (const button of resend) {
-      expect(button.closest("tr, [role=button]")?.textContent).toContain("bounce@example.com");
+      expect(button.closest("tr, li")?.textContent).toContain("bounce@example.com");
     }
     await user.click(resend[0]!);
     await waitFor(() => expect(fake.resendEmailEvent).toHaveBeenCalledWith("e-fail"));
@@ -761,18 +878,22 @@ describe("Email events page", () => {
 
   it("says what to do when there are no emails yet", async () => {
     renderDashboard({ hash: "#/emails" });
-    expect((await screen.findAllByText(/No emails yet. Send a test email from the Email page/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText("No emails yet")).toBeTruthy();
+    expect(screen.getByText("Send a test email from the Email page to check your setup.")).toBeTruthy();
   });
 
   it("opens the detail dialog with the event in its body", async () => {
     const { user } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: events }) } });
     const table = await screen.findByRole("table");
+    // The error shows under the recipient, not in its own column.
+    expect(within(table).getByText("Mailbox full")).toBeTruthy();
+    expect(within(table).queryByRole("columnheader", { name: "Error" })).toBeNull();
     await user.click(within(table).getByText("bounce@example.com"));
     const dialog = await findDialog("Password reset");
-    expect(within(dialog).getByText("Email event details, provider state, and resend context.")).toBeTruthy();
+    expect(within(dialog).getByText("Delivery history, provider and request details.")).toBeTruthy();
     expect(within(dialog).getByText("Recipient")).toBeTruthy();
     expect(within(dialog).getByText("Mailbox full")).toBeTruthy();
-    expect(within(dialog).getByText("job-1")).toBeTruthy();
+    expect(within(dialog).getByText("job-fail")).toBeTruthy();
     expect(within(dialog).getByText(/"campaign": "reset"/)).toBeTruthy();
     await user.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
     await dialogsClosed("Password reset");
@@ -811,6 +932,21 @@ describe("API usage page", () => {
     expect(within(dialog).getByText("session")).toBeTruthy();
   });
 
+  it("keeps API key and user IDs out of the rows and shows them in the dialog", async () => {
+    const keyId = "0b9f3c1e-7d2a-4c55-9e61-2f8a1b3c4d5e";
+    const rows = [makeUsage({ apiKeyId: keyId, userId: "5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716" })];
+    const { user } = renderDashboard({ hash: "#/usage", api: { usage: async () => ({ usage: rows }) } });
+    await screen.findByText("1 of 1 loaded request records");
+    const table = screen.getByRole("table", { name: "API usage" });
+    expect(table.textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+    expect(screen.getByRole("list", { name: "API usage" }).textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+    expect(within(table).getByText("API key")).toBeTruthy();
+    await user.click(within(table).getByText("/api/emails"));
+    const dialog = await findDialog("POST /api/emails");
+    expect(within(dialog).getByText(keyId)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Copy API key ID" })).toBeTruthy();
+  });
+
   it("says when nothing matches", async () => {
     const { user } = renderDashboard({ hash: "#/usage", api: { usage: async () => ({ usage }) } });
     await screen.findByText("2 of 2 loaded request records");
@@ -843,6 +979,19 @@ describe("Logs page", () => {
     const dialog = await findDialog("SMTP timeout");
     expect(within(dialog).getByText("req-z")).toBeTruthy();
     expect(within(dialog).getByText(/"attempt": 3/)).toBeTruthy();
+  });
+
+  it("keeps request and user IDs out of the rows", async () => {
+    const requestId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    renderDashboard({
+      hash: "#/logs",
+      api: { logs: async () => ({ logs: [makeLog({ requestId, userId: "5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716" })] }) },
+    });
+    await screen.findByText("1 of 1 loaded operational signals");
+    const table = screen.getByRole("table", { name: "System logs" });
+    expect(table.textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+    expect(screen.getByRole("list", { name: "System logs" }).textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+    expect(within(table).getByText("info")).toBeTruthy();
   });
 
   it("says when a log has no metadata", async () => {
