@@ -136,7 +136,7 @@ export function renderPage(ui: ReactElement) {
 
 // ------------------------------------------------------------- dom helpers
 
-/** The open modal dialog (Almach renders it with role="dialog"). */
+/** The open modal dialog (Rinci UI renders it with role="dialog"). */
 export async function findDialog(name?: string | RegExp) {
   return name === undefined ? screen.findByRole("dialog") : screen.findByRole("dialog", { name });
 }

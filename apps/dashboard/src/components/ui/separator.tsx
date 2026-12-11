@@ -1,1 +1,1 @@
-export { Separator } from "@almach/ui/separator";
+export { Separator } from "@rinci/ui/separator";

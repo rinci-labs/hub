@@ -73,7 +73,7 @@ function gatewayBase(): string {
   return `${defaultApiBase.replace(/\/$/, "")}/api/services`;
 }
 
-/** Select value for "use the preset's auth": Almach's Select treats "" as no selection. */
+/** Select value for "use the preset's auth": Rinci UI's Select treats "" as no selection. */
 const PRESET_AUTH = "preset";
 
 function authSummary(authType: ServiceAuthType, authName: string | undefined): string {
