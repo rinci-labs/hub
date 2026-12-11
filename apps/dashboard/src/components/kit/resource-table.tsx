@@ -6,6 +6,17 @@ import { MoreHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+/** Container widths (of the table itself) a column can wait for. */
+export type ColumnBreakpoint = "3xl" | "4xl" | "5xl" | "6xl";
+
+// Tailwind only generates classes it can see written out in full.
+const showFromClass: Record<ColumnBreakpoint, string> = {
+  "3xl": "hidden @3xl/rt:table-cell",
+  "4xl": "hidden @4xl/rt:table-cell",
+  "5xl": "hidden @5xl/rt:table-cell",
+  "6xl": "hidden @6xl/rt:table-cell",
+};
+
 export interface ResourceColumn<T> {
   id: string;
   header: ReactNode;
@@ -15,6 +26,23 @@ export interface ResourceColumn<T> {
   align?: "start" | "end";
   /** Leave the column out of the narrow card layout (shown only as a table). */
   hideOnCard?: boolean;
+  /** True when this row has no value for the column: the card then leaves
+   *  the field out instead of showing a label with nothing under it. */
+  isEmpty?: (row: T) => boolean;
+  /**
+   * Shrink the column to its content and never wrap it. For status badges,
+   * dates, numbers and other short values. Columns without it share the
+   * width that is left, and long text in them is cut with an ellipsis.
+   */
+  fit?: boolean;
+  /**
+   * Show the column in the table only once the table is at least this wide.
+   * Narrower tables leave it out. The card layout still shows it unless
+   * `hideOnCard` is set.
+   */
+  showFrom?: ColumnBreakpoint;
+  /** A number: tabular figures, aligned to the end unless `align` says otherwise. */
+  numeric?: boolean;
 }
 
 export interface RowAction {
@@ -33,6 +61,11 @@ export interface ResourceTableProps<T> {
   columns: ResourceColumn<T>[];
   /** Per-row menu; omitted or empty means no menu column. */
   actions?: (row: T) => RowAction[];
+  /**
+   * A control shown on the row itself, before the "..." menu, such as a
+   * Resend button on a failed email. Return null for rows without one.
+   */
+  rowAction?: (row: T) => ReactNode;
   empty?: { title: string; description?: ReactNode; action?: ReactNode };
   loading?: boolean;
   onRowClick?: (row: T) => void;
@@ -68,11 +101,29 @@ function RowMenu({ label, actions }: { label: string; actions: RowAction[] }) {
   );
 }
 
+function isEnd<T>(column: ResourceColumn<T>) {
+  return (column.align ?? (column.numeric ? "end" : "start")) === "end";
+}
+
+/** Classes shared by a column's header and its cells. */
+function columnClass<T>(column: ResourceColumn<T>) {
+  return cn(
+    isEnd(column) ? "text-right" : "text-left",
+    column.fit && "w-px whitespace-nowrap",
+    column.numeric && "tabular-nums",
+    column.showFrom && showFromClass[column.showFrom],
+    column.className,
+  );
+}
+
 /**
  * The dashboard's list of things: a table when there is room, stacked cards
  * when there is not. The switch follows the width of the list itself (a
  * container query), so it holds whether the sidebar is open or not. Row
  * actions sit in one "..." menu at the end of each row.
+ *
+ * The table sizes its columns to their content: `fit` columns take what they
+ * need, the others share the rest, so the title column gets the room.
  */
 export function ResourceTable<T>({
   rows,
@@ -80,6 +131,7 @@ export function ResourceTable<T>({
   primary,
   columns,
   actions,
+  rowAction,
   empty,
   loading = false,
   onRowClick,
@@ -109,8 +161,8 @@ export function ResourceTable<T>({
     );
   }
 
-  const hasActions = Boolean(actions);
-  const alignClass = (column: ResourceColumn<T>) => (column.align === "end" ? "text-right" : "text-left");
+  const hasActions = Boolean(actions || rowAction);
+  const tableColumns = [primary, ...columns];
   const clickProps = (row: T) =>
     onRowClick
       ? {
@@ -132,16 +184,28 @@ export function ResourceTable<T>({
         }
       : {};
 
+  const rowControls = (row: T) => {
+    const inline = rowAction?.(row) ?? null;
+    const menu = actions ? <RowMenu actions={actions(row)} label={labelFor(row)} /> : null;
+    if (!inline && !menu) return null;
+    return (
+      <div className="flex items-center justify-end gap-1">
+        {inline}
+        {menu}
+      </div>
+    );
+  };
+
   return (
     <div className="@container/rt min-w-0">
       {/* Table layout */}
       <div className="hidden overflow-hidden rounded-lg border @2xl/rt:block">
-        <table aria-label={ariaLabel} className="w-full table-fixed text-sm">
-          <thead className="bg-muted/40">
+        <table aria-label={ariaLabel} className="w-full table-auto text-sm">
+          <thead>
             <tr className="border-b">
-              {[primary, ...columns].map((column) => (
+              {tableColumns.map((column) => (
                 <th
-                  className={cn("h-10 px-3 font-medium text-dim", alignClass(column), column.className)}
+                  className={cn("h-9 px-3 text-xs font-medium text-dim", columnClass(column))}
                   key={column.id}
                   scope="col"
                 >
@@ -149,7 +213,7 @@ export function ResourceTable<T>({
                 </th>
               ))}
               {hasActions ? (
-                <th className="w-12 px-2" scope="col">
+                <th className="w-px px-2" scope="col">
                   <span className="sr-only">Actions</span>
                 </th>
               ) : null}
@@ -160,32 +224,31 @@ export function ResourceTable<T>({
               const click = clickProps(row);
               return (
                 <tr
-                  className={cn("border-b transition-colors last:border-0 hover:bg-muted/30", click.className)}
+                  className={cn("border-b transition-colors last:border-0 hover:bg-muted/20", click.className)}
                   key={rowKey(row)}
                   onClick={click.onClick}
                   onKeyDown={click.onKeyDown}
                   tabIndex={click.tabIndex}
                 >
-                  {[primary, ...columns].map((column, index) => (
+                  {tableColumns.map((column, index) => (
                     <td
-                      className={cn(
-                        "min-w-0 px-3 py-3 align-middle",
-                        index === 0 && "font-medium",
-                        alignClass(column),
-                        column.className,
-                      )}
+                      className={cn("px-3 py-2.5 align-middle", index === 0 && "font-medium", columnClass(column))}
                       key={column.id}
                     >
-                      <div className={cn("min-w-0 truncate", column.align === "end" && "flex justify-end")}>
-                        {column.cell(row)}
-                      </div>
+                      {column.fit ? (
+                        column.cell(row)
+                      ) : (
+                        // A one-track grid that may shrink to nothing: the
+                        // cell adds no minimum width to its column, so the
+                        // table never overflows and long text gets an
+                        // ellipsis instead.
+                        <div className="grid grid-cols-[minmax(0,1fr)]">
+                          <div className="min-w-0 truncate">{column.cell(row)}</div>
+                        </div>
+                      )}
                     </td>
                   ))}
-                  {hasActions ? (
-                    <td className="px-2 py-2 text-right">
-                      <RowMenu actions={actions?.(row) ?? []} label={labelFor(row)} />
-                    </td>
-                  ) : null}
+                  {hasActions ? <td className="w-px px-2 py-2 whitespace-nowrap">{rowControls(row)}</td> : null}
                 </tr>
               );
             })}
@@ -197,7 +260,7 @@ export function ResourceTable<T>({
       <ul aria-label={ariaLabel} className="grid gap-2 @2xl/rt:hidden">
         {rows.map((row) => {
           const click = clickProps(row);
-          const cardColumns = columns.filter((column) => !column.hideOnCard);
+          const cardColumns = columns.filter((column) => !column.hideOnCard && !column.isEmpty?.(row));
           return (
             <li
               className={cn("grid gap-3 rounded-lg border bg-background/40 p-3", click.className)}
@@ -208,14 +271,16 @@ export function ResourceTable<T>({
             >
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 text-sm font-medium break-words">{primary.cell(row)}</div>
-                {hasActions ? <RowMenu actions={actions?.(row) ?? []} label={labelFor(row)} /> : null}
+                {hasActions ? rowControls(row) : null}
               </div>
               {cardColumns.length > 0 ? (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                   {cardColumns.map((column) => (
                     <div className="min-w-0" key={column.id}>
                       <dt className="text-xs text-faint">{column.header}</dt>
-                      <dd className="mt-0.5 min-w-0 break-words">{column.cell(row)}</dd>
+                      <dd className={cn("mt-0.5 min-w-0 break-words", column.numeric && "tabular-nums")}>
+                        {column.cell(row)}
+                      </dd>
                     </div>
                   ))}
                 </dl>
