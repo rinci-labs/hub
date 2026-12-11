@@ -3,6 +3,11 @@ import { env } from "./config/env";
 import { withRequestContext } from "./core/server";
 import { closeDatabase } from "./db/client";
 import { logger } from "./libs/logger";
+import { AuthSettingsStore } from "./modules/settings/store";
+
+// Sign-in settings shape Better Auth; load them before the first request.
+await AuthSettingsStore.load();
+AuthSettingsStore.startRefreshing();
 
 const server = Bun.serve({
   port: env.PORT,
@@ -17,6 +22,7 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   logger.info({ signal }, "Shutting down API");
   try {
+    AuthSettingsStore.stopRefreshing();
     await server.stop();
     await closeDatabase();
   } catch (error) {

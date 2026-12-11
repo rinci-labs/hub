@@ -365,6 +365,15 @@ const cases: Case[] = [
     method: "POST",
     path: "dashboard/email-events/ev_1/resend",
   },
+  { name: "authSettings", call: (c) => c.authSettings(), method: "GET", path: "settings/auth" },
+  {
+    name: "updateAuthSettings",
+    call: (c) => c.updateAuthSettings({ signUp: false, allowedEmailDomains: ["acme.dev"] }),
+    method: "PUT",
+    path: "settings/auth",
+    body: { signUp: false, allowedEmailDomains: ["acme.dev"] },
+  },
+  { name: "authConfig", call: (c) => c.authConfig(), method: "GET", path: "auth/config" },
 ];
 
 describe("ApiClient methods", () => {

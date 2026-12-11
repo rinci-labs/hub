@@ -12,7 +12,7 @@ Hosted: dashboard at [in.rin.ci](https://in.rin.ci), API at `https://hub.rin.ci/
 - **Workflows**: graphs of `llm`, `http`, `email` and `transform` steps with templated data passing, branching, retries and cron schedules, run on the job queue. See [workflows](docs/workflows.md).
 - **Usage and limits**: every email, AI call, service call, task and workflow run is recorded per tenant (`/api/usage`), with per-tenant rate limits and budgets. See [usage and limits](docs/usage-and-limits.md).
 - **Tenants**: organizations with members, roles, invitations, sender domains and their own providers. Every key, event and log belongs to one tenant. See [tenants](docs/tenants.md).
-- **Authentication**: dashboard sign-in with [Better Auth](https://www.better-auth.com) (email and password, Google, GitHub), scoped API keys bound to a tenant, and a service key for administration. See [authentication](docs/authentication.md).
+- **Authentication**: dashboard sign-in with [Better Auth](https://www.better-auth.com) (email and password, Google, GitHub), scoped API keys bound to a tenant, and a service key for administration. Admins set sign-in options in the dashboard: open or closed sign-up, allowed email domains, email verification, Cloudflare Turnstile, a leaked-password check and two-factor sign-in with an authenticator app. On a fresh install the first account becomes the admin. See [authentication](docs/authentication.md#sign-in-settings).
 - **Dashboard**: a React app for usage, logs, email events, AI providers, service accounts, workflows, tenant settings and users, with runtime branding for self-hosted installs. See [branding](docs/branding.md).
 
 ## Quick start

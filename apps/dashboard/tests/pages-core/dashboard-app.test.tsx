@@ -22,17 +22,22 @@ import {
   menuItemDisabled,
   openRowMenu,
   chooseRowAction,
+  json,
   renderPage,
+  stubFetch,
 } from "./helpers";
 
 const memberSession = (overrides: Partial<AuthSession> = {}) =>
   makeSession({ tenant: { id: "t-1", slug: "acme", name: "Acme", role: "member" }, ...overrides });
 
 let withTokenSpy: ReturnType<typeof spyOn> | null = null;
+let identityFetch: ReturnType<typeof stubFetch> | null = null;
 
 afterEach(() => {
   withTokenSpy?.mockRestore();
   withTokenSpy = null;
+  identityFetch?.restore();
+  identityFetch = null;
 });
 
 function renderDashboard(
@@ -45,6 +50,8 @@ function renderDashboard(
   if (options.hash) window.location.hash = options.hash;
   const { fake, client } = fakeApi(options.api);
   withTokenSpy = spyOn(api, "withToken").mockImplementation(() => client);
+  // Account security reads the Better Auth session; answer "no session".
+  identityFetch = stubFetch(({ url }) => (url.includes("/api/identity/get-session") ? json(null) : undefined));
   const onLogout = mock(() => {});
   const onSessionChange = mock((_session: AuthSession) => {});
   const utils = renderPage(

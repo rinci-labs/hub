@@ -17,6 +17,12 @@ COPY docs ./docs
 # "same-origin": the dashboard calls the API on its own origin, through Caddy.
 ARG VITE_API_BASE_URL=same-origin
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+# "off": a self-hosted install opens on sign-in (or first-run setup) instead of
+# the marketing landing page. branding.json `landing.enabled` still overrides
+# it at runtime. The hosted dashboard on Cloudflare Pages does not set this, so
+# it keeps its landing page. Build with --build-arg VITE_LANDING=on to keep it.
+ARG VITE_LANDING=off
+ENV VITE_LANDING=$VITE_LANDING
 RUN cd apps/dashboard && bun run build
 
 FROM caddy:2-alpine

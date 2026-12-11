@@ -147,9 +147,21 @@ does not produce).
 | GET | `/api/identity/organization/get-invitation` | session | Read an invitation. |
 | POST | `/api/identity/organization/accept-invitation`, `/reject-invitation` | session | Answer an invitation. |
 | GET | `/api/identity/organization/list-user-invitations` | session | The user's invitations. |
+| POST | `/api/identity/two-factor/enable` | session | Start two-factor setup (password). `403` when the `twoFactor` setting is off. |
+| POST | `/api/identity/two-factor/get-totp-uri` | session | Show the authenticator URI again (password). |
+| POST | `/api/identity/two-factor/verify-totp` | session, or the sign-in step | Check an authenticator code: finishes setup or a sign-in. |
+| POST | `/api/identity/two-factor/verify-backup-code` | the sign-in step | Finish a sign-in with a backup code. |
+| POST | `/api/identity/two-factor/generate-backup-codes` | session | Replace the backup codes (password). |
+| POST | `/api/identity/two-factor/disable` | session | Turn two-factor off (password). |
 
-Details: [Authentication](authentication.md#identity-routes). Other paths
+Details: [Authentication](authentication.md#identity-routes) and
+[Two-factor sign-in](authentication.md#two-factor-sign-in). Other paths
 under `/api/identity/` answer `404`.
+
+When the Turnstile sign-in setting is on, `sign-in/email`, `sign-up/email`
+and `request-password-reset` need a Turnstile token in the
+`x-captcha-response` header. See
+[Cloudflare Turnstile](authentication.md#cloudflare-turnstile).
 
 ### Auth and API keys
 
@@ -161,6 +173,27 @@ under `/api/identity/` answer `404`.
 | POST | `/api/auth/api-keys/:id/renew` | `user`; key owner or tenant admin | Revoke and replace a key. | [Authentication](authentication.md#renew-a-key) |
 | DELETE | `/api/auth/api-keys/:id` | `user`; key owner or tenant admin | Revoke a key. | [Authentication](authentication.md#revoke-a-key) |
 | POST | `/api/auth/register` | any credential of a tenant admin (no scope) | Add a new user as member and issue them a key. | [Authentication](authentication.md#add-a-user-and-issue-a-key-in-one-step) |
+| GET | `/api/auth/config` | none | Sign-in options for this install: methods, sign-up, first-run setup, Turnstile site key. | [Authentication](authentication.md#sign-in-settings) |
+
+### Settings
+
+Install-wide sign-in settings. Platform admins only (any credential, no
+scope); others get `403 Platform admin access required`.
+
+| Method | Path | Auth | Summary | Details |
+| --- | --- | --- | --- | --- |
+| GET | `/api/settings/auth` | platform admin | Sign-in settings: `settings` (stored, or env defaults), `effective` (after missing keys switch Google, GitHub and Turnstile off), `integrations` (which keys are set) and `defaults` (from env). | [Authentication](authentication.md#sign-in-settings) |
+| PUT | `/api/settings/auth` | platform admin | Change sign-in settings. Send only the fields to change. Answers like `GET`. `400` if no sign-in method would remain. | [Authentication](authentication.md#sign-in-settings) |
+
+```bash
+curl -X PUT "$HUB_URL/api/settings/auth" \
+  -H "Authorization: Bearer $SERVICE_KEY" -H "Content-Type: application/json" \
+  -d '{"signUp": false, "allowedEmailDomains": ["acme.com"]}'
+```
+
+Fields: `emailPassword`, `signUp`, `google`, `github`,
+`requireEmailVerification`, `allowedEmailDomains` (array of up to 50 domain
+names), `blockLeakedPasswords`, `turnstile`, `twoFactor`.
 
 ### Tenants
 

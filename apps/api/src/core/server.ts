@@ -181,6 +181,11 @@ export function createServer(opts: ServerOptions = {}) {
       // This handler answers before authHub's own error hook can run, so it
       // records the failed request in API usage itself.
       recordFailedRequest(ctx);
+      if (code === "PARSE") {
+        set.status = 400;
+        return createErrorResponse(ErrorResponses.validationError("The request body is not valid JSON"), request);
+      }
+
       if (code === "VALIDATION") {
         set.status = 400;
         return createErrorResponse(

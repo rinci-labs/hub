@@ -95,13 +95,34 @@ Better Auth is mounted at `/api/identity`. See
 | `DASHBOARD_URL` | No | `http://localhost:5173` | URL | Base of links in verification, password-reset and invitation emails (`{DASHBOARD_URL}/#/invite/<id>`). Compose sets it to `PUBLIC_URL`. | api |
 | `AUTH_TRUSTED_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated origins | Origins allowed to call the auth routes with cookies. Also added to the CORS allow list. Compose sets it to `PUBLIC_URL`. | api |
 | `AUTH_COOKIE_DOMAIN` | No | none | Domain, e.g. `example.com` | Shares the session cookie across subdomains. Only needed when the dashboard and API are on different subdomains. | api |
-| `AUTH_DISABLE_SIGNUP` | No | `false` | Boolean | `true` turns off email + password self sign-up. Invitations and social sign-in still work. | api |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | none | Strings | Google sign-in. Enabled only when both are set. | api |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | No | none | Strings | GitHub sign-in. Enabled only when both are set. | api |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | none | Strings | Google sign-in. Available only when both are set. A platform admin can still switch it off in the sign-in settings. | api |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | No | none | Strings | GitHub sign-in. Available only when both are set. A platform admin can still switch it off in the sign-in settings. | api |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No | none | Strings from Cloudflare | Cloudflare Turnstile. With both set, the Turnstile sign-in setting can be on, and it starts on. The site key is public: `GET /api/auth/config` returns it to the sign-in page. Keep the secret key private. See [authentication](authentication.md#cloudflare-turnstile). | api |
+| `AUTH_FIRST_USER_ADMIN` | No | `true` | Boolean | On an install with no accounts yet, the first account becomes a platform admin and its email counts as verified. The system user of `SERVICE_KEY` does not count as an account. `false` leaves the first account a normal user; use `promote-admin.ts` then. | api |
 | `AUTH_SYSTEM_EMAIL` | No | `service@rinci.local` | Email address | Email of the system user the `SERVICE_KEY` acts as. The user is created on first use with role `service`. | api |
 
+### Sign-in defaults
+
+These variables are only defaults. A platform admin can change each one in
+the dashboard (Settings > Sign-in) or with `PUT /api/settings/auth`. After
+the first save, the stored settings win over all of these variables. See
+[sign-in settings](authentication.md#sign-in-settings) and
+[runtime overrides](#sign-in-settings-store).
+
+| Variable | Required | Default | Allowed values | What it does | Read by |
+| --- | --- | --- | --- | --- | --- |
+| `AUTH_EMAIL_PASSWORD` | No | `true` | Boolean | Sign-in with email and password. | api |
+| `AUTH_DISABLE_SIGNUP` | No | `false` | Boolean | `true` closes self sign-up for every method: email and password, Google and GitHub. Invited people and the very first account can still create an account. | api |
+| `AUTH_REQUIRE_EMAIL_VERIFICATION` | No | `true` | Boolean | New email and password accounts must confirm their address before they can sign in. | api |
+| `AUTH_ALLOWED_EMAIL_DOMAINS` | No | empty (any domain) | Comma-separated domains, e.g. `acme.com,acme.dev` | Only addresses at these domains, or their subdomains, may create accounts. Applies to every method. Existing accounts are not affected. Values are lower-cased. | api |
+| `AUTH_BLOCK_LEAKED_PASSWORDS` | No | `false` | Boolean | Refuse passwords found in known data breaches (HaveIBeenPwned). Only the first characters of a hash of the password leave the server. Needs outbound HTTPS to `api.pwnedpasswords.com`. | api |
+| `AUTH_ALLOW_TWO_FACTOR` | No | `true` | Boolean | Users may turn on two-factor sign-in with an authenticator app. `false` stops new enrolments; people who already use it keep it. | api |
+
+There is no variable for the Turnstile setting. It starts on when both
+Turnstile keys are set.
+
 Fixed in code (`apps/api/src/libs/auth.ts`): minimum password length 10,
-email verification required for email sign-up, invitations expire after 7
+invitations expire after 7
 days, the session cookie cache is 5 minutes, and accounts with the same
 email link automatically across email, Google and GitHub.
 
@@ -235,10 +256,11 @@ The dashboard is a static site. Its settings are fixed when it is built.
 | Variable | Required | Default | Allowed values | What it does | Read by |
 | --- | --- | --- | --- | --- | --- |
 | `VITE_API_BASE_URL` | No | Production build: `https://hub.rin.ci` (the hosted service). Dev server: `http://localhost:3000`. | `same-origin`, or a URL | Where the dashboard calls the API. `same-origin` means the page's own origin, which is what the self-host image uses (`apps/dashboard/Dockerfile` sets it as a build argument). | build |
+| `VITE_LANDING` | No | unset (landing page on) | `off` | `off` hides the landing page unless `branding.json` sets `landing.enabled: true`. The self-host image is built with `off`. See [branding](branding.md#landing-page-default) [unverified: being added to `apps/dashboard/Dockerfile` and the dashboard code when this was written]. | build |
 
-Vite reads it from the build environment or from `.env` files in
+Vite reads them from the build environment or from `.env` files in
 `apps/dashboard/`. If you build the dashboard yourself for another host, set
-it: an unset value in a production build points at the hosted service. The
+`VITE_API_BASE_URL`: an unset value in a production build points at the hosted service. The
 `VITE_API_BASE_URL` line in `apps/api/.env.example`
 has no effect: the API does not read it and Vite does not look in
 `apps/api/`.
@@ -290,7 +312,7 @@ manifests.
 
 ## Runtime overrides
 
-Some env values are only defaults. Two stores can override them while the
+Some env values are only defaults. Three stores can override them while the
 hub runs.
 
 ### Tenant settings
@@ -348,3 +370,26 @@ curl -X PUT "$HUB/api/emails/providers" \
 To go back to the env value, delete the key (for Compose:
 `docker compose exec valkey valkey-cli del hub:email:providers:config`).
 Without Redis, the env order is used and the `PUT` returns `503`.
+
+### Sign-in settings store
+
+The sign-in defaults (`AUTH_EMAIL_PASSWORD`, `AUTH_DISABLE_SIGNUP`,
+`AUTH_REQUIRE_EMAIL_VERIFICATION`, `AUTH_ALLOWED_EMAIL_DOMAINS`,
+`AUTH_BLOCK_LEAKED_PASSWORDS`, `AUTH_ALLOW_TWO_FACTOR`, and the Google,
+GitHub and Turnstile switches) are stored in Postgres, in the
+`platform_settings` table under the key `auth`. Nothing is stored until a
+platform admin saves a change, and then only the fields that admin changed
+are stored. Every other setting keeps following its environment variable.
+A setting an admin has changed no longer follows its variable until the row
+is deleted.
+
+Every API process reads the row at startup and again every 15 seconds. To go
+back to the env values, delete the row:
+
+```bash
+docker compose exec postgres psql -U hub -d hub \
+  -c "DELETE FROM platform_settings WHERE key = 'auth';"
+```
+
+Secrets (Google and GitHub client secrets, the Turnstile secret key) are
+never stored there. They only come from the environment.

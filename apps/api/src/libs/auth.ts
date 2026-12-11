@@ -1,10 +1,19 @@
 import { apiKey } from "@better-auth/api-key";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
-import { organization } from "better-auth/plugins";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { captcha, haveIBeenPwned, organization, twoFactor } from "better-auth/plugins";
+import { and, count, eq, gt, ne, sql } from "drizzle-orm";
 import { env } from "../config/env";
 import { getDatabase } from "../db/client";
 import * as dbSchema from "../db/schema";
+import { DEFAULT_TENANT_ID, tenantInvitations, tenantMembers, users } from "../db/schema";
+import {
+  effectiveAuthSettings,
+  emailDomainAllowed,
+  type EffectiveAuthSettings,
+} from "../modules/settings/auth-settings";
+import { AuthSettingsStore } from "../modules/settings/store";
 import { logger } from "./logger";
 
 /**
@@ -34,22 +43,130 @@ function dashboardUrl(path: string): string {
   return `${env.DASHBOARD_URL.replace(/\/$/, "")}/${path.replace(/^\//, "")}`;
 }
 
-function socialProviders() {
+function socialProviders(settings: EffectiveAuthSettings) {
   const providers: Record<string, { clientId: string; clientSecret: string; prompt?: "select_account" }> = {};
-  if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+  if (settings.google && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     providers.google = {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
       prompt: "select_account",
     };
   }
-  if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
+  if (settings.github && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
     providers.github = { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET };
   }
   return providers;
 }
 
-function createAuth() {
+/** People who can sign in; the system user behind the service key does not count. */
+/**
+ * True until the install has its first account. While true, email and
+ * password sign-up stays available whatever the settings say, so a fresh
+ * install can always create its admin. Refreshed at startup and on each
+ * settings load; cleared as soon as an account exists.
+ */
+let setupPending = false;
+
+export function isSetupPending(): boolean {
+  return setupPending;
+}
+
+export async function refreshSetupState(): Promise<boolean> {
+  const db = getDatabase();
+  if (!db) return setupPending;
+  setupPending = (await countHumanUsers()) === 0;
+  return setupPending;
+}
+
+export async function countHumanUsers(): Promise<number> {
+  const db = getDatabase();
+  if (!db) return 0;
+  const [row] = await db.select({ value: count() }).from(users).where(ne(users.role, "service"));
+  return Number(row?.value ?? 0);
+}
+
+async function hasPendingInvitation(email: string): Promise<boolean> {
+  const db = getDatabase();
+  if (!db) return false;
+  const [row] = await db
+    .select({ id: tenantInvitations.id })
+    .from(tenantInvitations)
+    .where(
+      and(
+        eq(sql`lower(${tenantInvitations.email})`, email.trim().toLowerCase()),
+        eq(tenantInvitations.status, "pending"),
+        gt(tenantInvitations.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * Runs before Better Auth creates any account (email sign-up or a first
+ * social sign-in), so the same rules hold for every way in.
+ */
+export async function assertAccountMayBeCreated(
+  email: string,
+  settings: EffectiveAuthSettings,
+  options: { emailVerifiedByProvider?: boolean } = {},
+): Promise<void> {
+  // Until the stored settings are known, refuse rather than fall back to the
+  // env defaults (which may be more open than what the admin chose).
+  if (!AuthSettingsStore.isLoaded()) {
+    throw new APIError("SERVICE_UNAVAILABLE", { message: "Sign-up is not available yet. Try again shortly." });
+  }
+  // The service key's system user is looked up by this address.
+  if (email.trim().toLowerCase() === env.AUTH_SYSTEM_EMAIL.toLowerCase()) {
+    throw new APIError("FORBIDDEN", { message: "This email address is reserved" });
+  }
+  // A Google or GitHub address the provider has not verified proves nothing,
+  // so it may not pass a domain allowlist or an invitation.
+  const restricted = settings.allowedEmailDomains.length > 0 || !settings.signUp;
+  if (options.emailVerifiedByProvider === false && restricted) {
+    throw new APIError("FORBIDDEN", { message: "Verify this email address with your sign-in provider first" });
+  }
+  if (!emailDomainAllowed(email, settings.allowedEmailDomains)) {
+    throw new APIError("FORBIDDEN", { message: "Accounts for this email domain are not allowed here" });
+  }
+  if (settings.signUp) return;
+  // The very first account is always allowed, so a fresh install can be set up.
+  if ((await countHumanUsers()) === 0) return;
+  if (await hasPendingInvitation(email)) return;
+  throw new APIError("FORBIDDEN", { message: "Sign-up is closed. Ask an admin for an invitation." });
+}
+
+async function isEmailVerified(userId: string): Promise<boolean> {
+  const db = getDatabase();
+  if (!db) return false;
+  const [row] = await db.select({ verified: users.emailVerified }).from(users).where(eq(users.id, userId)).limit(1);
+  return row?.verified === true;
+}
+
+/** On a fresh install the first account becomes platform admin (AUTH_FIRST_USER_ADMIN). */
+export async function promoteFirstUser(userId: string): Promise<boolean> {
+  setupPending = false;
+  if (!env.AUTH_FIRST_USER_ADMIN) return false;
+  const db = getDatabase();
+  if (!db || (await countHumanUsers()) !== 1) return false;
+  // The operator creating the install is trusted with their own address.
+  const updated = await db
+    .update(users)
+    .set({ role: "admin", emailVerified: true, updatedAt: new Date() })
+    .where(and(eq(users.id, userId), ne(users.role, "service")))
+    .returning({ id: users.id });
+  if (updated.length === 0) return false;
+  // Like promote-admin: the first admin also owns the default tenant.
+  await db
+    .insert(tenantMembers)
+    .values({ tenantId: DEFAULT_TENANT_ID, userId, role: "owner" })
+    .onConflictDoUpdate({ target: [tenantMembers.tenantId, tenantMembers.userId], set: { role: "owner" } })
+    .catch((error: unknown) => logger.warn({ err: error, userId }, "Could not add the first admin to the default tenant"));
+  logger.info({ userId }, "First account created: made platform admin and default tenant owner");
+  return true;
+}
+
+function createAuth(settings: EffectiveAuthSettings) {
   const db = getDatabase();
   if (!db) throw new Error("Better Auth needs DATABASE_URL");
   if (env.NODE_ENV === "production" && !env.BETTER_AUTH_SECRET) {
@@ -79,7 +196,39 @@ function createAuth() {
       // Signed cookie cache: most requests skip the session query (5 min max staleness).
       cookieCache: { enabled: true, maxAge: 300 },
     },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        // Checked here as well as in databaseHooks: with email verification on,
+        // Better Auth answers a refusal inside its sign-up handler with a
+        // generic success (to hide whether an address exists), so the person
+        // would never learn that sign-up is closed or their domain is not allowed.
+        if (ctx.path === "/sign-up/email") {
+          const email = (ctx.body as { email?: unknown } | undefined)?.email;
+          if (typeof email === "string") await assertAccountMayBeCreated(email, settings);
+        }
+        if (ctx.path === "/two-factor/enable" && !settings.twoFactor) {
+          throw new APIError("FORBIDDEN", { message: "Two-factor sign-in is turned off on this install" });
+        }
+      }),
+    },
     databaseHooks: {
+      user: {
+        create: {
+          before: async (user, context) => {
+            const path = (context as { path?: string } | null | undefined)?.path ?? "";
+            const viaProvider = path.startsWith("/callback/") || path === "/sign-in/social";
+            await assertAccountMayBeCreated(
+              user.email,
+              settings,
+              viaProvider ? { emailVerifiedByProvider: Boolean(user.emailVerified) } : {},
+            );
+            return { data: user };
+          },
+          after: async (user) => {
+            await promoteFirstUser(user.id);
+          },
+        },
+      },
       session: {
         create: {
           // A new session is a sign-in: record it like the other auth events.
@@ -101,13 +250,17 @@ function createAuth() {
     },
     account: {
       modelName: "authAccounts",
-      accountLinking: { enabled: true, trustedProviders: ["google", "github"] },
+      // No trustedProviders: Better Auth then links a Google or GitHub sign-in
+      // to an existing account only when the provider has verified the email.
+      accountLinking: { enabled: true },
     },
     verification: { modelName: "authVerifications" },
     emailAndPassword: {
-      enabled: true,
-      disableSignUp: env.AUTH_DISABLE_SIGNUP,
-      requireEmailVerification: true,
+      enabled: settings.emailPassword || setupPending,
+      // Sign-up rules (closed sign-up, invitations, first account, domains)
+      // are enforced in databaseHooks.user.create for every way in.
+      disableSignUp: false,
+      requireEmailVerification: settings.requireEmailVerification,
       minPasswordLength: 10,
       // Not awaited, as Better Auth recommends: response timing must not reveal whether a user exists.
       sendResetPassword: async ({ user, url }) => {
@@ -115,14 +268,42 @@ function createAuth() {
       },
     },
     emailVerification: {
-      sendOnSignUp: true,
+      sendOnSignUp: settings.requireEmailVerification,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
+        // The first account is verified when it is promoted to admin.
+        if (await isEmailVerified(user.id)) return;
         void sendAuthEmail(user.email, `Verify your ${env.APP_NAME} email`, `Confirm your email address: ${url}`);
       },
     },
-    socialProviders: socialProviders(),
+    socialProviders: socialProviders(settings),
     plugins: [
+      // Always loaded, so people who turned 2FA on keep it even if new
+      // sign-ups to 2FA are switched off (settings.twoFactor).
+      twoFactor({
+        issuer: env.APP_NAME,
+        schema: {
+          user: { fields: { twoFactorEnabled: "twoFactorEnabled" } },
+          twoFactor: { modelName: "authTwoFactors" },
+        },
+      }),
+      ...(settings.turnstile && env.TURNSTILE_SECRET_KEY
+        ? [
+            captcha({
+              provider: "cloudflare-turnstile",
+              secretKey: env.TURNSTILE_SECRET_KEY,
+              endpoints: ["/sign-up/email", "/sign-in/email", "/request-password-reset"],
+            }),
+          ]
+        : []),
+      ...(settings.blockLeakedPasswords
+        ? [
+            haveIBeenPwned({
+              customPasswordCompromisedMessage:
+                "This password appears in a known data breach. Choose a different one.",
+            }),
+          ]
+        : []),
       organization({
         // Tenants are created through POST /api/tenants (limits, platform-only settings).
         allowUserToCreateOrganization: false,
@@ -161,15 +342,32 @@ function createAuth() {
 export type HubAuth = ReturnType<typeof createAuth>;
 
 let instance: HubAuth | undefined;
+let instanceKey = "";
+let testInstance: HubAuth | undefined;
 
+/**
+ * Better Auth for the sign-in settings in effect. Its options are fixed when
+ * it is built, so a settings change builds a new instance (sessions live in
+ * the database and survive the swap).
+ */
 export function getAuth(): HubAuth {
-  instance ??= createAuth();
+  if (testInstance) return testInstance;
+  const settings = effectiveAuthSettings(AuthSettingsStore.current());
+  const key = JSON.stringify({ settings, setupPending });
+  if (!instance || key !== instanceKey) {
+    instance = createAuth(settings);
+    instanceKey = key;
+  }
   return instance;
 }
 
-/** Tests replace Better Auth with a stub. */
+/** Tests replace Better Auth with a stub; `undefined` also drops the cached instance. */
 export function useAuthForTests(auth: HubAuth | undefined): void {
-  instance = auth;
+  testInstance = auth;
+  if (!auth) {
+    instance = undefined;
+    instanceKey = "";
+  }
 }
 
 /**
@@ -198,6 +396,7 @@ const IDENTITY_ROUTES = [
   /^\/error$/,
   /^\/ok$/,
   /^\/organization\/(get-invitation|accept-invitation|reject-invitation|list-user-invitations)$/,
+  /^\/two-factor\/(enable|disable|get-totp-uri|verify-totp|verify-backup-code|generate-backup-codes)$/,
 ];
 
 export function isIdentityRoute(pathname: string): boolean {

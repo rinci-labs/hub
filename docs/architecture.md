@@ -56,7 +56,8 @@ Every request goes through the same layers (`apps/api/src/core/server.ts`,
 4. **Identity routes.** `/api/identity/*` goes to Better Auth, but only paths
    on an allow list (sign-up, sign-in, sign-out, OAuth callbacks, sessions,
    email verification, password reset and change, account linking,
-   invitation accept and reject). Every other Better Auth path returns `404`.
+   invitation accept and reject, two-factor). Every other Better Auth path
+   returns `404`.
 5. **Module routes** under `/api`. Each controller uses the `authHub` plugin:
    - per-IP limit (120 per minute) when a client IP header is present;
    - the `auth` macro resolves the caller, in this order: `SERVICE_KEY`
@@ -79,6 +80,21 @@ Every request goes through the same layers (`apps/api/src/core/server.ts`,
 Security headers on API responses: `x-content-type-options: nosniff`,
 `x-frame-options: DENY`, `referrer-policy: no-referrer`, a restrictive
 `permissions-policy` and `cache-control: no-store`.
+
+### Sign-in settings and Better Auth
+
+Sign-in options (methods, sign-up, email verification, allowed domains,
+Turnstile, leaked-password check, two-factor) are install-wide settings.
+`AuthSettingsStore` (`apps/api/src/modules/settings/store.ts`) keeps them in
+memory: the env `AUTH_*` values until a platform admin saves a change, then
+the row `auth` of the `platform_settings` table. Each API process loads the
+row at startup and re-reads it every 15 seconds, so all replicas follow a
+change within 15 seconds without Redis. Better Auth fixes its options when it
+is built, so `getAuth()` (`apps/api/src/libs/auth.ts`) compares the effective
+settings with those of the current instance and builds a new instance when
+they differ. Sessions, accounts and two-factor secrets live in Postgres, so
+the swap signs nobody out. The worker does not use these settings. See
+[authentication](authentication.md#sign-in-settings).
 
 ### Synchronous and queued work
 

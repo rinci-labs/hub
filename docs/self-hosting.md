@@ -119,11 +119,16 @@ Compose pulls the published images; if it has to build them instead, the
 first start takes a few minutes. `docker compose ps` should show
 `migrate` exited with code 0, `api` healthy, and `worker` and `web` running.
 
-**5. Create your account.** Open `http://localhost:8080` and sign up with
-email and password (10 characters or more). Open the verification link from
-the email (Mailpit: `http://localhost:8025`).
+**5. Create the admin account.** Do this right away, before anyone else can
+reach the site. Open `http://localhost:8080`. On a fresh install the site
+asks you to create the admin account. Enter your name, email and a password
+(10 characters or more). This first account becomes the platform admin and
+its email counts as verified, so it needs no verification email. See
+[First admin](#first-admin).
 
-**6. Make yourself platform admin.** See [First admin](#first-admin).
+**6. Review the sign-in settings** in the dashboard (Settings > Sign-in):
+close sign-up, limit email domains, or turn on Turnstile. See
+[Sign-in settings](#sign-in-settings).
 
 ## Public deployment with HTTPS
 
@@ -172,8 +177,25 @@ per-IP rate limits and recorded IPs will show the proxy].
 
 A platform admin can act on every tenant and change platform settings
 (platform providers, tenant status, quotas, which tenants may use the
-platform's email and AI providers). Make your own account one, after it has
-signed up:
+platform's email and AI providers, sign-in settings).
+
+**In the browser (default).** While the install has no accounts, the site
+shows "Create the admin account" instead of the normal sign-in page
+[unverified: the page text is being built]. The system user behind
+`SERVICE_KEY` does not count as an account. With `AUTH_FIRST_USER_ADMIN=true`
+(the default), the first account becomes a platform admin and its email
+counts as verified. It can be created even when sign-up is closed. After that
+the install leaves setup mode for good.
+
+Security: until the first account exists, anyone who can open the site can
+create it and become the platform admin. Start the stack, then create the
+account at once, before you open the site to others (DNS, firewall, proxy).
+If that is not possible, set `AUTH_FIRST_USER_ADMIN=false` before the first
+start and use the script below.
+
+**With `promote-admin.ts`.** Use it to make another admin, when
+`AUTH_FIRST_USER_ADMIN=false`, or to make an admin owner of the default
+tenant. The account must have signed up first:
 
 ```bash
 docker compose exec api bun run src/db/promote-admin.ts you@example.com
@@ -186,6 +208,9 @@ works when `api` is not running.) The script:
 - makes the user `owner` of the **default tenant**
   (`00000000-0000-4000-8000-000000000001`, slug `default`);
 - warns when the email is not verified yet.
+
+The first account made in the browser gets the same result: platform
+admin and owner of the default tenant.
 
 Reload the dashboard to see the admin pages. The role is read from the
 database on every request.
@@ -204,16 +229,37 @@ docker compose exec postgres psql -U hub -d hub \
   -c "update users set email_verified = true where email = 'you@example.com';"
 ```
 
-## Sign-in providers
+## Sign-in settings
 
-Better Auth is mounted at `{PUBLIC_URL}/api/identity`. Email + password is
-always on and requires email verification. Set
-`AUTH_DISABLE_SIGNUP=true` to turn off open sign-up once your accounts exist;
-invitations and social sign-in keep working.
+Better Auth is mounted at `{PUBLIC_URL}/api/identity`. Platform admins choose
+the sign-in options in the dashboard (Settings > Sign-in): email and
+password, Google, GitHub, open sign-up, email verification, allowed email
+domains, Cloudflare Turnstile, the leaked-password check and two-factor. The
+`AUTH_*` variables in `.env` are the defaults until an admin saves a change.
+Changes apply to every API process within 15 seconds; no restart is needed.
+At least one sign-in method must stay on. Full list:
+[authentication](authentication.md#sign-in-settings).
 
-Google and GitHub sign-in are each enabled when both their client id and
+By default email and password is on and needs email verification, and sign-up
+is open. For a private install, close sign-up after creating your admin
+account; invited people can still join.
+
+Optional extras:
+
+- **Cloudflare Turnstile** on sign-in, sign-up and password reset: create a
+  Turnstile widget for your hostname, set `TURNSTILE_SITE_KEY` and
+  `TURNSTILE_SECRET_KEY`, and restart `api`. Steps:
+  [authentication](authentication.md#cloudflare-turnstile).
+- **Leaked-password check**: needs outbound HTTPS from `api` to
+  `api.pwnedpasswords.com`. See
+  [authentication](authentication.md#leaked-passwords).
+
+### Google and GitHub
+
+Google and GitHub sign-in are each available when both their client id and
 secret are set in `.env`. Restart `api` after changing them
-(`docker compose up -d api`).
+(`docker compose up -d api`). Once the keys are set, a platform admin can
+still switch each provider off in the sign-in settings.
 
 | Provider | Where to create the client | Callback URL to register |
 | --- | --- | --- |
@@ -274,7 +320,14 @@ with `PUT /api/emails/providers`), the stored order in Valkey replaces
 
 Name, logo, colours and landing text come from `branding/branding.json`,
 which `web` serves from the `branding/` folder next to `compose.yaml`. No
-rebuild is needed:
+rebuild is needed.
+
+The self-hosted `web` image has the landing page off: signed-out visitors go
+straight to sign-in. To show it, set `"landing": { "enabled": true }` in
+`branding.json` (the example file already does). See
+[branding](branding.md#landing-page-default).
+
+
 
 ```bash
 cp branding/branding.example.json branding/branding.json
@@ -441,6 +494,9 @@ API process.
 | Worker log `Sender email address is required` | The sender has no dotted domain. | Use `hub@example.com`, not `hello@localhost`, in `SMTP_DEFAULT_FROM` (or `SMTP_DEFAULT_USER`). |
 | Worker log `No email providers are configured for this tenant` | A non-default tenant has no providers and is not allowed the platform ones. | Add a tenant provider, or set `allowPlatformProviders` as platform admin. |
 | Sign-in does not stick, or "invalid origin" | `PUBLIC_URL` differs from the browser address, or plain HTTP on a non-localhost host. | Match `PUBLIC_URL` exactly (`localhost` and `127.0.0.1` are different origins). With `NODE_ENV=production` cookies are `Secure`; browsers keep them only over HTTPS or on `localhost`. Use HTTPS for anything else. |
+| `Sign-up is closed. Ask an admin for an invitation.` | Sign-up is off in the sign-in settings. | Invite the person to a tenant, or turn sign-up on. |
+| `Accounts for this email domain are not allowed here` | The address is not in the allowed email domains. | Add the domain in the sign-in settings, or leave the list empty. |
+| `Missing CAPTCHA response` on sign-in | Turnstile is on but the page sent no token. | Check that the Turnstile widget loads (hostname added in Cloudflare, `TURNSTILE_SITE_KEY` set). To get back in, turn it off with the service key: `PUT /api/settings/auth` with `{"turnstile": false}`, or remove both keys and restart `api`. |
 | OAuth `redirect_uri_mismatch` | The registered callback differs from `PUBLIC_URL`. | Register `{PUBLIC_URL}/api/identity/callback/google` or `.../github` exactly. |
 | `502` from Caddy | The API is down or restarting. | `docker compose ps`, `docker compose logs api`. |
 | `/health` returns `503` | Postgres or Valkey is unreachable. | The response names the failing check; see `docker compose logs postgres valkey`. |
@@ -470,8 +526,12 @@ API process.
   - `POSTGRES_PASSWORD`: changing `.env` alone breaks the connection; change
     the `hub` user's password in Postgres at the same time.
 - [ ] **Serve the hub over HTTPS** anywhere other than `localhost`.
-- [ ] **Close sign-up** for a private install: `AUTH_DISABLE_SIGNUP=true`
-  after creating your admin account.
+- [ ] **Create the admin account first.** Until it exists, whoever opens the
+  site first becomes platform admin. Create it right after starting the
+  stack, before the site is reachable by others.
+- [ ] **Close sign-up** for a private install, in the sign-in settings or
+  with `AUTH_DISABLE_SIGNUP=true`, after creating your admin account. Consider
+  allowed email domains, Turnstile and two-factor for admins.
 - [ ] **Treat `SERVICE_KEY` as root.** It is a platform admin on every
   tenant. Use it from servers and scripts only. Give applications scoped
   `hub_...` API keys. The dashboard also accepts a key at sign-in and keeps

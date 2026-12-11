@@ -18,8 +18,9 @@ const Dashboard = lazy(() =>
   import("./dashboard-app").then((module) => ({ default: module.Dashboard })),
 );
 const DocsPage = lazy(() => import("./docs-page"));
-const SignInPage = lazy(() =>
-  import("./dashboard/auth-pages").then((module) => ({ default: module.SignInPage })),
+// First-run setup while the install has no account, the sign-in card after.
+const SignedOutPage = lazy(() =>
+  import("./dashboard/auth-pages").then((module) => ({ default: module.SignedOutPage })),
 );
 const ResetPasswordPage = lazy(() =>
   import("./dashboard/auth-pages").then((module) => ({ default: module.ResetPasswordPage })),
@@ -37,10 +38,14 @@ async function signOutEverywhere() {
   await clearQueries();
 }
 
+function isDashboardPage(hash: string) {
+  return dashboardPageIds.some((id) => hash === dashboardPagePath(id));
+}
+
 // Signed out, the sign-in path and dashboard links show the sign-in form;
 // anything else (the root, in-page anchors) shows the landing page.
 function wantsSignIn(hash: string) {
-  return hash === signInPath || dashboardPageIds.some((id) => hash === dashboardPagePath(id));
+  return hash === signInPath || isDashboardPage(hash);
 }
 
 function LoadingScreen({ label }: { label: string }) {
@@ -107,7 +112,8 @@ function App() {
 
   const invitationId = inviteIdFromHash(hash);
   const resetting = hash.startsWith(resetPasswordPath);
-  // An install can turn the landing page off; visitors then land on sign-in.
+  // An install can turn the landing page off (the self-hosted image does by
+  // default); visitors then land on sign-in, or on setup on a fresh install.
   const publicRoute =
     branding.landing.enabled && !wantsSignIn(hash) && !resetting && !invitationId;
 
@@ -136,10 +142,13 @@ function App() {
     );
   } else if (!session) {
     page = (
-      <SignInPage
+      <SignedOutPage
         onLogin={(nextSession) => {
-          if (window.location.hash === signInPath) {
+          // Stay on a dashboard link the visitor opened; anything else
+          // (#/sign-in, the root with the landing page off) opens the overview.
+          if (!isDashboardPage(window.location.hash)) {
             window.history.replaceState(null, "", dashboardPagePath("overview"));
+            setHash(dashboardPagePath("overview"));
           }
           setSession(nextSession);
         }}

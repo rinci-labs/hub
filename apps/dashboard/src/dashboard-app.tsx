@@ -41,6 +41,8 @@ import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
 import { AiPage } from "./dashboard/ai-page";
 import { ServicesPage } from "./dashboard/services-page";
 import { WorkflowsPage } from "./dashboard/workflows-page";
+import { SignInSettings } from "./dashboard/signin-settings";
+import { AccountSecurity } from "./dashboard/account-security";
 import { loadSession, rememberTenant } from "./session";
 import {
   api,
@@ -2691,6 +2693,7 @@ export function Dashboard({
     return (
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
         <div className="grid gap-4">
+          {session.platformAdmin ? <SignInSettings cacheKey={cacheKey} client={client} /> : null}
           {manager ? (
             <RegisterUserPanel
               client={client}
@@ -2707,6 +2710,7 @@ export function Dashboard({
             pending={providersMutation.isPending}
             onUpdate={(config) => providersMutation.mutate(config)}
           />
+          <AccountSecurity cacheKey={cacheKey} client={client} session={session} />
           <SectionCard
             contentClassName="gap-3 text-sm"
             description="Current authentication context"

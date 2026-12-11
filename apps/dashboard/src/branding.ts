@@ -26,7 +26,10 @@ export interface Branding {
   /** The animated ASCII mark behind the hero and sign-in page. */
   asciiArt: boolean;
   landing: {
-    /** false sends signed-out visitors straight to the sign-in page. */
+    /**
+     * false sends signed-out visitors straight to the sign-in page. Defaults to
+     * true, except in builds made with VITE_LANDING=off (the self-hosted image).
+     */
     enabled: boolean;
     headline: string;
     /** Last words of the headline, drawn in the accent colour. */
@@ -42,6 +45,15 @@ export interface Branding {
   };
 }
 
+/**
+ * Whether the landing page is on when branding.json does not say. The
+ * self-hosted image builds with VITE_LANDING=off (see apps/dashboard/Dockerfile),
+ * so an install opens on sign-in; builds that leave it unset keep the landing page.
+ */
+export function landingEnabledByDefault(flag: string | undefined = import.meta.env.VITE_LANDING): boolean {
+  return flag !== "off";
+}
+
 export const defaultBranding: Branding = {
   name: "Rinci Hub",
   tagline: "Email, AI and workflows",
@@ -52,7 +64,7 @@ export const defaultBranding: Branding = {
   corners: "soft",
   asciiArt: true,
   landing: {
-    enabled: true,
+    enabled: landingEnabledByDefault(),
     headline: "One API for email, AI and",
     headlineAccent: "workflows.",
     subtext:
@@ -143,7 +155,7 @@ export function parseBranding(raw: unknown): Branding {
     corners: input.corners === "sharp" || input.corners === "round" ? input.corners : "soft",
     asciiArt: typeof input.asciiArt === "boolean" ? input.asciiArt : defaultBranding.asciiArt,
     landing: {
-      enabled: typeof landing.enabled === "boolean" ? landing.enabled : true,
+      enabled: typeof landing.enabled === "boolean" ? landing.enabled : defaultBranding.landing.enabled,
       headline: asText(landing.headline, 80) ?? defaultBranding.landing.headline,
       headlineAccent:
         typeof landing.headlineAccent === "string"

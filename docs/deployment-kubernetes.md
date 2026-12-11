@@ -90,7 +90,7 @@ commit them only as Sealed Secrets.
 
 | Namespace / Secret | Keys | Used by |
 | --- | --- | --- |
-| `hub/api-secret` | `SERVICE_KEY`, `REDIS_URL`, `DATABASE_URL`, `SMTP_DEFAULT_PASS`, `SMTP_DEFAULT_FROM`, `RESEND_API_KEY`, `TENANT_SECRET_KEY`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` (see `api-secret.example.yaml`) | API, worker, migrate |
+| `hub/api-secret` | `SERVICE_KEY`, `REDIS_URL`, `DATABASE_URL`, `SMTP_DEFAULT_PASS`, `SMTP_DEFAULT_FROM`, `RESEND_API_KEY`, `TENANT_SECRET_KEY`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` (optional), `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` (see `api-secret.example.yaml`) | API, worker, migrate |
 | `hub/ghcr-pull-secret` | Docker registry credentials for `ghcr.io` | Image pulls; refreshed by the deploy workflow |
 | `mail/postgres-credentials` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `PGHOST` | Postgres |
 | `mail/dragonfly-secret` | `password` | Dragonfly (`DFLY_requirepass`) |
@@ -110,6 +110,40 @@ Keep secret values only in the Secret.
 Every variable is described in [configuration](configuration.md).
 Production must set `BETTER_AUTH_SECRET` and `TENANT_SECRET_KEY`; keep both
 stable.
+
+### Sign-in settings
+
+Sign-in options (email and password, self sign-up, email verification,
+allowed email domains, leaked-password check, two-factor, Turnstile) are
+set by a platform admin in the dashboard under Settings > Sign-in. The
+values in `api-config` are only the defaults used until an admin changes a
+setting; a setting stored from the dashboard wins over the ConfigMap, and
+later ConfigMap changes do not affect it. The variables and their code
+defaults are listed in [sign-in defaults](configuration.md#sign-in-defaults).
+
+The hosted `api-config` sets:
+
+- `AUTH_DISABLE_SIGNUP: "false"`.
+- `AUTH_FIRST_USER_ADMIN: "false"`. The install already has accounts, so
+  this changes nothing today; it is explicit so that an empty database
+  never makes the first sign-up a platform admin. Use `promote-admin.ts`
+  to grant admin instead.
+
+The other sign-in variables are not set, so their code defaults apply.
+
+Turnstile needs two keys in `api-secret`: `TURNSTILE_SITE_KEY` (public,
+sent to the sign-in page, but kept next to its secret for simplicity) and
+`TURNSTILE_SECRET_KEY`. Both are optional; leave them out to keep
+Turnstile off. With both set, the Turnstile setting starts on. To add them
+to the sealed secret, add both keys to your filled-in copy of
+`api-secret.example.yaml` and seal it again as in
+[Sealed Secrets](#sealed-secrets); a sealed secret cannot be edited in
+place. The pods read the new keys only after a restart, e.g.
+`kubectl -n hub rollout restart deployment/api`.
+
+The tables for these settings (`platform_settings`, `auth_two_factors`)
+come from migration `0008_auth_settings.sql`, which the `migrate` init
+container applies on the next rollout ([Rollout](#rollout)).
 
 ### Sealed Secrets
 
@@ -146,7 +180,9 @@ matching private key, so it is safe to commit. Note:
 - `bootstrap.sh` seals only `SERVICE_KEY`, `REDIS_URL`, `DATABASE_URL`,
   `SMTP_DEFAULT_PASS`, `SMTP_DEFAULT_FROM` and `RESEND_API_KEY`. Add
   `BETTER_AUTH_SECRET` and `TENANT_SECRET_KEY` yourself; without
-  `BETTER_AUTH_SECRET` sign-in fails in production.
+  `BETTER_AUTH_SECRET` sign-in fails in production. Add
+  `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` too if you use
+  Turnstile ([Sign-in settings](#sign-in-settings)).
 - `bootstrap.sh` sets the Actions secret on a repository named in the
   script that differs from the Flux Git URL. Check the `REPO` value before
   running it.
@@ -185,6 +221,17 @@ What the egress policy blocks, by design or not:
 - IPv6 destinations and DNS over TCP.
 
 Widen `api-egress` if your tenants need these.
+
+Sign-in features that call out need only the existing TCP 443 rule, so
+`api-egress` needs no change for them:
+
+- With the leaked-password check on (`AUTH_BLOCK_LEAKED_PASSWORDS` or the
+  dashboard setting), the API calls `https://api.pwnedpasswords.com`.
+- With Turnstile on, the API calls Cloudflare's siteverify endpoint at
+  `https://challenges.cloudflare.com`.
+
+Both are public IPv4 HTTPS destinations as long as the cluster resolves
+them to IPv4 addresses [unverified: not tested from this cluster].
 
 ## The deploy workflow
 

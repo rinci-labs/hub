@@ -84,7 +84,7 @@ describe("isPrivateAddress (IPv6 and non-addresses)", () => {
     expect(isPrivateAddress("::ffff:8.8.8.8")).toBe(false);
   });
 
-  // BUG: isPrivateAddress (src/libs/outbound.ts) only recognises IPv4-mapped IPv6
+  // Regression test (fixed): isPrivateAddress (src/libs/outbound.ts) only recognises IPv4-mapped IPv6
   // in dotted form (::ffff:a.b.c.d). The same addresses in hex form
   // (::ffff:7f00:1 = 127.0.0.1, ::ffff:a00:1 = 10.0.0.1, ::ffff:a9fe:a9fe =
   // 169.254.169.254) are classed as public. The WHATWG URL parser always

@@ -28,6 +28,7 @@ import {
   type DbTenantEmailProvider,
 } from "./repository";
 import type { TenantModel } from "./schema";
+import { assertNewAccountEmailAllowed } from "../settings/service";
 
 type DnsTxtResolver = (name: string) => Promise<string[][]>;
 let dnsResolver: DnsTxtResolver = resolveTxt;
@@ -267,6 +268,7 @@ export class TenantService {
     const tenant = requireTenantRole(auth, "admin");
     this.assertCanGrant(auth, input.role);
 
+    if (!(await TenantRepository.findUserByEmail(input.email))) assertNewAccountEmailAllowed(input.email);
     // A tenant admin may add people, but not rename someone else's account.
     const user = await AuthRepository.upsertUser({
       email: input.email,
