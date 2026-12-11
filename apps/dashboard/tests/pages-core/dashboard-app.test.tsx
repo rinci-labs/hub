@@ -1,0 +1,760 @@
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { screen, waitFor, within } from "@testing-library/react";
+
+import {
+  api,
+  type AppLog,
+  type AuthSession,
+  type DashboardApiKey,
+  type DashboardUser,
+  type EmailEvent,
+  type ProviderStatus,
+  type UsageEvent,
+} from "@/api";
+import { Dashboard } from "@/dashboard-app";
+import {
+  count,
+  dialogsClosed,
+  fakeApi,
+  findDialog,
+  iso,
+  makeSession,
+  menuItemDisabled,
+  openRowMenu,
+  chooseRowAction,
+  renderPage,
+} from "./helpers";
+
+const memberSession = (overrides: Partial<AuthSession> = {}) =>
+  makeSession({ tenant: { id: "t-1", slug: "acme", name: "Acme", role: "member" }, ...overrides });
+
+let withTokenSpy: ReturnType<typeof spyOn> | null = null;
+
+afterEach(() => {
+  withTokenSpy?.mockRestore();
+  withTokenSpy = null;
+});
+
+function renderDashboard(
+  options: {
+    hash?: string;
+    session?: AuthSession;
+    api?: Parameters<typeof fakeApi>[0];
+  } = {},
+) {
+  if (options.hash) window.location.hash = options.hash;
+  const { fake, client } = fakeApi(options.api);
+  withTokenSpy = spyOn(api, "withToken").mockImplementation(() => client);
+  const onLogout = mock(() => {});
+  const onSessionChange = mock((_session: AuthSession) => {});
+  const utils = renderPage(
+    <Dashboard onLogout={onLogout} onSessionChange={onSessionChange} session={options.session ?? makeSession()} />,
+  );
+  return { ...utils, fake, onLogout, onSessionChange };
+}
+
+function pageTitle(): string {
+  return screen.getByRole("heading", { level: 1 }).textContent ?? "";
+}
+
+// ------------------------------------------------------------------ data
+
+function makeUser(overrides: Partial<DashboardUser> = {}): DashboardUser {
+  return {
+    id: "u-1",
+    email: "ada@acme.dev",
+    name: "Ada",
+    role: "user",
+    status: "active",
+    apiKeyCount: 1,
+    requestCount: 10,
+    emailCount: 2,
+    lastSeenAt: null,
+    createdAt: iso,
+    ...overrides,
+  };
+}
+
+function makeKey(overrides: Partial<DashboardApiKey> = {}): DashboardApiKey {
+  return {
+    id: "k-1",
+    userId: "u-1",
+    userEmail: "ada@acme.dev",
+    userName: "Ada",
+    userRole: "user",
+    name: "ci-key",
+    keyPrefix: "hub_abcdef12",
+    scopes: ["user", "emails:send"],
+    createdAt: iso,
+    lastUsedAt: null,
+    expiresAt: null,
+    revokedAt: null,
+    ...overrides,
+  };
+}
+
+function makeEmail(overrides: Partial<EmailEvent> = {}): EmailEvent {
+  return {
+    id: "e-1",
+    userId: "u-1",
+    apiKeyId: "k-1",
+    requestId: "req-1",
+    jobId: "job-1",
+    to: "ada@example.com",
+    subject: "Welcome aboard",
+    status: "sent",
+    provider: "smtp",
+    messageId: "msg-1",
+    error: null,
+    metadata: {},
+    createdAt: iso,
+    ...overrides,
+  };
+}
+
+function makeUsage(overrides: Partial<UsageEvent> = {}): UsageEvent {
+  return {
+    id: "us-1",
+    userId: "u-1",
+    apiKeyId: "k-1",
+    authMethod: "api_key",
+    requestId: "req-a",
+    method: "POST",
+    path: "/api/emails",
+    statusCode: 202,
+    durationMs: 12,
+    userAgent: "curl/8",
+    ip: "203.0.113.5",
+    errorCode: null,
+    createdAt: iso,
+    ...overrides,
+  };
+}
+
+function makeLog(overrides: Partial<AppLog> = {}): AppLog {
+  return {
+    id: "l-1",
+    level: "info",
+    message: "Worker started",
+    requestId: null,
+    userId: null,
+    path: null,
+    metadata: {},
+    createdAt: iso,
+    ...overrides,
+  };
+}
+
+function provider(overrides: Partial<ProviderStatus> & Pick<ProviderStatus, "name">): ProviderStatus {
+  return { order: 0, role: "primary", configured: true, ...overrides };
+}
+
+// ------------------------------------------------------------------ shell
+
+describe("Dashboard shell", () => {
+  it("groups the sidebar and marks the active page", async () => {
+    renderDashboard({ hash: "#/analytics" });
+    const nav = screen.getByRole("navigation", { name: "Dashboard" });
+    const monitor = within(nav).getByRole("list", { name: "Monitor" });
+    const build = within(nav).getByRole("list", { name: "Build" });
+    const manage = within(nav).getByRole("list", { name: "Manage" });
+    const names = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => link.textContent?.trim());
+    expect(names(monitor)).toEqual(["Overview", "Analytics", "Email events", "API usage", "Logs"]);
+    expect(names(build)).toEqual(["AI gateway", "Services", "Workflows"]);
+    expect(names(manage)).toEqual(["Users", "Tenant", "Settings"]);
+
+    const active = within(nav).getByRole("link", { name: "Analytics" });
+    expect(active.getAttribute("aria-current")).toBe("page");
+    expect(active.getAttribute("href")).toBe("#/analytics");
+    expect(within(nav).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBeNull();
+    expect(pageTitle()).toBe("Analytics");
+  });
+
+  it("hides manager-only pages from members", () => {
+    renderDashboard({ session: memberSession(), hash: "#/settings" });
+    const manage = within(screen.getByRole("navigation", { name: "Dashboard" })).getByRole("list", { name: "Manage" });
+    expect(within(manage).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual(["Settings"]);
+  });
+
+  it("sends members away from manager-only pages", async () => {
+    renderDashboard({ session: memberSession(), hash: "#/users" });
+    await waitFor(() => expect(window.location.hash).toBe("#/overview"));
+    await waitFor(() => expect(pageTitle()).toBe("Overview"));
+  });
+
+  it("renders the title of every page from the hash", async () => {
+    const pages: Array<[string, string]> = [
+      ["#/overview", "Overview"],
+      ["#/analytics", "Analytics"],
+      ["#/emails", "Email events"],
+      ["#/usage", "API usage"],
+      ["#/logs", "Logs"],
+      ["#/ai", "AI gateway"],
+      ["#/services", "Services"],
+      ["#/workflows", "Workflows"],
+      ["#/tenant", "Tenant"],
+      ["#/users", "Users"],
+      ["#/settings", "Settings"],
+    ];
+    renderDashboard({ hash: "#/overview" });
+    for (const [hash, title] of pages) {
+      window.location.hash = hash;
+      await waitFor(() => expect(pageTitle()).toBe(title));
+      await waitFor(() => expect(document.title).toBe(`${title} | Rinci Hub`));
+    }
+  });
+
+  it("falls back to Overview for an unknown hash", () => {
+    renderDashboard({ hash: "#/nowhere" });
+    expect(pageTitle()).toBe("Overview");
+  });
+
+  it("reaches the Services page and loads its catalog", async () => {
+    const { fake } = renderDashboard({ hash: "#/services" });
+    expect(pageTitle()).toBe("Services");
+    await waitFor(() => expect(fake.serviceCatalog).toHaveBeenCalled());
+    expect(await screen.findByText("Service gateway")).toBeTruthy();
+  });
+
+  it("shows the Mine / All scope switch only on scoped pages", async () => {
+    renderDashboard({ hash: "#/overview" });
+    expect(screen.getByRole("radiogroup", { name: "Dashboard data scope" })).toBeTruthy();
+    for (const hash of ["#/settings", "#/tenant", "#/ai"]) {
+      window.location.hash = hash;
+      await waitFor(() => expect(count(screen.queryByRole("radiogroup", { name: "Dashboard data scope" }))).toBe(0));
+    }
+    window.location.hash = "#/logs";
+    await waitFor(() => expect(count(screen.queryByRole("radiogroup", { name: "Dashboard data scope" }))).toBe(1));
+  });
+
+  it("starts managers on All and lets them switch to Mine", async () => {
+    const { fake, user } = renderDashboard({ hash: "#/overview" });
+    await waitFor(() => expect(fake.dashboard).toHaveBeenCalledWith("all"));
+    await user.click(screen.getByRole("radio", { name: "Mine" }));
+    await waitFor(() => expect(fake.dashboard).toHaveBeenCalledWith("mine"));
+  });
+
+  it("keeps members on Mine with All disabled", async () => {
+    const { fake } = renderDashboard({ session: memberSession(), hash: "#/overview" });
+    await waitFor(() => expect(fake.dashboard).toHaveBeenCalledWith("mine"));
+    const all = screen.getByRole("radio", { name: "All" });
+    expect(all.hasAttribute("disabled") || all.getAttribute("aria-disabled") === "true").toBe(true);
+    expect(fake.dashboard.mock.calls.every(([scope]) => scope === "mine")).toBe(true);
+  });
+
+  it("refetches the page data from the refresh button", async () => {
+    const { fake, user } = renderDashboard({ hash: "#/overview" });
+    await screen.findByText("No failed emails in the last 24 hours.");
+    const calls = fake.dashboard.mock.calls.length;
+    const refresh = screen.getByRole("button", { name: "Refresh dashboard" });
+    await waitFor(() => expect(refresh.hasAttribute("disabled")).toBe(false));
+    await user.click(refresh);
+    await waitFor(() => expect(fake.dashboard.mock.calls.length).toBeGreaterThan(calls));
+    expect(fake.analytics.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("calls onLogout from Sign out", async () => {
+    const { user, onLogout } = renderDashboard({ hash: "#/settings" });
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the signed-in user in the sidebar footer", () => {
+    renderDashboard({ hash: "#/settings" });
+    expect(screen.getByText("me@acme.dev")).toBeTruthy();
+    expect(screen.getByText("ME")).toBeTruthy();
+  });
+
+  it("shows a query error above the page", async () => {
+    renderDashboard({
+      hash: "#/logs",
+      api: {
+        logs: async () => {
+          throw new Error("Logs are unavailable");
+        },
+      },
+    });
+    expect(await screen.findByText("Logs are unavailable")).toBeTruthy();
+  });
+});
+
+// ------------------------------------------------------------------ overview
+
+describe("Overview", () => {
+  it("fills the tiles from the summary and analytics", async () => {
+    renderDashboard({
+      hash: "#/overview",
+      api: {
+        dashboard: async () => ({
+          totals: { requests: 12000, requests24h: 1234, errors24h: 7, emails: 900, emails24h: 56, failedEmails24h: 2 },
+          recentUsage: [],
+        }),
+        analytics: async () => ({
+          range: { since: iso, until: iso },
+          totals: {
+            requests: 1234,
+            errors: 7,
+            emails: 56,
+            failedEmails: 2,
+            activeUsers: 3,
+            averageDurationMs: 42,
+            failureRate: 0.125,
+          },
+          requestsByStatus: [],
+          emailsByStatus: [],
+          emailsByProvider: [],
+          topRoutes: [],
+        }),
+      },
+    });
+    expect(await screen.findByText("2 failed emails in the last 24 hours.")).toBeTruthy();
+    expect(screen.getByText("attention")).toBeTruthy();
+    expect(screen.getByText("All workspace data")).toBeTruthy();
+    expect(screen.getByText("1,234")).toBeTruthy();
+    expect(screen.getByText("12,000 all time")).toBeTruthy();
+    expect(screen.getByText("56")).toBeTruthy();
+    expect(screen.getByText("900 all time")).toBeTruthy();
+    expect(screen.getByText("12.5%")).toBeTruthy();
+    expect(screen.getByText("7 API errors in 24h")).toBeTruthy();
+    expect(screen.getByText("42ms")).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "Dashboard" });
+    const inPage = screen.getAllByRole("link", { name: "Analytics" }).filter((link) => !nav.contains(link));
+    expect(inPage.map((link) => link.getAttribute("href"))).toEqual(["#/analytics"]);
+  });
+
+  it("reads stable with no failed emails, for the current account of a member", async () => {
+    renderDashboard({ hash: "#/overview", session: memberSession() });
+    expect(await screen.findByText("No failed emails in the last 24 hours.")).toBeTruthy();
+    expect(screen.getByText("stable")).toBeTruthy();
+    expect(screen.getByText("Current account")).toBeTruthy();
+  });
+
+  it("uses the singular for one failed email", async () => {
+    renderDashboard({
+      hash: "#/overview",
+      api: {
+        dashboard: async () => ({
+          totals: { requests: 1, requests24h: 1, errors24h: 0, emails: 1, emails24h: 1, failedEmails24h: 1 },
+          recentUsage: [],
+        }),
+      },
+    });
+    expect(await screen.findByText("1 failed email in the last 24 hours.")).toBeTruthy();
+  });
+});
+
+// ------------------------------------------------------------------ users
+
+describe("Users page", () => {
+  const users = [
+    makeUser(),
+    makeUser({ id: "u-2", email: "bob@acme.dev", name: null, role: "manager", status: "disabled" }),
+  ];
+
+  it("searches and filters users by status", async () => {
+    const { user } = renderDashboard({ hash: "#/users", api: { users: async () => ({ users }) } });
+    expect(await screen.findByText("2 of 2 accounts, with keys and recorded activity")).toBeTruthy();
+    const table = screen.getByRole("table", { name: "Users" });
+    expect(within(table).getByText("ada@acme.dev")).toBeTruthy();
+    expect(within(table).getByText("Unnamed")).toBeTruthy();
+
+    await user.type(screen.getByRole("searchbox", { name: "Search email, name, or role" }), "manager");
+    expect(screen.getByText("1 of 2 accounts, with keys and recorded activity")).toBeTruthy();
+    expect(count(within(table).queryByText("ada@acme.dev"))).toBe(0);
+    expect(within(table).getByText("bob@acme.dev")).toBeTruthy();
+
+    await user.clear(screen.getByRole("searchbox", { name: "Search email, name, or role" }));
+    await user.click(within(screen.getByRole("radiogroup", { name: "User status filter" })).getByRole("radio", { name: "Active" }));
+    expect(screen.getByText("1 of 2 accounts, with keys and recorded activity")).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: "Users" })).getByText("ada@acme.dev")).toBeTruthy();
+
+    await user.click(within(screen.getByRole("radiogroup", { name: "User status filter" })).getByRole("radio", { name: "Disabled" }));
+    expect(within(screen.getByRole("table", { name: "Users" })).getByText("bob@acme.dev")).toBeTruthy();
+
+    await user.type(screen.getByRole("searchbox", { name: "Search email, name, or role" }), "nobody");
+    expect(await screen.findByText("No users match")).toBeTruthy();
+  });
+
+  it("renews a key through the confirm and shows the new secret once", async () => {
+    const { user, fake } = renderDashboard({
+      hash: "#/users",
+      api: {
+        apiKeys: async () => ({ apiKeys: [makeKey()] }),
+        renewApiKey: async (id) => ({
+          id: "k-2",
+          name: "ci-key",
+          keyPrefix: "hub_newnew12",
+          token: " hub_newnew12_secret ",
+          scopes: ["user"],
+          expiresAt: null,
+          createdAt: iso,
+          revokedKeyId: id,
+        }),
+      },
+    });
+    await screen.findAllByText("ci-key");
+    await chooseRowAction(user, "ci-key", "Renew");
+    const confirm = await findDialog("Renew ci-key?");
+    await user.click(within(confirm).getByRole("button", { name: "Renew key" }));
+    expect(fake.renewApiKey).toHaveBeenCalledWith("k-1");
+
+    const dialog = await findDialog("API key renewed");
+    expect(within(dialog).getByText("New secret for ci-key. The previous key has been revoked.")).toBeTruthy();
+    expect(within(dialog).getByText("hub_newnew12_secret")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Copy API key" }));
+    expect(await navigator.clipboard.readText()).toBe("hub_newnew12_secret");
+    expect(within(dialog).getByText("Copied")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await dialogsClosed("API key renewed");
+  });
+
+  it("does not renew when the confirm is cancelled", async () => {
+    const { user, fake } = renderDashboard({ hash: "#/users", api: { apiKeys: async () => ({ apiKeys: [makeKey()] }) } });
+    await screen.findAllByText("ci-key");
+    await chooseRowAction(user, "ci-key", "Renew");
+    const confirm = await findDialog("Renew ci-key?");
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await dialogsClosed("Renew ci-key?");
+    expect(fake.renewApiKey).not.toHaveBeenCalled();
+  });
+
+  it("revokes a key through the confirm", async () => {
+    const { user, fake } = renderDashboard({
+      hash: "#/users",
+      api: {
+        apiKeys: async () => ({ apiKeys: [makeKey()] }),
+        revokeApiKey: async (id) => ({
+          id,
+          name: "ci-key",
+          keyPrefix: "hub_abcdef12",
+          scopes: [],
+          expiresAt: null,
+          createdAt: iso,
+          revokedAt: iso,
+        }),
+      },
+    });
+    await screen.findAllByText("ci-key");
+    await chooseRowAction(user, "ci-key", "Revoke");
+    const confirm = await findDialog("Revoke ci-key?");
+    expect(within(confirm).getByText(/for ada@acme.dev will be rejected/)).toBeTruthy();
+    await user.click(within(confirm).getByRole("button", { name: "Revoke key" }));
+    await waitFor(() => expect(fake.revokeApiKey).toHaveBeenCalledWith("k-1"));
+    await waitFor(() => expect(fake.apiKeys.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it("locks renew and revoke for a revoked key, masks prefixes and filters keys", async () => {
+    const { user } = renderDashboard({
+      hash: "#/users",
+      api: {
+        apiKeys: async () => ({
+          apiKeys: [makeKey({ revokedAt: iso }), makeKey({ id: "k-2", name: "live-key", keyPrefix: "hub_live9999" })],
+        }),
+      },
+    });
+    await screen.findAllByText("live-key");
+    await openRowMenu(user, "ci-key");
+    expect(menuItemDisabled("Renew")).toBe(true);
+    expect(menuItemDisabled("Revoke")).toBe(true);
+    await user.keyboard("{Escape}");
+
+    const table = screen.getByRole("table", { name: "API keys" });
+    expect(within(table).getByText("hub_****99")).toBeTruthy();
+    await user.click(within(table).getAllByRole("button", { name: "Show key prefix" })[1]!);
+    expect(within(table).getByText("hub_live9999")).toBeTruthy();
+
+    await user.click(within(screen.getByRole("radiogroup", { name: "API key filter" })).getByRole("radio", { name: "Revoked" }));
+    expect(count(within(screen.getByRole("table", { name: "API keys" })).queryByText("live-key"))).toBe(0);
+    expect(within(screen.getByRole("table", { name: "API keys" })).getByText("ci-key")).toBeTruthy();
+  });
+});
+
+// ------------------------------------------------------------------ settings
+
+describe("Settings page", () => {
+  it("registers a user with the services:invoke scope and shows the key once", async () => {
+    const { user, fake } = renderDashboard({
+      hash: "#/settings",
+      api: {
+        registerUser: async (input) => ({
+          user: { id: "u-new", email: input.email, role: "user" },
+          auth: { method: "api_key", provider: "internal", scopes: input.scopes ?? [] },
+          tenant: null,
+          platformAdmin: false,
+          apiKey: {
+            id: "k-new",
+            name: "default",
+            keyPrefix: "hub_new",
+            token: "hub_new_secret_token",
+            scopes: input.scopes ?? [],
+            expiresAt: null,
+            createdAt: iso,
+          },
+        }),
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Register user" }));
+    const dialog = await findDialog("Register user");
+    const submit = within(dialog).getByRole("button", { name: "Create user and key" });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    await user.type(within(dialog).getByRole("textbox", { name: /^Email/ }), "grace@acme.dev");
+    await user.type(within(dialog).getByLabelText("Name"), "Grace");
+    expect((within(dialog).getByRole("checkbox", { name: "Email sending" }) as HTMLInputElement).checked).toBe(true);
+    await user.click(within(dialog).getByRole("checkbox", { name: "Service gateway" }));
+    await user.click(submit);
+
+    await waitFor(() =>
+      expect(fake.registerUser).toHaveBeenCalledWith({
+        email: "grace@acme.dev",
+        name: "Grace",
+        scopes: ["user", "emails:send", "services:invoke"],
+      }),
+    );
+    const key = await findDialog("User registered");
+    expect(within(key).getByText("Created grace@acme.dev with a new API key.")).toBeTruthy();
+    expect(within(key).getByText("hub_new_secret_token")).toBeTruthy();
+    await user.click(within(key).getByRole("button", { name: "Copy API key" }));
+    expect(await navigator.clipboard.readText()).toBe("hub_new_secret_token");
+  });
+
+  it("rejects an invalid email and shows a registration error", async () => {
+    const { user, fake } = renderDashboard({
+      hash: "#/settings",
+      api: {
+        registerUser: async () => {
+          throw new Error("Email already registered");
+        },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Register user" }));
+    const dialog = await findDialog("Register user");
+    const email = within(dialog).getByRole("textbox", { name: /^Email/ });
+    await user.type(email, "nope");
+    expect(within(dialog).getByText("Use a valid email address.")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Create user and key" }).hasAttribute("disabled")).toBe(true);
+    await user.clear(email);
+    await user.type(email, "dup@acme.dev");
+    await user.click(within(dialog).getByRole("button", { name: "Create user and key" }));
+    expect(await within(dialog).findByText("Email already registered")).toBeTruthy();
+    expect(fake.registerUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides registration from members", async () => {
+    renderDashboard({ hash: "#/settings", session: memberSession() });
+    expect(await screen.findByText("Send test email")).toBeTruthy();
+    expect(count(screen.queryByRole("button", { name: "Register user" }))).toBe(0);
+    expect(screen.getByText("limited")).toBeTruthy();
+  });
+
+  it("sends a test email and reports the queued id", async () => {
+    const { user, fake } = renderDashboard({ hash: "#/settings" });
+    const send = await screen.findByRole("button", { name: "Send test" });
+    expect(send.hasAttribute("disabled")).toBe(true);
+    await user.type(screen.getByLabelText(/Recipient/), "ada@example.com");
+    await user.click(screen.getByRole("button", { name: "Send test" }));
+    await waitFor(() =>
+      expect(fake.sendEmail).toHaveBeenCalledWith({
+        to: "ada@example.com",
+        subject: "Rinci Hub test email",
+        text: "Sent from the Rinci Hub dashboard.",
+      }),
+    );
+    expect(await screen.findByText("Queued em_1")).toBeTruthy();
+  });
+
+  it("sends the body as HTML when asked, and shows a send error", async () => {
+    const { user, fake } = renderDashboard({
+      hash: "#/settings",
+      api: {
+        sendEmail: async () => {
+          throw new Error("Sender domain not verified");
+        },
+      },
+    });
+    await user.type(await screen.findByLabelText(/Recipient/), "ada@example.com");
+    await user.click(screen.getByRole("checkbox", { name: "Send body as HTML" }));
+    await user.click(screen.getByRole("button", { name: "Send test" }));
+    await waitFor(() => expect(fake.sendEmail).toHaveBeenCalledTimes(1));
+    expect(fake.sendEmail.mock.calls[0]![0]).toMatchObject({ html: "Sent from the Rinci Hub dashboard." });
+    expect(await screen.findByText("Sender domain not verified")).toBeTruthy();
+  });
+
+  describe("platform providers", () => {
+    const providers = [
+      provider({ name: "smtp", order: 0, role: "primary", host: "smtp.example.com" }),
+      provider({ name: "resend", order: 1, role: "fallback", endpoint: "api.resend.com" }),
+      provider({ name: "zoho", order: 2, role: "disabled", configured: false }),
+    ];
+    const providersApi = { providers: async () => ({ order: ["smtp", "resend"] as ProviderStatus["name"][], providers }) };
+
+    it("disables a provider only after confirming", async () => {
+      const { user, fake } = renderDashboard({ hash: "#/settings", api: providersApi });
+      await user.click(await screen.findByRole("button", { name: "Disable smtp" }));
+      const confirm = await findDialog("Disable smtp?");
+      await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+      await dialogsClosed("Disable smtp?");
+      expect(fake.updateProviders).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Disable smtp" }));
+      await user.click(within(await findDialog("Disable smtp?")).getByRole("button", { name: "Disable provider" }));
+      await waitFor(() => expect(fake.updateProviders).toHaveBeenCalledWith({ enabled: { smtp: false } }));
+    });
+
+    it("enables a disabled provider without a confirm", async () => {
+      const { user, fake } = renderDashboard({ hash: "#/settings", api: providersApi });
+      await user.click(await screen.findByRole("button", { name: "Enable zoho" }));
+      await waitFor(() => expect(fake.updateProviders).toHaveBeenCalledWith({ enabled: { zoho: true } }));
+      expect(count(screen.queryByRole("dialog"))).toBe(0);
+    });
+
+    it("reorders the enabled providers", async () => {
+      const { user, fake } = renderDashboard({ hash: "#/settings", api: providersApi });
+      const up = await screen.findByRole("button", { name: "Move smtp up" });
+      expect(up.hasAttribute("disabled")).toBe(true);
+      expect(screen.getByRole("button", { name: "Move resend down" }).hasAttribute("disabled")).toBe(true);
+      expect(count(screen.queryByRole("button", { name: "Move zoho up" }))).toBe(0);
+      await user.click(screen.getByRole("button", { name: "Move resend up" }));
+      await waitFor(() => expect(fake.updateProviders).toHaveBeenCalledWith({ order: ["resend", "smtp"] }));
+      await user.click(screen.getByRole("button", { name: "Move smtp down" }));
+      await waitFor(() => expect(fake.updateProviders).toHaveBeenCalledTimes(2));
+    });
+
+    it("shows providers read-only to members", async () => {
+      renderDashboard({ hash: "#/settings", session: memberSession(), api: providersApi });
+      expect(await screen.findByText("Routing order and readiness")).toBeTruthy();
+      expect(screen.getByText("smtp.example.com")).toBeTruthy();
+      expect(count(screen.queryByRole("button", { name: "Disable smtp" }))).toBe(0);
+    });
+  });
+});
+
+// ------------------------------------------------------------------ email events
+
+describe("Email events page", () => {
+  const events = [
+    makeEmail({
+      id: "e-fail",
+      to: "bounce@example.com",
+      subject: "Password reset",
+      status: "failed",
+      error: "Mailbox full",
+      metadata: { campaign: "reset" },
+    }),
+    makeEmail({ id: "e-sent" }),
+  ];
+
+  it("filters and searches events", async () => {
+    const { user } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: events }) } });
+    expect(await screen.findByText("2 of 2 loaded queue and delivery records")).toBeTruthy();
+    await user.click(within(screen.getByRole("radiogroup", { name: "Email event filter" })).getByRole("radio", { name: "Failed" }));
+    expect(screen.getByText("1 of 2 loaded queue and delivery records")).toBeTruthy();
+    expect(count(screen.queryAllByText("Welcome aboard"))).toBe(0);
+
+    await user.click(within(screen.getByRole("radiogroup", { name: "Email event filter" })).getByRole("radio", { name: "All" }));
+    await user.type(screen.getByRole("searchbox"), "welcome");
+    expect(screen.getByText("1 of 2 loaded queue and delivery records")).toBeTruthy();
+    expect(count(screen.queryAllByText("Password reset"))).toBe(0);
+  });
+
+  it("offers Resend only for failed emails and does not open the details", async () => {
+    const { user, fake } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: events }) } });
+    await screen.findAllByText("Welcome aboard");
+    const resend = screen.getAllByRole("button", { name: "Resend" });
+    // One in the table and one in the card list, both for the failed email.
+    expect(resend.length).toBe(2);
+    for (const button of resend) {
+      expect(button.closest("tr, [role=button]")?.textContent).toContain("bounce@example.com");
+    }
+    await user.click(resend[0]!);
+    await waitFor(() => expect(fake.resendEmailEvent).toHaveBeenCalledWith("e-fail"));
+    expect(count(screen.queryAllByRole("dialog"))).toBe(0);
+  });
+
+  it("opens the detail dialog with the event in its body", async () => {
+    const { user } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: events }) } });
+    const table = await screen.findByRole("table");
+    await user.click(within(table).getByText("bounce@example.com"));
+    const dialog = await findDialog("Password reset");
+    expect(within(dialog).getByText("Email event details, provider state, and resend context.")).toBeTruthy();
+    expect(within(dialog).getByText("Recipient")).toBeTruthy();
+    expect(within(dialog).getByText("Mailbox full")).toBeTruthy();
+    expect(within(dialog).getByText("job-1")).toBeTruthy();
+    expect(within(dialog).getByText(/"campaign": "reset"/)).toBeTruthy();
+    await user.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    await dialogsClosed("Password reset");
+  });
+});
+
+// ------------------------------------------------------------------ usage
+
+describe("API usage page", () => {
+  const usage = [
+    makeUsage(),
+    makeUsage({ id: "us-2", method: "GET", path: "/api/ai/models", statusCode: 500, authMethod: "session", apiKeyId: null, errorCode: "UPSTREAM", requestId: "req-b" }),
+  ];
+
+  it("filters, searches and opens a request", async () => {
+    const { user, fake } = renderDashboard({ hash: "#/usage", api: { usage: async () => ({ usage }) } });
+    expect(await screen.findByText("2 of 2 loaded request records")).toBeTruthy();
+    expect(fake.usage).toHaveBeenCalledWith("all", 50);
+
+    const filter = screen.getByRole("radiogroup", { name: "Usage filter" });
+    await user.click(within(filter).getByRole("radio", { name: "Errors" }));
+    expect(screen.getByText("1 of 2 loaded request records")).toBeTruthy();
+    await user.click(within(filter).getByRole("radio", { name: "API key" }));
+    expect(within(screen.getByRole("table")).getByText("/api/emails")).toBeTruthy();
+    await user.click(within(filter).getByRole("radio", { name: "OK" }));
+    expect(screen.getByText("1 of 2 loaded request records")).toBeTruthy();
+    await user.click(within(filter).getByRole("radio", { name: "All" }));
+
+    await user.type(screen.getByRole("searchbox"), "req-b");
+    expect(screen.getByText("1 of 2 loaded request records")).toBeTruthy();
+
+    await user.click(within(screen.getByRole("table")).getByText("/api/ai/models"));
+    const dialog = await findDialog("GET /api/ai/models");
+    expect(within(dialog).getByText("UPSTREAM")).toBeTruthy();
+    expect(within(dialog).getByText("500")).toBeTruthy();
+    expect(within(dialog).getByText("session")).toBeTruthy();
+  });
+
+  it("says when nothing matches", async () => {
+    const { user } = renderDashboard({ hash: "#/usage", api: { usage: async () => ({ usage }) } });
+    await screen.findByText("2 of 2 loaded request records");
+    await user.type(screen.getByRole("searchbox"), "zzz");
+    expect(screen.getAllByText("No usage events match this filter.").length).toBeGreaterThan(0);
+  });
+});
+
+// ------------------------------------------------------------------ logs
+
+describe("Logs page", () => {
+  const logs = [
+    makeLog(),
+    makeLog({ id: "l-2", level: "error", message: "SMTP timeout", path: "/api/emails", requestId: "req-z", metadata: { attempt: 3 } }),
+  ];
+
+  it("filters by level, searches metadata and opens a log", async () => {
+    const { user } = renderDashboard({ hash: "#/logs", api: { logs: async () => ({ logs }) } });
+    expect(await screen.findByText("2 of 2 loaded operational signals")).toBeTruthy();
+    await user.click(within(screen.getByRole("radiogroup", { name: "Log level filter" })).getByRole("radio", { name: "Error" }));
+    expect(screen.getByText("1 of 2 loaded operational signals")).toBeTruthy();
+    await user.click(within(screen.getByRole("radiogroup", { name: "Log level filter" })).getByRole("radio", { name: "Debug" }));
+    expect(screen.getAllByText("No logs match this filter.").length).toBeGreaterThan(0);
+    await user.click(within(screen.getByRole("radiogroup", { name: "Log level filter" })).getByRole("radio", { name: "All" }));
+
+    await user.type(screen.getByRole("searchbox"), "attempt");
+    expect(screen.getByText("1 of 2 loaded operational signals")).toBeTruthy();
+
+    await user.click(within(screen.getByRole("table")).getByText("SMTP timeout"));
+    const dialog = await findDialog("SMTP timeout");
+    expect(within(dialog).getByText("req-z")).toBeTruthy();
+    expect(within(dialog).getByText(/"attempt": 3/)).toBeTruthy();
+  });
+
+  it("says when a log has no metadata", async () => {
+    const { user } = renderDashboard({ hash: "#/logs", api: { logs: async () => ({ logs }) } });
+    await user.click(within(await screen.findByRole("table")).getByText("Worker started"));
+    const dialog = await findDialog("Worker started");
+    expect(within(dialog).getByText("No metadata recorded.")).toBeTruthy();
+  });
+});
