@@ -3,6 +3,7 @@ import type { ElysiaAdapter } from "elysia";
 import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
 import { routes } from "../routes";
+import { recordFailedRequest } from "../middleware";
 import { createErrorResponse, AppError, ErrorResponses } from "../libs/errors";
 import { AuthRepository } from "../modules/auth/repository";
 import { AuthManager, TENANT_HEADER } from "../modules/auth/service";
@@ -175,7 +176,11 @@ export function createServer(opts: ServerOptions = {}) {
         "geolocation=(), microphone=(), camera=()";
       set.headers["cache-control"] = "no-store";
     })
-    .onError(({ code, error, set, request }) => {
+    .onError((ctx) => {
+      const { code, error, set, request } = ctx;
+      // This handler answers before authHub's own error hook can run, so it
+      // records the failed request in API usage itself.
+      recordFailedRequest(ctx);
       if (code === "VALIDATION") {
         set.status = 400;
         return createErrorResponse(

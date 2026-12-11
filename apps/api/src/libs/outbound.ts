@@ -41,13 +41,48 @@ export function isPrivateAddress(ip: string): boolean {
     });
   }
   if (version === 6) {
-    const lower = ip.toLowerCase();
-    if (lower === "::" || lower === "::1") return true;
-    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped?.[1]) return isPrivateAddress(mapped[1]);
-    return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(lower);
+    const words = ipv6Words(ip);
+    if (!words) return true;
+    const [w0, w1, w2, w3, w4, w5, w6, w7] = words as [number, number, number, number, number, number, number, number];
+    const embeddedV4 = (high: number, low: number) =>
+      isPrivateAddress(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+    const zeroPrefix = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0;
+    // :: and ::1
+    if (zeroPrefix && w5 === 0 && w6 === 0 && (w7 === 0 || w7 === 1)) return true;
+    // IPv4-mapped ::ffff:a.b.c.d and IPv4-compatible ::a.b.c.d, in any
+    // spelling: the URL parser rewrites "::ffff:127.0.0.1" as "::ffff:7f00:1".
+    if (zeroPrefix && (w5 === 0xffff || w5 === 0)) return embeddedV4(w6, w7);
+    // NAT64 64:ff9b::/96 carries an IPv4 address in its last 32 bits.
+    if (w0 === 0x64 && w1 === 0xff9b && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) return embeddedV4(w6, w7);
+    // 6to4 2002::/16 carries one in bits 16-47.
+    if (w0 === 0x2002) return embeddedV4(w1, w2);
+    // Unique local fc00::/7, link-local fe80::/10, site-local fec0::/10, multicast ff00::/8.
+    if ((w0 & 0xfe00) === 0xfc00 || (w0 & 0xffc0) === 0xfe80 || (w0 & 0xffc0) === 0xfec0 || (w0 & 0xff00) === 0xff00) {
+      return true;
+    }
+    return false;
   }
   return true;
+}
+
+/** An IPv6 address as its eight 16-bit words, or null when it is not one. */
+function ipv6Words(ip: string): number[] | null {
+  let address = ip.toLowerCase().split("%")[0] ?? "";
+  // A trailing dotted IPv4 part becomes two words.
+  const dotted = address.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted?.[1] && dotted[2]) {
+    const v4 = ipv4ToInt(dotted[2]);
+    address = `${dotted[1]}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
+  }
+  const halves = address.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+  const parts = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill("0"), ...tail];
+  const words = parts.map((part) => (/^[0-9a-f]{1,4}$/.test(part) ? Number.parseInt(part, 16) : Number.NaN));
+  return words.length === 8 && words.every((word) => Number.isInteger(word)) ? words : null;
 }
 
 type Resolver = (host: string) => Promise<Array<{ address: string }>>;

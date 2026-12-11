@@ -73,6 +73,9 @@ function gatewayBase(): string {
   return `${defaultApiBase.replace(/\/$/, "")}/api/services`;
 }
 
+/** Select value for "use the preset's auth": Almach's Select treats "" as no selection. */
+const PRESET_AUTH = "preset";
+
 function authSummary(authType: ServiceAuthType, authName: string | undefined): string {
   if ((authType === "header" || authType === "query") && authName) return `${AUTH_LABELS[authType]}: ${authName}`;
   return AUTH_LABELS[authType];
@@ -280,7 +283,7 @@ function AccountModal({
     { value: CUSTOM, label: "Custom service" },
   ];
   const authOptions = preset
-    ? [{ value: "", label: `Preset default (${AUTH_LABELS[preset.authType]})` }, ...AUTH_OPTIONS]
+    ? [{ value: PRESET_AUTH, label: `Preset default (${AUTH_LABELS[preset.authType]})` }, ...AUTH_OPTIONS]
     : AUTH_OPTIONS;
   const overrides = (
     <>
@@ -303,9 +306,9 @@ function AccountModal({
         <FormField label="Auth">
           <Select
             aria-label="Auth type"
-            onValueChange={(value) => set("authType", value as AccountForm["authType"])}
+            onValueChange={(value) => set("authType", value === PRESET_AUTH ? "" : (value as AccountForm["authType"]))}
             options={authOptions}
-            value={form.authType || (preset ? "" : "bearer")}
+            value={form.authType || (preset ? PRESET_AUTH : "bearer")}
           />
         </FormField>
         {effectiveAuth === "header" || effectiveAuth === "query" ? (

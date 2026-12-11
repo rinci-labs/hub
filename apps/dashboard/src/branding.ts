@@ -91,7 +91,7 @@ const CORNERS: Record<Branding["corners"], Record<string, string>> = {
 
 // Values come from a file the operator controls, but they end up in CSS and in
 // src/href attributes, so only plain colours and http(s) or same-site URLs pass.
-const COLOR_PATTERN = /^(#[0-9a-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([0-9a-z\s.,%/+-]+\))$/i;
+const COLOR_PATTERN = /^(#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(rgb|hsl|oklch|oklab)a?\([0-9a-z\s.,%/+-]+\))$/i;
 
 function asColor(value: unknown): string | undefined {
   return typeof value === "string" && COLOR_PATTERN.test(value.trim()) ? value.trim() : undefined;
@@ -101,7 +101,11 @@ function asUrl(value: unknown): string | null | undefined {
   if (value === null) return null;
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  if (/^\/(?!\/)/.test(trimmed) || /^https?:\/\//i.test(trimmed)) return trimmed;
+  // Browsers read "\" as "/" and drop tabs and newlines inside URLs, so
+  // "/\evil.example" would point at another site: refuse them outright.
+  // oxlint-disable-next-line no-control-regex -- control characters are what this refuses.
+  if (/[\\\s\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
+  if (/^\/(?!\/)/.test(trimmed) || /^https?:\/\/[^/]/i.test(trimmed)) return trimmed;
   return undefined;
 }
 

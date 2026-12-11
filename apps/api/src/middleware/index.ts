@@ -70,31 +70,44 @@ export const authHub = new Elysia({ name: "auth-hub" })
     );
   })
   .onError({ as: "scoped" }, (ctx) => {
-    const typedCtx = ctx as typeof ctx & {
-      auth?: AuthContext;
-      requestMeta?: { startedAt: number; requestId: string; ip?: string | null; userAgent?: string | null };
-    };
-    const auth = typedCtx.auth;
-    const meta = typedCtx.requestMeta;
-    if (!auth || !meta) return;
-
-    const statusCode = ctx.error instanceof AppError ? ctx.error.statusCode : 500;
-    const errorCode = ctx.error instanceof AppError ? ctx.error.code : null;
-
-    void AuthRepository.safe(
-      AuthRepository.recordUsage({
-        auth,
-        requestId: meta.requestId,
-        method: ctx.request.method,
-        path: getPath(ctx.request),
-        statusCode,
-        durationMs: Date.now() - meta.startedAt,
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-        errorCode,
-      }),
-      undefined,
-    );
+    recordFailedRequest(ctx);
   });
+
+const recordedFailures = new WeakSet<Request>();
+
+/**
+ * Write a failed authenticated request to API usage. Called by authHub's own
+ * error hook and by the app's global error handler, which answers first in
+ * the full app (so authHub's hook does not run there). Each request is
+ * recorded once.
+ */
+export function recordFailedRequest(ctx: { request: Request; error: unknown }): void {
+  const typedCtx = ctx as typeof ctx & {
+    auth?: AuthContext;
+    requestMeta?: { startedAt: number; requestId: string; ip?: string | null; userAgent?: string | null };
+  };
+  const auth = typedCtx.auth;
+  const meta = typedCtx.requestMeta;
+  if (!auth || !meta || recordedFailures.has(ctx.request)) return;
+  recordedFailures.add(ctx.request);
+
+  const statusCode = ctx.error instanceof AppError ? ctx.error.statusCode : 500;
+  const errorCode = ctx.error instanceof AppError ? ctx.error.code : null;
+
+  void AuthRepository.safe(
+    AuthRepository.recordUsage({
+      auth,
+      requestId: meta.requestId,
+      method: ctx.request.method,
+      path: getPath(ctx.request),
+      statusCode,
+      durationMs: Date.now() - meta.startedAt,
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+      errorCode,
+    }),
+    undefined,
+  );
+}
 
 export const setupMiddleware = (app: Elysia) => app.use(authHub);

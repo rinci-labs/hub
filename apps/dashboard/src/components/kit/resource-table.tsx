@@ -114,11 +114,20 @@ export function ResourceTable<T>({
   const clickProps = (row: T) =>
     onRowClick
       ? {
-          className: "cursor-pointer",
+          className: "cursor-pointer focus-visible:outline-2 focus-visible:outline-signal",
+          tabIndex: 0,
           onClick: (event: React.MouseEvent) => {
             // Clicks on the row's own controls do not open it.
             if ((event.target as HTMLElement).closest("button, a, input, [role=menu]")) return;
             onRowClick(row);
+          },
+          // Keyboard users open a row with Enter or Space, like a button.
+          onKeyDown: (event: React.KeyboardEvent) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onRowClick(row);
+            }
           },
         }
       : {};
@@ -154,6 +163,8 @@ export function ResourceTable<T>({
                   className={cn("border-b transition-colors last:border-0 hover:bg-muted/30", click.className)}
                   key={rowKey(row)}
                   onClick={click.onClick}
+                  onKeyDown={click.onKeyDown}
+                  tabIndex={click.tabIndex}
                 >
                   {[primary, ...columns].map((column, index) => (
                     <td
@@ -192,6 +203,8 @@ export function ResourceTable<T>({
               className={cn("grid gap-3 rounded-lg border bg-background/40 p-3", click.className)}
               key={rowKey(row)}
               onClick={click.onClick}
+              onKeyDown={click.onKeyDown}
+              tabIndex={click.tabIndex}
             >
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 text-sm font-medium break-words">{primary.cell(row)}</div>
