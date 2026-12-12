@@ -9,6 +9,7 @@ import {
   PencilIcon,
   PlusIcon,
   PowerIcon,
+  SendIcon,
   ShieldCheckIcon,
   Trash2Icon,
   UserCogIcon,
@@ -26,7 +27,7 @@ import type {
   TenantProvider,
   TenantRole,
 } from "../api";
-import { FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm } from "@/components/kit";
+import { FormField, FormModal, FormRow, FormSection, ResourceTable, SectionCard, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import {
+  DEFAULT_PRESET_ID,
+  EMAIL_PRESETS,
+  matchPreset,
+  presetById,
+  providerTypeLabel,
+  regionForHost,
+  type EmailPreset,
+  type ProviderType,
+  type TlsMode,
+} from "@/lib/email-presets";
+import { ProviderTestModal } from "./provider-test";
 
 const NEW_TENANT = "__new__";
 /** Anchor of the members list, for the "Invite your team" step. */
@@ -350,16 +363,6 @@ export function DomainsCard({ client, cacheKey }: { client: ApiClient; cacheKey:
 
 // ---------------------------------------------------------------- providers
 
-type ProviderType = TenantProvider["type"];
-
-const providerTypeLabel: Record<ProviderType, string> = {
-  smtp: "SMTP",
-  zoho: "Zoho SMTP",
-  resend: "Resend",
-  ses: "Amazon SES (API)",
-  acs: "Azure Communication Services (API)",
-};
-
 const secretLabels: Record<ProviderType, string> = {
   smtp: "SMTP password",
   zoho: "SMTP password",
@@ -368,15 +371,19 @@ const secretLabels: Record<ProviderType, string> = {
   acs: "Access key",
 };
 
-type TlsMode = NonNullable<TenantProvider["config"]["tls"]>;
-
 const tlsOptions: { value: TlsMode; label: string }[] = [
   { value: "auto", label: "Auto (by port)" },
   { value: "starttls", label: "STARTTLS required" },
   { value: "implicit", label: "Implicit TLS" },
 ];
 
+const tlsLabel: Record<TlsMode, string> = { auto: "TLS by port", starttls: "STARTTLS", implicit: "implicit TLS" };
+
 type ProviderDraft = {
+  /** The Service chosen in Add; it only prefills the fields below. */
+  presetId: string;
+  /** Region of a preset with several SMTP hosts (SES SMTP, Mailgun, Zoho). */
+  presetRegion: string;
   name: string;
   type: ProviderType;
   priority: string;
@@ -395,14 +402,37 @@ type ProviderDraft = {
   secret: string;
 };
 
-function draftFrom(provider: TenantProvider | null): ProviderDraft {
+/** The draft fields a preset fills in. Name only when the user has not typed one. */
+export function presetFields(
+  preset: EmailPreset,
+  current: Pick<ProviderDraft, "name" | "presetId">,
+  regionValue?: string,
+): Partial<ProviderDraft> {
+  const region = preset.regions?.find((entry) => entry.value === regionValue) ?? preset.regions?.[0];
+  const previous = presetById(current.presetId);
+  const keepName = current.name.trim() !== "" && current.name !== previous.name;
   return {
+    presetId: preset.id,
+    presetRegion: region?.value ?? "",
+    type: preset.type,
+    name: keepName ? current.name : preset.name,
+    host: region?.host ?? preset.host ?? "",
+    port: preset.port !== undefined ? String(preset.port) : "",
+    tls: preset.tls ?? "auto",
+    user: preset.user ?? "",
+  };
+}
+
+function draftFrom(provider: TenantProvider | null): ProviderDraft {
+  const base: ProviderDraft = {
+    presetId: DEFAULT_PRESET_ID,
+    presetRegion: "",
     name: provider?.name ?? "",
     type: provider?.type ?? "smtp",
     priority: String(provider?.priority ?? 0),
     enabled: provider?.enabled ?? true,
     host: provider?.config.host ?? "",
-    port: provider?.config.port !== undefined ? String(provider.config.port) : provider ? "" : "587",
+    port: provider?.config.port !== undefined ? String(provider.config.port) : "",
     user: provider?.config.user ?? "",
     tls: provider?.config.tls ?? "auto",
     region: provider?.config.region ?? "",
@@ -414,6 +444,15 @@ function draftFrom(provider: TenantProvider | null): ProviderDraft {
     // Secrets are never sent back by the API, so never prefilled.
     secret: "",
   };
+  if (provider) {
+    const preset = matchPreset(provider);
+    return {
+      ...base,
+      presetId: preset?.id ?? DEFAULT_PRESET_ID,
+      presetRegion: preset ? (regionForHost(preset, provider.config.host)?.value ?? "") : "",
+    };
+  }
+  return { ...base, ...presetFields(presetById(DEFAULT_PRESET_ID), base) };
 }
 
 /**
@@ -474,6 +513,7 @@ function ProviderModal({
   provider,
   open,
   onOpenChange,
+  onCreated,
 }: {
   client: ApiClient;
   cacheKey: string;
@@ -481,11 +521,16 @@ function ProviderModal({
   provider: TenantProvider | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called with the new provider after an add. */
+  onCreated?: (provider: TenantProvider) => void;
 }) {
   const queryClient = useQueryClient();
   const id = useId();
   const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(provider));
   const editing = provider !== null;
+  const preset = presetById(draft.presetId);
+  // A preset with a known server hides host, port and TLS behind "Change".
+  const [showServer, setShowServer] = useState(() => editing || !(preset.host || preset.regions));
   const isSmtp = draft.type === "smtp" || draft.type === "zoho";
   const set = <K extends keyof ProviderDraft>(field: K, value: ProviderDraft[K]) =>
     setDraft((current) => ({ ...current, [field]: value }));
@@ -506,15 +551,29 @@ function ProviderModal({
       }
       return client.createTenantProvider({ ...common, type: value.type, secret: value.secret });
     },
-    onSuccess: async () => {
-      setDraft(draftFrom(null));
+    onSuccess: async (saved) => {
       onOpenChange(false);
+      if (!provider) onCreated?.(saved);
       await queryClient.invalidateQueries({ queryKey: ["tenant", cacheKey, "providers"] });
     },
   });
 
+  const choosePreset = (presetId: string) => {
+    const next = presetById(presetId);
+    setDraft((current) => ({ ...current, ...presetFields(next, current) }));
+    setShowServer(!(next.host || next.regions));
+  };
+  const chooseRegion = (value: string) =>
+    setDraft((current) => {
+      const region = preset.regions?.find((entry) => entry.value === value);
+      return { ...current, presetRegion: value, ...(region ? { host: region.host } : {}) };
+    });
+
   const canSubmit = Boolean(draft.name.trim() && providerReady(draft) && (editing || draft.secret));
-  const secretLabel = secretLabels[draft.type];
+  // In Edit, only a preset that matches the stored host renames the fields.
+  const labelPreset = editing && !matchPreset(provider) ? null : preset;
+  const secretLabel = labelPreset?.secretLabel ?? secretLabels[draft.type];
+  const userLabel = labelPreset?.userLabel ?? "SMTP username";
   const connectionParsed = draft.connectionString ? parseAcsConnectionString(draft.connectionString) : null;
 
   /** Fills the endpoint and access key from a pasted ACS connection string. */
@@ -527,13 +586,16 @@ function ProviderModal({
     }));
   };
 
+  const serverSummary = `${draft.host || "no host"}, port ${draft.port || "?"}, ${tlsLabel[draft.tls]}`;
+  const matched = editing ? matchPreset(provider) : null;
+
   return (
     <FormModal
       canSubmit={canSubmit}
       description={
         editing
-          ? "Changes apply to the next email sent."
-          : "Your own SMTP, Resend, Amazon SES or Azure Communication Services account. The secret is encrypted and never shown again."
+          ? `Changes apply to the next email sent.${matched ? ` Service: ${matched.label}.` : ""}`
+          : "Pick your email service. We fill in the server details; you add the login. Secrets are encrypted and never shown again."
       }
       error={errorText(save.error)}
       onOpenChange={onOpenChange}
@@ -545,42 +607,220 @@ function ProviderModal({
       submitLabel={editing ? "Save changes" : "Add provider"}
       title={editing ? `Edit ${provider.name}` : "Add email provider"}
     >
-      <FormRow>
-        <FormField htmlFor={`${id}-name`} label="Name" required>
+      <FormSection title="Service">
+        <FormRow>
+          {editing ? (
+            <FormField hint="The type cannot be changed." label="Type">
+              <Select
+                aria-label="Provider type"
+                disabled
+                onValueChange={() => {}}
+                options={(Object.keys(providerTypeLabel) as ProviderType[]).map((value) => ({
+                  value,
+                  label: providerTypeLabel[value],
+                }))}
+                value={draft.type}
+              />
+            </FormField>
+          ) : (
+            <FormField hint={preset.hint} label="Service">
+              <Select
+                aria-label="Service"
+                onValueChange={choosePreset}
+                options={EMAIL_PRESETS.map((entry) => ({ value: entry.id, label: entry.label }))}
+                value={draft.presetId}
+              />
+            </FormField>
+          )}
+          <FormField hint="Shown in lists and in Send through." htmlFor={`${id}-name`} label="Name" required>
+            <Input
+              id={`${id}-name`}
+              maxLength={64}
+              onChange={(event) => set("name", event.target.value)}
+              placeholder="primary-smtp"
+              value={draft.name}
+            />
+          </FormField>
+        </FormRow>
+        {!editing && preset.regions ? (
+          <FormField label={preset.regionLabel ?? "Region"}>
+            <Select
+              aria-label={preset.regionLabel ?? "Region"}
+              onValueChange={chooseRegion}
+              options={preset.regions.map((entry) => ({ value: entry.value, label: entry.label }))}
+              value={draft.presetRegion}
+            />
+          </FormField>
+        ) : null}
+      </FormSection>
+
+      <FormSection title="Account">
+        {isSmtp && !showServer ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm">
+            <span className="min-w-0 text-dim">
+              Server: <span className="text-paper">{serverSummary}</span>
+            </span>
+            <Button onClick={() => setShowServer(true)} size="sm" type="button" variant="ghost">
+              Change
+            </Button>
+          </div>
+        ) : null}
+        {isSmtp && showServer ? (
+          <>
+            <FormRow>
+              <FormField htmlFor={`${id}-host`} label="SMTP host" required>
+                <Input
+                  id={`${id}-host`}
+                  onChange={(event) => set("host", event.target.value)}
+                  placeholder="smtp.example.com"
+                  value={draft.host}
+                />
+              </FormField>
+              <FormField htmlFor={`${id}-port`} label="SMTP port" required>
+                <Input
+                  id={`${id}-port`}
+                  onChange={(event) => set("port", event.target.value)}
+                  placeholder="587"
+                  type="number"
+                  value={draft.port}
+                />
+              </FormField>
+            </FormRow>
+            <FormField
+              hint="Auto uses implicit TLS on ports 465 and 2465, and requires STARTTLS on 587 and 2587. Other ports upgrade to TLS when the server offers it."
+              label="TLS"
+            >
+              <Select
+                aria-label="TLS mode"
+                onValueChange={(value) => set("tls", value as TlsMode)}
+                options={tlsOptions}
+                value={draft.tls}
+              />
+            </FormField>
+          </>
+        ) : null}
+        {isSmtp ? (
+          <FormField hint={labelPreset?.userHint} htmlFor={`${id}-user`} label={userLabel} required>
+            <Input
+              autoComplete="off"
+              id={`${id}-user`}
+              onChange={(event) => set("user", event.target.value)}
+              placeholder={labelPreset?.userPlaceholder}
+              value={draft.user}
+            />
+          </FormField>
+        ) : null}
+        {draft.type === "ses" ? (
+          <>
+            <FormRow>
+              <FormField
+                hint="The region of your verified SES identity."
+                htmlFor={`${id}-region`}
+                label="AWS region"
+                required
+              >
+                <Input
+                  id={`${id}-region`}
+                  onChange={(event) => set("region", event.target.value)}
+                  placeholder="us-east-1"
+                  value={draft.region}
+                />
+              </FormField>
+              <FormField
+                hint="From an IAM user or role allowed to call ses:SendEmail."
+                htmlFor={`${id}-access-key-id`}
+                label="Access key ID"
+                required
+              >
+                <Input
+                  autoComplete="off"
+                  id={`${id}-access-key-id`}
+                  onChange={(event) => set("accessKeyId", event.target.value)}
+                  placeholder="AKIA..."
+                  value={draft.accessKeyId}
+                />
+              </FormField>
+            </FormRow>
+            <FormField
+              hint="Optional. Applies an SES configuration set to every email."
+              htmlFor={`${id}-configuration-set`}
+              label="Configuration set"
+            >
+              <Input
+                id={`${id}-configuration-set`}
+                onChange={(event) => set("configurationSet", event.target.value)}
+                value={draft.configurationSet}
+              />
+            </FormField>
+            <p className="text-xs text-dim">
+              Sends through the SES HTTPS API on port 443. No SMTP port or SMTP password is needed.
+            </p>
+          </>
+        ) : null}
+        {draft.type === "acs" ? (
+          <>
+            <FormField
+              hint={
+                draft.connectionString && !connectionParsed
+                  ? "This does not look like a connection string. Enter the endpoint and access key below instead."
+                  : "Optional. Paste it from Keys in your Communication Services resource. It fills the endpoint and access key below and is not stored as is."
+              }
+              htmlFor={`${id}-connection-string`}
+              label="Connection string"
+            >
+              <Input
+                autoComplete="off"
+                id={`${id}-connection-string`}
+                onChange={(event) => setConnectionString(event.target.value)}
+                placeholder="endpoint=https://...;accesskey=..."
+                type="password"
+                value={draft.connectionString}
+              />
+            </FormField>
+            <FormField
+              hint="From the resource Overview. Only *.communication.azure.com endpoints are accepted."
+              htmlFor={`${id}-endpoint`}
+              label="Endpoint"
+              required
+            >
+              <Input
+                id={`${id}-endpoint`}
+                onChange={(event) => set("endpoint", event.target.value)}
+                placeholder="https://your-resource.communication.azure.com"
+                value={draft.endpoint}
+              />
+            </FormField>
+            <p className="text-xs text-dim">
+              Sends through the ACS HTTPS API on port 443. The sender must use a domain connected to the resource.
+            </p>
+          </>
+        ) : null}
+        <FormField
+          hint={
+            editing
+              ? `Leave empty to keep the current one.${provider.hasSecret ? "" : " None is stored yet."}`
+              : (labelPreset?.secretHint ?? "Stored encrypted. You will not see it again.")
+          }
+          htmlFor={`${id}-secret`}
+          label={editing ? `New ${secretLabel.toLowerCase()}` : secretLabel}
+          required={!editing}
+        >
           <Input
-            autoFocus={!editing}
-            id={`${id}-name`}
-            maxLength={64}
-            onChange={(event) => set("name", event.target.value)}
-            placeholder="primary-smtp"
-            value={draft.name}
+            autoComplete="new-password"
+            id={`${id}-secret`}
+            onChange={(event) => set("secret", event.target.value)}
+            type="password"
+            value={draft.secret}
           />
         </FormField>
-        <FormField hint={editing ? "The type cannot be changed." : undefined} label="Type">
-          <Select
-            aria-label="Provider type"
-            disabled={editing}
-            onValueChange={(value) => set("type", value as ProviderType)}
-            options={(Object.keys(providerTypeLabel) as ProviderType[]).map((value) => ({
-              value,
-              label: providerTypeLabel[value],
-            }))}
-            value={draft.type}
-          />
-        </FormField>
-      </FormRow>
-      <FormRow>
-        <FormField hint="Lower numbers are tried first." htmlFor={`${id}-priority`} label="Priority">
-          <Input
-            id={`${id}-priority`}
-            max={1000}
-            min={0}
-            onChange={(event) => set("priority", event.target.value)}
-            type="number"
-            value={draft.priority}
-          />
-        </FormField>
-        <FormField htmlFor={`${id}-from`} hint="Used when an email has no sender." label="Default sender">
+      </FormSection>
+
+      <FormSection title="Sender">
+        <FormField
+          hint="The From address for test sends and for emails sent without one. Use an address on a verified sender domain."
+          htmlFor={`${id}-from`}
+          label="Default sender"
+        >
           <Input
             id={`${id}-from`}
             onChange={(event) => set("defaultFrom", event.target.value)}
@@ -589,165 +829,35 @@ function ProviderModal({
             value={draft.defaultFrom}
           />
         </FormField>
-      </FormRow>
-      {isSmtp ? (
-        <>
-          <FormRow>
-            <FormField htmlFor={`${id}-host`} label="SMTP host" required>
-              <Input
-                id={`${id}-host`}
-                onChange={(event) => set("host", event.target.value)}
-                placeholder="smtp.example.com"
-                value={draft.host}
-              />
-            </FormField>
-            <FormField htmlFor={`${id}-port`} label="SMTP port" required>
-              <Input
-                id={`${id}-port`}
-                onChange={(event) => set("port", event.target.value)}
-                placeholder="587"
-                type="number"
-                value={draft.port}
-              />
-            </FormField>
-          </FormRow>
-          <FormField htmlFor={`${id}-user`} label="SMTP username" required>
+      </FormSection>
+
+      <FormSection title="Delivery">
+        <FormRow>
+          <FormField hint="Lower numbers are tried first." htmlFor={`${id}-priority`} label="Priority">
             <Input
-              autoComplete="off"
-              id={`${id}-user`}
-              onChange={(event) => set("user", event.target.value)}
-              value={draft.user}
+              id={`${id}-priority`}
+              max={1000}
+              min={0}
+              onChange={(event) => set("priority", event.target.value)}
+              type="number"
+              value={draft.priority}
             />
           </FormField>
-          <FormField
-            hint="Auto uses implicit TLS on ports 465 and 2465, and requires STARTTLS on 587 and 2587. Other ports upgrade to TLS when the server offers it."
-            label="TLS"
-          >
-            <Select
-              aria-label="TLS mode"
-              onValueChange={(value) => set("tls", value as TlsMode)}
-              options={tlsOptions}
-              value={draft.tls}
+          <div className="flex items-start gap-2.5 sm:pt-7">
+            <Checkbox
+              aria-labelledby={`${id}-enabled`}
+              checked={draft.enabled}
+              onCheckedChange={(checked) => set("enabled", checked)}
             />
-          </FormField>
-        </>
-      ) : null}
-      {draft.type === "ses" ? (
-        <>
-          <FormRow>
-            <FormField
-              hint="The region of your verified SES identity."
-              htmlFor={`${id}-region`}
-              label="AWS region"
-              required
-            >
-              <Input
-                id={`${id}-region`}
-                onChange={(event) => set("region", event.target.value)}
-                placeholder="us-east-1"
-                value={draft.region}
-              />
-            </FormField>
-            <FormField
-              hint="From an IAM user or role allowed to call ses:SendEmail."
-              htmlFor={`${id}-access-key-id`}
-              label="Access key ID"
-              required
-            >
-              <Input
-                autoComplete="off"
-                id={`${id}-access-key-id`}
-                onChange={(event) => set("accessKeyId", event.target.value)}
-                placeholder="AKIA..."
-                value={draft.accessKeyId}
-              />
-            </FormField>
-          </FormRow>
-          <FormField
-            hint="Optional. Applies an SES configuration set to every email."
-            htmlFor={`${id}-configuration-set`}
-            label="Configuration set"
-          >
-            <Input
-              id={`${id}-configuration-set`}
-              onChange={(event) => set("configurationSet", event.target.value)}
-              value={draft.configurationSet}
-            />
-          </FormField>
-          <p className="text-xs text-dim">
-            Sends through the SES HTTPS API on port 443. No SMTP port or SMTP password is needed.
-          </p>
-        </>
-      ) : null}
-      {draft.type === "acs" ? (
-        <>
-          <FormField
-            hint={
-              draft.connectionString && !connectionParsed
-                ? "This does not look like a connection string. Enter the endpoint and access key below instead."
-                : "Optional. Paste it from Keys in your Communication Services resource. It fills the endpoint and access key below and is not stored as is."
-            }
-            htmlFor={`${id}-connection-string`}
-            label="Connection string"
-          >
-            <Input
-              autoComplete="off"
-              id={`${id}-connection-string`}
-              onChange={(event) => setConnectionString(event.target.value)}
-              placeholder="endpoint=https://...;accesskey=..."
-              type="password"
-              value={draft.connectionString}
-            />
-          </FormField>
-          <FormField
-            hint="From the resource Overview. Only *.communication.azure.com endpoints are accepted."
-            htmlFor={`${id}-endpoint`}
-            label="Endpoint"
-            required
-          >
-            <Input
-              id={`${id}-endpoint`}
-              onChange={(event) => set("endpoint", event.target.value)}
-              placeholder="https://your-resource.communication.azure.com"
-              value={draft.endpoint}
-            />
-          </FormField>
-          <p className="text-xs text-dim">
-            Sends through the ACS HTTPS API on port 443. The sender must use a domain connected to the resource.
-          </p>
-        </>
-      ) : null}
-      <FormField
-        hint={
-          editing
-            ? `Leave empty to keep the current one.${provider.hasSecret ? "" : " None is stored yet."}`
-            : "Stored encrypted. You will not see it again."
-        }
-        htmlFor={`${id}-secret`}
-        label={editing ? `New ${secretLabel.toLowerCase()}` : secretLabel}
-        required={!editing}
-      >
-        <Input
-          autoComplete="new-password"
-          id={`${id}-secret`}
-          onChange={(event) => set("secret", event.target.value)}
-          type="password"
-          value={draft.secret}
-        />
-      </FormField>
-      <div className="flex items-start gap-2.5">
-        <Checkbox
-          aria-labelledby={`${id}-enabled`}
-          checked={draft.enabled}
-          onCheckedChange={(checked) => set("enabled", checked)}
-        />
-        <div className="grid gap-0.5">
-          <span className="text-sm font-medium" id={`${id}-enabled`}>
-            Enabled
-          </span>
-          <span className="text-xs text-dim">Disabled providers are skipped when sending.</span>
-        </div>
-      </div>
+            <div className="grid gap-0.5">
+              <span className="text-sm font-medium" id={`${id}-enabled`}>
+                Enabled
+              </span>
+              <span className="text-xs text-dim">Disabled providers are skipped when sending. You can still test them.</span>
+            </div>
+          </div>
+        </FormRow>
+      </FormSection>
     </FormModal>
   );
 }
@@ -769,13 +879,24 @@ function providerTarget(item: TenantProvider): string {
 }
 
 /** The tenant's own email providers. Shown on the Email page. */
-export function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
+export function ProvidersCard({
+  client,
+  cacheKey,
+  userEmail = "",
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  /** Prefills the recipient of a test send. */
+  userEmail?: string;
+}) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const key = ["tenant", cacheKey, "providers"];
   const providersQuery = useQuery({ queryKey: key, queryFn: () => client.tenantProviders() });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: key });
   const modal = useModal<TenantProvider>();
+  const testModal = useModal<TenantProvider>();
+  const [added, setAdded] = useState<TenantProvider | null>(null);
 
   const toggle = useMutation({
     mutationFn: (item: TenantProvider) =>
@@ -798,12 +919,35 @@ export function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKe
   return (
     <SectionCard
       action={addButton}
-      description="Your own SMTP or Resend accounts, tried in priority order (lowest first). Secrets are encrypted and never shown again."
+      description="Your own SMTP, Resend, Amazon SES or Azure accounts, tried in priority order (lowest first). Secrets are encrypted and never shown again."
       title="Email providers"
     >
       <ErrorLine error={toggle.error ?? remove.error ?? providersQuery.error} />
+      {added ? (
+        <Alert variant="success">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+            <AlertDescription>{added.name} was added. Send a test email to check that it works.</AlertDescription>
+            <div className="flex gap-2">
+              <Button
+                onClick={() => {
+                  testModal.show(added);
+                  setAdded(null);
+                }}
+                size="sm"
+              >
+                <SendIcon data-icon="inline-start" />
+                Send a test email
+              </Button>
+              <Button onClick={() => setAdded(null)} size="sm" variant="ghost">
+                Later
+              </Button>
+            </div>
+          </div>
+        </Alert>
+      ) : null}
       <ResourceTable
         actions={(item) => [
+          { label: "Send test", icon: <SendIcon />, onSelect: () => testModal.show(item) },
           { label: "Edit", icon: <PencilIcon />, onSelect: () => modal.show(item) },
           {
             label: item.enabled ? "Disable" : "Enable",
@@ -831,8 +975,8 @@ export function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKe
           {
             id: "type",
             header: "Type",
-            className: "w-[110px]",
-            cell: (item) => providerTypeLabel[item.type] ?? item.type,
+            className: "w-[150px]",
+            cell: (item) => matchPreset(item)?.label ?? providerTypeLabel[item.type] ?? item.type,
           },
           {
             id: "target",
@@ -857,7 +1001,7 @@ export function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKe
         empty={{
           title: "No email providers yet",
           description:
-            "Add an SMTP, Resend, Amazon SES or Azure Communication Services account to send through it. Until then, emails use the platform's providers if this tenant allows it.",
+            "Add an account at SendGrid, Mailgun, Postmark, Amazon SES, Google, Microsoft 365, Resend, Azure or any SMTP server. Until then, emails use the platform's providers if this tenant allows it.",
           action: addButton,
         }}
         loading={providersQuery.isLoading}
@@ -872,9 +1016,21 @@ export function ProvidersCard({ client, cacheKey }: { client: ApiClient; cacheKe
           cacheKey={cacheKey}
           client={client}
           key={modal.key}
+          onCreated={setAdded}
           onOpenChange={modal.onOpenChange}
           open={modal.open}
           provider={modal.target}
+        />
+      ) : null}
+      {testModal.key > 0 && testModal.target ? (
+        <ProviderTestModal
+          cacheKey={cacheKey}
+          client={client}
+          defaultTo={userEmail}
+          key={`test-${testModal.key}`}
+          onOpenChange={testModal.onOpenChange}
+          open={testModal.open}
+          provider={testModal.target}
         />
       ) : null}
     </SectionCard>

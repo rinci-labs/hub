@@ -250,6 +250,13 @@ const cases: Case[] = [
     body: { enabled: false },
   },
   {
+    name: "testTenantProvider",
+    call: (c) => c.testTenantProvider("prov_1", { to: "a@example.com", subject: "Hi" }),
+    method: "POST",
+    path: "tenants/current/email-providers/prov_1/test",
+    body: { to: "a@example.com", subject: "Hi" },
+  },
+  {
     name: "removeTenantProvider",
     call: (c) => c.removeTenantProvider("prov_1"),
     method: "DELETE",

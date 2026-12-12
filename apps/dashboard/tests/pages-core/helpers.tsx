@@ -273,6 +273,12 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
     createTenantProvider: async () => makeProvider(),
     updateTenantProvider: async () => makeProvider(),
     removeTenantProvider: async () => ({ deleted: true as const }),
+    testTenantProvider: async (id) => ({
+      ok: true as const,
+      messageId: "msg-1",
+      provider: { id, name: "primary-smtp", type: "smtp" as const },
+      durationMs: 420,
+    }),
     aiModels: async () => ({ defaultModel: null, providers: [] }),
     aiProviders: async () => ({ providers: [] }),
     createAiProvider: async () => {

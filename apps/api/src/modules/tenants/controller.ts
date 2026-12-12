@@ -2,6 +2,7 @@ import { Elysia } from "elysia";
 import { authHub } from "../../middleware";
 import { ErrorModel } from "../../libs/errors";
 import { AuthManager } from "../auth/service";
+import { requireScopeOrTenantAdmin } from "./policy";
 import { TenantModel } from "./schema";
 import { TenantService } from "./service";
 
@@ -281,6 +282,26 @@ export const tenantController = new Elysia({ prefix: "/tenants" })
       body: TenantModel.updateProviderBody,
       response: { 200: TenantModel.provider, ...errors },
       detail: { tags, summary: "Update an email provider" },
+    },
+  )
+  .post(
+    "/current/email-providers/:id/test",
+    ({ auth, params, body, request }) => {
+      // Sessions must be tenant admins; API keys need emails:send and an admin owner.
+      requireScopeOrTenantAdmin(auth, "emails:send");
+      return TenantService.testProvider(auth, params.id, body, AuthManager.getRequestId(request));
+    },
+    {
+      auth: true,
+      params: TenantModel.idParams,
+      body: TenantModel.testProviderBody,
+      response: { 200: TenantModel.testProviderResult, ...errors },
+      detail: {
+        tags,
+        summary: "Send a test email through one provider",
+        description:
+          "Sends right away through this provider only (no queue, no fallback), even when it is disabled. The sender is the provider default sender. A refusal by the provider answers 200 with ok: false.",
+      },
     },
   )
   .delete(

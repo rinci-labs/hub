@@ -196,9 +196,9 @@ platform providers.
 
 - SMTP needs outbound access to the SMTP port (587, 465, 2587 or 2465). Some
   hosts allow only port 443 outbound. An HTTPS API provider works there.
-- SES SMTP needs separate SMTP credentials derived from an IAM key
-  [unverified: from AWS docs, not checked here]. The SES API provider uses
-  the IAM access key directly.
+- SES SMTP needs separate SMTP credentials, one set per region (see
+  [Service presets](#service-presets)). The SES API provider uses the IAM
+  access key directly.
 - With SMTP you can use any SMTP server. The API types work only with their
   own service.
 
@@ -242,6 +242,112 @@ platform providers.
 The hub has sent no live email through SES or ACS while this was written. The
 request formats follow the provider docs and are covered by tests with a fake
 HTTP server only.
+
+## Set up a provider in the dashboard
+
+Open the Email page as a tenant owner or admin and choose Add provider under
+Email providers. The form has four groups:
+
+- **Service**: pick your email service. It fills in the type, host, port and
+  TLS mode, and names the provider. A one-line hint says where to find the
+  credentials. For services with several hosts (Amazon SES SMTP, Mailgun,
+  Zoho Mail) a second select picks the region, which sets the host.
+- **Account**: the login. For a service with a known server, host, port and
+  TLS are shown as one line with a Change button. Every field stays
+  editable.
+- **Sender**: the default sender. Test sends use it, and so do emails sent
+  without a From address. Use an address on a verified sender domain.
+- **Delivery**: priority (lower is tried first) and Enabled.
+
+A preset only fills the form. The API stores the same fields as for a
+provider typed in by hand. Editing a provider shows the stored values; when
+the host matches a service, its name is shown too.
+
+After adding a provider, the list offers to send a test email right away.
+
+### Service presets
+
+The values below are what the dashboard fills in. They were checked on
+2026-12-11 against each provider's own documentation (links below), except
+where marked. Providers change these values; check their docs if a preset
+stops working.
+
+| Service | Type | Host | Port and TLS | Username | Secret |
+| --- | --- | --- | --- | --- | --- |
+| Amazon SES (API) | `ses` | (from the region) | 443, HTTPS | access key id in `config.accessKeyId` | secret access key |
+| Azure Communication Services (API) | `acs` | resource endpoint | 443, HTTPS | none | access key (or paste the connection string) |
+| Resend | `resend` | `api.resend.com` | 443, HTTPS | none | Resend API key |
+| Amazon SES (SMTP) | `smtp` | `email-smtp.<region>.amazonaws.com` | 587, STARTTLS | SES SMTP username | SES SMTP password |
+| SendGrid | `smtp` | `smtp.sendgrid.net` | 587, STARTTLS | `apikey` (the word itself) | SendGrid API key with Mail Send permission |
+| Mailgun | `smtp` | `smtp.mailgun.org` (US), `smtp.eu.mailgun.org` (EU) | 587, STARTTLS | SMTP login of the domain [unverified: the docs show only placeholders, not the `postmaster@<domain>` form] | SMTP password |
+| Postmark | `smtp` | `smtp.postmarkapp.com` | 587, STARTTLS | Server API token | the same Server API token |
+| Brevo | `smtp` | `smtp-relay.brevo.com` [unverified: the host appears only in a Brevo code example] | 587, STARTTLS | SMTP login from the SMTP tab | SMTP key (not an API key) |
+| Google Workspace / Gmail | `smtp` | `smtp.gmail.com` | 587, STARTTLS | full Google address | app password |
+| Microsoft 365 | `smtp` | `smtp.office365.com` | 587, STARTTLS | full mailbox address | mailbox password |
+| Zoho Mail | `smtp` | `smtp.zoho.com`, or `smtppro.zoho.com` for organization accounts | 465, implicit TLS | full Zoho address | password or app-specific password |
+| Custom SMTP | `smtp` | empty | 587, TLS by port | empty | SMTP password |
+
+Notes per service:
+
+- **Amazon SES (SMTP)**: SMTP credentials are separate from AWS access keys
+  and belong to one region. Some regions have no SMTP endpoint (for example
+  Cape Town, Milan, Zurich and Bahrain); the region list leaves them out.
+  Source: <https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html>
+  and <https://docs.aws.amazon.com/general/latest/gr/ses.html>.
+- **SendGrid**: source
+  <https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api>.
+- **Mailgun**: credentials are per sending domain. Source
+  <https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/send-smtp>.
+- **Postmark**: broadcast streams use `smtp-broadcasts.postmarkapp.com`
+  instead. Postmark also offers separate SMTP tokens (access key as username,
+  secret key as password). Source
+  <https://postmarkapp.com/developer/user-guide/send-email-with-smtp>.
+- **Brevo**: source <https://developers.brevo.com/docs/smtp-integration>.
+- **Google Workspace / Gmail**: an app password needs 2-Step Verification on
+  the account. Source
+  <https://knowledge.workspace.google.com/admin/gmail/send-email-from-a-printer-scanner-or-app>.
+- **Microsoft 365**: SMTP AUTH must be turned on for the mailbox. It is off by
+  default for organizations created after January 2020. Microsoft plans to
+  retire basic authentication for SMTP AUTH. Source
+  <https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365>.
+- **Zoho Mail**: the region select also offers `smtp.zoho.eu`, `smtp.zoho.in`
+  and `smtp.zoho.com.au` for accounts in other data centers [unverified: these
+  hosts are not in Zoho's documentation pages that were checked]. Source for
+  `smtp.zoho.com` and `smtppro.zoho.com`:
+  <https://www.zoho.com/mail/help/zoho-smtp.html>.
+
+The hints in the form that name menus in a provider's console (for example
+"Settings, API Keys") were not checked [unverified: provider console
+layouts].
+
+## Test a provider
+
+There are two ways to send a test email from the Email page:
+
+- **Send a test email** card, with **Send through**. "Automatic (normal
+  routing)" queues the email through `POST /api/emails`, like your app does.
+  Picking one provider sends right away through only that provider and shows
+  its answer under the form.
+- **Send test** in a provider's row menu. It opens a small form with the
+  recipient set to your own address.
+
+Only tenant owners and admins see Send through and Send test.
+
+A test through one provider:
+
+- goes out at once. It is not queued, and no other provider is tried;
+- works when the provider is disabled, so you can check it before turning it
+  on;
+- uses the provider's default sender (else its SMTP username). When the
+  tenant enforces verified domains, that sender must be on one;
+- is recorded as an email event with `metadata.test: true`, so it shows on
+  Email events and Recent emails.
+
+The result says whether the provider accepted the email, with its message
+id and how long it took, or gives the provider's error. Accepted means the
+provider took the email; it can still bounce later. The API route is
+`POST /api/tenants/current/email-providers/:id/test`, described in
+[Tenants](tenants.md#test-a-provider).
 
 ## Tracking delivery
 

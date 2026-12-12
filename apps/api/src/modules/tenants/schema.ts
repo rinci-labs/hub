@@ -124,6 +124,28 @@ const ProviderSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 
+const ProviderRefSchema = z.object({ id: z.string(), name: z.string(), type: ProviderTypeSchema });
+
+/**
+ * Result of a provider test send. A provider that refuses the email is still
+ * a 200 with ok: false; request errors (not found, forbidden) keep their status.
+ */
+const ProviderTestResultSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    messageId: z.string(),
+    provider: ProviderRefSchema,
+    durationMs: z.number(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    retryable: z.boolean(),
+    provider: ProviderRefSchema,
+    durationMs: z.number(),
+  }),
+]);
+
 const InvitationSchema = z.object({
   id: z.string(),
   email: z.string(),
@@ -206,6 +228,16 @@ export const TenantModel = {
       secret: z.string().min(1).max(4096).optional(),
     })
     .strict(),
+  testProviderBody: z
+    .object({
+      to: z.string().trim().email(),
+      subject: z.string().trim().min(1).max(200).optional(),
+      /** Plain-text body; a short default is used when left out. */
+      text: z.string().min(1).max(20_000).optional(),
+      html: z.string().min(1).max(200_000).optional(),
+    })
+    .strict(),
+  testProviderResult: ProviderTestResultSchema,
   deletedResponse: z.object({ deleted: z.literal(true) }),
 };
 
@@ -221,4 +253,6 @@ export type TenantModel = {
   provider: z.infer<typeof TenantModel.provider>;
   createProviderBody: z.infer<typeof TenantModel.createProviderBody>;
   updateProviderBody: z.infer<typeof TenantModel.updateProviderBody>;
+  testProviderBody: z.infer<typeof TenantModel.testProviderBody>;
+  testProviderResult: z.infer<typeof TenantModel.testProviderResult>;
 };

@@ -200,12 +200,13 @@ describe("EmailPage", () => {
       expect(within(dialog).getByLabelText(/SMTP host/)).toBeTruthy();
       expect(within(dialog).getByLabelText(/SMTP password/)).toBeTruthy();
 
-      await chooseOption(user, "Provider type", "Resend");
+      await chooseOption(user, "Service", "Resend");
       expect(count(within(dialog).queryByLabelText(/SMTP host/))).toBe(0);
       expect(count(within(dialog).queryByLabelText(/SMTP port/))).toBe(0);
       expect(count(within(dialog).queryByLabelText(/SMTP username/))).toBe(0);
 
       const submit = within(dialog).getByRole("button", { name: "Add provider" });
+      await user.clear(within(dialog).getByLabelText(/^Name/));
       await user.type(within(dialog).getByLabelText(/^Name/), "resend-main");
       expect(submit.hasAttribute("disabled")).toBe(true);
       await user.type(within(dialog).getByLabelText(/Resend API key/), "re_secret");
@@ -330,15 +331,16 @@ describe("EmailPage", () => {
       const { user, fake } = renderEmail();
       await user.click((await screen.findAllByRole("button", { name: "Add provider" }))[0]!);
       const dialog = await findDialog("Add email provider");
-      await chooseOption(user, "Provider type", "Amazon SES (API)");
+      await chooseOption(user, "Service", "Amazon SES (API)");
       expect(count(within(dialog).queryByLabelText(/SMTP host/))).toBe(0);
       expect(count(within(dialog).queryByLabelText(/SMTP port/))).toBe(0);
       expect(count(within(dialog).queryByRole("button", { name: "TLS mode" }))).toBe(0);
       expect(count(within(dialog).queryByLabelText(/Connection string/))).toBe(0);
-      expect(within(dialog).getByText(/ses:SendEmail/)).toBeTruthy();
+      expect(within(dialog).getAllByText(/ses:SendEmail/).length).toBeGreaterThan(0);
       expect(within(dialog).getByText(/port 443/)).toBeTruthy();
 
       const submit = within(dialog).getByRole("button", { name: "Add provider" });
+      await user.clear(within(dialog).getByLabelText(/^Name/));
       await user.type(within(dialog).getByLabelText(/^Name/), "ses-main");
       await user.type(within(dialog).getByLabelText(/AWS region/), "eu-west");
       await user.type(within(dialog).getByLabelText(/Access key ID/), "AKIATEST");
@@ -361,10 +363,11 @@ describe("EmailPage", () => {
       const { user, fake } = renderEmail();
       await user.click((await screen.findAllByRole("button", { name: "Add provider" }))[0]!);
       const dialog = await findDialog("Add email provider");
-      await chooseOption(user, "Provider type", "Azure Communication Services (API)");
+      await chooseOption(user, "Service", "Azure Communication Services (API)");
       expect(count(within(dialog).queryByLabelText(/SMTP host/))).toBe(0);
       expect(count(within(dialog).queryByLabelText(/AWS region/))).toBe(0);
 
+      await user.clear(within(dialog).getByLabelText(/^Name/));
       await user.type(within(dialog).getByLabelText(/^Name/), "acs-main");
       await user.click(within(dialog).getByLabelText(/Connection string/));
       await user.paste("endpoint=https://acme.communication.azure.com/;accesskey=a2V5Ynl0ZXM=");
@@ -388,7 +391,8 @@ describe("EmailPage", () => {
       const { user } = renderEmail();
       await user.click((await screen.findAllByRole("button", { name: "Add provider" }))[0]!);
       const dialog = await findDialog("Add email provider");
-      await chooseOption(user, "Provider type", "Azure Communication Services (API)");
+      await chooseOption(user, "Service", "Azure Communication Services (API)");
+      await user.clear(within(dialog).getByLabelText(/^Name/));
       await user.type(within(dialog).getByLabelText(/^Name/), "acs-main");
       await user.type(within(dialog).getByLabelText(/^Endpoint/), "https://evil.example.com");
       await user.type(within(dialog).getByLabelText(/^Access key/), "key");
