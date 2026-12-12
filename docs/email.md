@@ -111,7 +111,7 @@ Which address the provider uses:
 
 | Delivery route | From address |
 | --- | --- |
-| Tenant SMTP, Zoho, Resend, SES or ACS provider | The request's address; otherwise the provider's `config.defaultFrom`, else `config.user`. If none exists, delivery fails. ACS receives the bare address only; see [below](#amazon-ses-and-azure-communication-services). |
+| Tenant SMTP, Zoho, Resend, SES or ACS provider | The request's address; otherwise the provider's `config.defaultFrom`, else `config.user`. SES, ACS and Resend providers, and SMTP providers whose login is not an email address, must have `config.defaultFrom`; the dashboard and the API require it. ACS receives the bare address only; see [below](#amazon-ses-and-azure-communication-services). |
 | Platform SMTP | The request's address; otherwise the SMTP account's default sender. |
 | Platform Zoho | Always `ZOHO_SMTP_FROM` (or `ZOHO_SMTP_USER`). The request's address is ignored. |
 | Platform Resend | Always `RESEND_DEFAULT_FROM` (default `noreply@send.rin.ci`). The request's address is ignored. |

@@ -51,7 +51,7 @@ describe("tenant provider config validation", () => {
     TenantModel.createProviderBody.safeParse({ name: "p", secret: "s", ...body });
 
   it("accepts an SES provider with a region and access key id", () => {
-    const result = create({ type: "ses", config: { region: "eu-west-1", accessKeyId: "AKIA1", configurationSet: "hub" } });
+    const result = create({ type: "ses", config: { region: "eu-west-1", accessKeyId: "AKIA1", configurationSet: "hub", defaultFrom: "noreply@acme.dev" } });
     expect(result.success).toBe(true);
   });
 
@@ -63,23 +63,23 @@ describe("tenant provider config validation", () => {
   });
 
   it("rejects a tenant-supplied host or endpoint for SES", () => {
-    expect(providerConfigError("ses", { region: "us-east-1", accessKeyId: "A", host: "smtp.evil.com" })).toContain(
+    expect(providerConfigError("ses", { region: "us-east-1", accessKeyId: "A", defaultFrom: "noreply@acme.dev", host: "smtp.evil.com" })).toContain(
       "config.host",
     );
     expect(
-      providerConfigError("ses", { region: "us-east-1", accessKeyId: "A", endpoint: "https://evil.com" }),
+      providerConfigError("ses", { region: "us-east-1", accessKeyId: "A", defaultFrom: "noreply@acme.dev", endpoint: "https://evil.com" }),
     ).toContain("config.endpoint");
   });
 
   it("accepts an ACS provider only with a communication.azure.com endpoint", () => {
-    expect(create({ type: "acs", config: { endpoint: "https://acme.communication.azure.com" } }).success).toBe(true);
+    expect(create({ type: "acs", config: { endpoint: "https://acme.communication.azure.com", defaultFrom: "noreply@acme.dev" } }).success).toBe(true);
     expect(create({ type: "acs", config: { endpoint: "https://evil.example.com" } }).success).toBe(false);
     expect(create({ type: "acs", config: { endpoint: "http://acme.communication.azure.com" } }).success).toBe(false);
     expect(create({ type: "acs", config: {} }).success).toBe(false);
   });
 
   it("keeps the SMTP rules and accepts a TLS mode", () => {
-    const smtp = { host: "smtp.acme.dev", port: 2587, user: "mailer" };
+    const smtp = { host: "smtp.acme.dev", port: 2587, user: "mailer@acme.dev" };
     expect(create({ type: "smtp", config: { ...smtp, tls: "starttls" } }).success).toBe(true);
     expect(create({ type: "zoho", config: { ...smtp, tls: "implicit" } }).success).toBe(true);
     expect(create({ type: "smtp", config: { ...smtp, tls: "ssl" } }).success).toBe(false);
@@ -87,8 +87,24 @@ describe("tenant provider config validation", () => {
     expect(create({ type: "smtp", config: { ...smtp, region: "us-east-1" } }).success).toBe(false);
   });
 
+  it("requires a default sender where the provider has no address to fall back on", () => {
+    expect(providerConfigError("ses", { region: "us-east-1", accessKeyId: "A" })).toContain("config.defaultFrom");
+    expect(providerConfigError("acs", { endpoint: "https://acme.communication.azure.com" })).toContain("config.defaultFrom");
+    expect(providerConfigError("resend", {})).toContain("config.defaultFrom");
+    // SendGrid-style login: not an address, so a default sender is needed.
+    expect(providerConfigError("smtp", { host: "smtp.sendgrid.net", port: 587, user: "apikey" })).toContain("config.defaultFrom");
+    expect(
+      providerConfigError("smtp", { host: "smtp.sendgrid.net", port: 587, user: "apikey", defaultFrom: "Acme <hi@acme.dev>" }),
+    ).toBeNull();
+    // A login that is an address still works without one.
+    expect(providerConfigError("smtp", { host: "smtp.gmail.com", port: 587, user: "me@acme.dev" })).toBeNull();
+    expect(providerConfigError("ses", { region: "us-east-1", accessKeyId: "A", defaultFrom: "not-an-address" })).toContain(
+      "must be an email address",
+    );
+  });
+
   it("keeps Resend free of SMTP fields", () => {
-    expect(create({ type: "resend", config: {} }).success).toBe(true);
+    expect(create({ type: "resend", config: { defaultFrom: "noreply@acme.dev" } }).success).toBe(true);
     expect(create({ type: "resend", config: { tls: "auto" } }).success).toBe(false);
   });
 });

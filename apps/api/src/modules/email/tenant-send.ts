@@ -60,7 +60,9 @@ export class SenderNotAllowedError extends Error {
 export function providerDefaultSender(route: TenantRoute, displayName?: string): string {
   const configured = route.config.defaultFrom ?? route.config.user;
   if (!configured || !extractEmailAddress(configured)) {
-    throw new SenderNotAllowedError(`Provider "${route.name}" has no default sender`);
+    throw new SenderNotAllowedError(
+      `Provider "${route.name}" has no default sender. Edit the provider and set Default sender to an address on a verified sender domain.`,
+    );
   }
   return formatEmailFromWithDisplayName(configured, displayName);
 }

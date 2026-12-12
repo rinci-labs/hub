@@ -498,7 +498,32 @@ function configFrom(draft: ProviderDraft, storedTls?: TlsMode): CreateTenantProv
   return config;
 }
 
+const EMAIL_ADDRESS = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+function isEmailAddress(value: string): boolean {
+  const address = /<([^<>]+)>\s*$/.exec(value)?.[1] ?? value;
+  return EMAIL_ADDRESS.test(address.trim());
+}
+
+/**
+ * A default sender is required when the provider has no address to fall
+ * back on: SES, ACS and Resend, and SMTP logins that are not an address
+ * (SendGrid's "apikey", a Postmark token, an SES SMTP key). The API checks
+ * the same rule.
+ */
+export function needsDefaultSender(draft: Pick<ProviderDraft, "type" | "user">): boolean {
+  if (draft.type === "smtp" || draft.type === "zoho") return !isEmailAddress(draft.user);
+  return true;
+}
+
+function senderReady(draft: ProviderDraft): boolean {
+  const from = draft.defaultFrom.trim();
+  if (from) return isEmailAddress(from);
+  return !needsDefaultSender(draft);
+}
+
 function providerReady(draft: ProviderDraft): boolean {
+  if (!senderReady(draft)) return false;
   if (draft.type === "resend") return true;
   if (draft.type === "ses") {
     return AWS_REGION_PATTERN.test(draft.region.trim()) && Boolean(draft.accessKeyId.trim());
@@ -817,9 +842,14 @@ function ProviderModal({
 
       <FormSection title="Sender">
         <FormField
-          hint="The From address for test sends and for emails sent without one. Use an address on a verified sender domain."
+          hint={
+            needsDefaultSender(draft)
+              ? "Required: this service has no address to fall back on. The From address for test sends and for emails sent without one. Use an address on a verified sender domain."
+              : "The From address for test sends and for emails sent without one. Empty uses the SMTP login. Use an address on a verified sender domain."
+          }
           htmlFor={`${id}-from`}
           label="Default sender"
+          required={needsDefaultSender(draft)}
         >
           <Input
             id={`${id}-from`}

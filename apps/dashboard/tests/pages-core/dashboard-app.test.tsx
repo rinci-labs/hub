@@ -725,8 +725,27 @@ describe("Email page", () => {
     const list = await screen.findByRole("list", { name: "Recent emails" });
     expect(within(list).getByText("bounce@example.com")).toBeTruthy();
     expect(within(list).getByText("Mailbox full")).toBeTruthy();
-    expect(fake.emailEvents).toHaveBeenCalledWith("all", 5);
+    expect(fake.emailEvents).toHaveBeenCalledWith("all", 30);
     expect(screen.getByRole("link", { name: "All email events" }).getAttribute("href")).toBe("#/emails");
+  });
+
+  it("shows one recent email row for the events of the same job, with its latest status", async () => {
+    renderDashboard({
+      hash: "#/email",
+      api: {
+        emailEvents: async () => ({
+          emailEvents: [
+            makeEmail({ id: "e-sent", status: "sent", createdAt: "2026-01-01T10:00:02.000Z" }),
+            makeEmail({ id: "e-processing", status: "processing", createdAt: "2026-01-01T10:00:01.000Z" }),
+            makeEmail({ id: "e-queued", status: "queued", createdAt: "2026-01-01T10:00:00.000Z" }),
+          ],
+        }),
+      },
+    });
+    const list = await screen.findByRole("list", { name: "Recent emails" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("sent")).toBeTruthy();
+    expect(within(list).queryByText("queued")).toBeNull();
   });
 
   it("refreshes the recent emails after a test send", async () => {
@@ -749,7 +768,7 @@ describe("Email page", () => {
     const { fake } = renderDashboard({ hash: "#/email", session: memberSession() });
     expect(await screen.findByText("Sender domains and providers")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send test email" })).toBeTruthy();
-    expect(fake.emailEvents).toHaveBeenCalledWith("mine", 5);
+    expect(fake.emailEvents).toHaveBeenCalledWith("mine", 30);
     expect(fake.tenantDomains).not.toHaveBeenCalled();
     expect(fake.tenantProviders).not.toHaveBeenCalled();
   });
