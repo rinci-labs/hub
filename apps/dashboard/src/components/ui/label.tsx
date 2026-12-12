@@ -1,1 +1,1 @@
-export { Label } from "@almach/ui/label";
+export { Label } from "@rinci/ui/label";

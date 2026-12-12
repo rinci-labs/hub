@@ -1,4 +1,4 @@
-import { Checkbox as AlmachCheckbox } from "@almach/ui/checkbox";
+import { Checkbox as RinciCheckbox } from "@rinci/ui/checkbox";
 
 function Checkbox({
   checked,
@@ -14,7 +14,7 @@ function Checkbox({
   "aria-labelledby"?: string;
 }) {
   return (
-    <AlmachCheckbox
+    <RinciCheckbox
       // An empty box needs a visible edge on the dark surface.
       className="[&>div]:border-faint"
       isDisabled={disabled ?? false}

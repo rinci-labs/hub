@@ -1,16 +1,16 @@
 import type { ComponentProps, ReactNode } from "react";
-import { Button } from "@almach/ui/button";
-import { Sidebar as AlmachSidebar, useSidebar } from "@almach/ui/sidebar";
-import { Tooltip } from "@almach/ui/tooltip";
+import { Button } from "@rinci/ui/button";
+import { Sidebar as RinciSidebar, useSidebar } from "@rinci/ui/sidebar";
+import { Tooltip } from "@rinci/ui/tooltip";
 
 import { cn } from "@/lib/utils";
 
-const SidebarProvider = AlmachSidebar.Provider;
-const Sidebar = AlmachSidebar;
-const SidebarHeader = AlmachSidebar.Header;
-const SidebarContent = AlmachSidebar.Content;
-const SidebarFooter = AlmachSidebar.Footer;
-const SidebarTrigger = AlmachSidebar.Trigger;
+const SidebarProvider = RinciSidebar.Provider;
+const Sidebar = RinciSidebar;
+const SidebarHeader = RinciSidebar.Header;
+const SidebarContent = RinciSidebar.Content;
+const SidebarFooter = RinciSidebar.Footer;
+const SidebarTrigger = RinciSidebar.Trigger;
 
 /** True when the desktop sidebar is narrowed to icons only. */
 function useSidebarCollapsed() {
@@ -18,7 +18,7 @@ function useSidebarCollapsed() {
   return state === "collapsed" && !isMobile;
 }
 
-/** The page area beside the sidebar. Almach's desktop sidebar is fixed to the
+/** The page area beside the sidebar. Rinci UI's desktop sidebar is fixed to the
  *  window edge, so the page keeps clear of it with a matching margin. */
 function SidebarInset({ className, ...props }: ComponentProps<"div">) {
   const { open, isMobile } = useSidebar();

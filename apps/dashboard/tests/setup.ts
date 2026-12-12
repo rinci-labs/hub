@@ -22,7 +22,7 @@ afterEach(() => {
   window.location.hash = "";
 });
 
-// Almach's Modal switches to a drawer below 768px; default to a desktop width.
+// Rinci UI's Modal switches to a drawer below 768px; default to a desktop width.
 if (!window.matchMedia || !("addEventListener" in window.matchMedia("(min-width: 0px)"))) {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,

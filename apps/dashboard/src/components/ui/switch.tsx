@@ -1,4 +1,4 @@
-import { Switch as AlmachSwitch } from "@almach/ui/switch";
+import { Switch as RinciSwitch } from "@rinci/ui/switch";
 
 /** An on/off control for settings that apply at once or on save. */
 function Switch({
@@ -16,7 +16,7 @@ function Switch({
   "aria-describedby"?: string;
 }) {
   return (
-    <AlmachSwitch
+    <RinciSwitch
       // The off track needs a visible edge on the dark surface.
       className="shrink-0 [&>div]:border-line"
       isDisabled={disabled ?? false}

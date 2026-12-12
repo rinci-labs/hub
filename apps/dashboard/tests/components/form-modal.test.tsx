@@ -39,6 +39,13 @@ describe("FormModal (desktop)", () => {
     expect(screen.getByRole("dialog", { name: "Add account" })).toBe(dialog);
   });
 
+  it("reserves room for the scrollbar in the body, so a height change cannot make it flicker", () => {
+    renderModal();
+    const body = document.querySelector<HTMLElement>("[data-slot=modal-body], [data-slot=drawer-body]");
+    expect(body).not.toBeNull();
+    expect(body?.style.scrollbarGutter).toBe("stable");
+  });
+
   it("calls onSubmit once when Enter is pressed in a field", async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderModal();
@@ -179,7 +186,7 @@ describe("FormModal (phone width)", () => {
     Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: originalMatchMedia });
   });
 
-  it("renders as Almach's bottom drawer", () => {
+  it("renders as Rinci UI's bottom drawer", () => {
     renderModal();
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("data-slot")).toBe("drawer-dialog");

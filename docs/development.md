@@ -336,7 +336,7 @@ Cross-cutting rules:
 
 ## Dashboard conventions
 
-- UI primitives come from `@/components/ui/*`, which wrap `@almach/ui`.
+- UI primitives come from `@/components/ui/*`, which wrap `@rinci/ui`.
   App building blocks (`FormModal`, `FormField`, `ResourceTable`,
   `SectionCard`, `useConfirm`) come from `@/components/kit`.
 - Server state goes through TanStack Query.

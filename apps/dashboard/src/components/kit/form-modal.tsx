@@ -1,8 +1,9 @@
 import type { FormEvent, ReactNode } from "react";
-import { Modal } from "@almach/ui/modal";
+import { Modal } from "@rinci/ui/modal";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { modalBodyStyle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 export interface FormModalProps {
@@ -27,7 +28,7 @@ export interface FormModalProps {
 
 /**
  * Every add and edit form in the dashboard. A centred dialog on wide
- * screens, a bottom drawer on phones (Almach's Modal picks), with the same
+ * screens, a bottom drawer on phones (Rinci UI's Modal picks), with the same
  * header, error line and Cancel / submit footer everywhere.
  */
 export function FormModal({
@@ -60,7 +61,7 @@ export function FormModal({
               <Modal.Description className="text-sm text-dim">{description}</Modal.Description>
             ) : null}
           </Modal.Header>
-          <Modal.Body className="grid gap-4 py-1">
+          <Modal.Body className="grid gap-4 py-1" style={modalBodyStyle}>
             {children}
             {error ? (
               <Alert variant="destructive">

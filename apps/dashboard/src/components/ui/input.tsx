@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { Input as AlmachInput, type InputProps as AlmachInputProps } from "@almach/ui/input";
+import { Input as RinciInput, type InputProps as RinciInputProps } from "@rinci/ui/input";
 
 import { cn } from "@/lib/utils";
 
-export interface InputProps extends AlmachInputProps {
+export interface InputProps extends RinciInputProps {
   /**
    * Fixed text shown inside the field before the value, such as a path
    * prefix. It takes its own width (and truncates when long), so it never
@@ -16,7 +16,7 @@ function Input({ className, startAdornment, ...props }: InputProps) {
   const invalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
   if (startAdornment === undefined || startAdornment === null) {
     return (
-      <AlmachInput
+      <RinciInput
         className={cn("rounded-lg bg-transparent shadow-none", className)}
         error={invalid}
         {...props}
@@ -38,7 +38,7 @@ function Input({ className, startAdornment, ...props }: InputProps) {
       >
         <span className="truncate">{startAdornment}</span>
       </span>
-      <AlmachInput
+      <RinciInput
         className={cn(
           "h-full min-w-0 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:outline-none",
           className,

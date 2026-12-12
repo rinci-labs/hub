@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ToggleGroup as AlmachToggleGroup } from "@almach/ui/toggle";
+import { ToggleGroup as RinciToggleGroup } from "@rinci/ui/toggle";
 
 import { cn } from "@/lib/utils";
 
@@ -18,7 +18,7 @@ function ToggleGroup({
   "aria-label"?: string;
 }) {
   return (
-    <AlmachToggleGroup
+    <RinciToggleGroup
       className={cn("h-9 w-fit gap-0.5 rounded-lg p-1", className)}
       disallowEmptySelection
       onSelectionChange={(keys) => {
@@ -31,7 +31,7 @@ function ToggleGroup({
       {...props}
     >
       {children}
-    </AlmachToggleGroup>
+    </RinciToggleGroup>
   );
 }
 
@@ -45,13 +45,13 @@ function ToggleGroupItem({
   children: ReactNode;
 }) {
   return (
-    <AlmachToggleGroup.Item
+    <RinciToggleGroup.Item
       className="h-7 rounded-md px-2.5 text-xs"
       id={value}
       isDisabled={disabled ?? false}
     >
       {children}
-    </AlmachToggleGroup.Item>
+    </RinciToggleGroup.Item>
   );
 }
 

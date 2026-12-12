@@ -1,4 +1,4 @@
-import { Tooltip } from "@almach/ui/tooltip";
+import { Tooltip } from "@rinci/ui/tooltip";
 
 const TooltipProvider = Tooltip.Provider;
 

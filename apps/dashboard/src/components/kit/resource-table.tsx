@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { DropdownMenu } from "@almach/ui/dropdown-menu";
-import { Empty } from "@almach/ui/empty";
+import { DropdownMenu } from "@rinci/ui/dropdown-menu";
+import { Empty } from "@rinci/ui/empty";
 import { MoreHorizontalIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

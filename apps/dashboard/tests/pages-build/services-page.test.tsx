@@ -287,7 +287,7 @@ describe("ServicesPage: add account", () => {
   });
 
   // BUG: the preset's auth Select uses "" as the value of its "Preset default
-  // (Bearer token)" option, and Almach's Select treats "" as no selection, so
+  // (Bearer token)" option, and Rinci UI's Select treats "" as no selection, so
   // the trigger reads "Select..." instead of the preset default
   // (services-page.tsx, AccountModal overrides: value={form.authType || (preset ? "" : "bearer")}).
   it("shows the preset default auth as the selected auth option", async () => {

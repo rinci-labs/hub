@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { Button } from "@/components/ui/button";
 
 describe("test setup", () => {
-  it("renders an Almach component into the DOM", () => {
+  it("renders an Rinci UI component into the DOM", () => {
     render(<Button>Save</Button>);
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
   });

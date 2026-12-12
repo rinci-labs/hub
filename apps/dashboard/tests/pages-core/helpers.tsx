@@ -49,7 +49,7 @@ export async function findDialog(name: string | RegExp): Promise<HTMLElement> {
 }
 
 /**
- * Wait until no dialog (or none with this name) is open. A closing Almach
+ * Wait until no dialog (or none with this name) is open. A closing Rinci UI
  * modal stays in the DOM with data-state="closed" while it animates out.
  * Throws a short error, so a failure does not print the whole element.
  */
@@ -88,7 +88,7 @@ export function menuItemDisabled(name: string): boolean {
   return item.getAttribute("aria-disabled") === "true" || item.hasAttribute("disabled") || item.getAttribute("data-disabled") === "true";
 }
 
-/** Pick an option from one of the Almach Select dropdowns. */
+/** Pick an option from one of the Rinci UI Select dropdowns. */
 export async function chooseOption(user: User, selectName: string | RegExp, option: string): Promise<void> {
   await user.click(screen.getByRole("button", { name: selectName }));
   await user.click(await screen.findByRole("option", { name: option }));

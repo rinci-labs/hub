@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
   },
   "dependencies": {
-    "@almach/ui": "^3.13.0",
-    "@almach/utils": "^2.0.1",
+    "@rinci/ui": "^1.0.0",
+    "@rinci/utils": "^1.0.0",
     "@better-auth/api-key": "1.7.30",
     "@elysia/eden": "1.4.10",
     "@rinci/api-client": "workspace:*",

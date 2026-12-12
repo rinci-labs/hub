@@ -1,12 +1,12 @@
-import { Button as AlmachButton, buttonVariants, type ButtonProps } from "@almach/ui/button";
+import { Button as RinciButton, buttonVariants, type ButtonProps } from "@rinci/ui/button";
 
 import { cn } from "@/lib/utils";
 
-/** Almach's button in the hub's shape: soft corners, no drop shadow, and the
+/** Rinci UI's button in the hub's shape: soft corners, no drop shadow, and the
  *  accent colour on hover for the primary action. */
 function Button({ className, variant, ...props }: ButtonProps) {
   return (
-    <AlmachButton
+    <RinciButton
       className={cn(
         "rounded-lg shadow-none",
         (variant ?? "default") === "default" && "data-[hovered]:bg-signal",

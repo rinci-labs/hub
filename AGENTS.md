@@ -8,7 +8,7 @@ Rinci Hub is a self-hostable, multi-tenant API (email, AI gateway, service gatew
 
 - API: Bun + [Elysia](https://elysiajs.com), Zod schemas, Postgres through Drizzle ORM, BullMQ jobs on a Redis-protocol server (Valkey, Redis or Dragonfly), Better Auth for sign-in and API keys. Every application route is under `/api`; `/`, `/health` and `/live` are health checks; OpenAPI is served by `@elysiajs/openapi`.
 - Worker: the same codebase, entry `apps/api/src/infra/worker.ts`, processes email, task and workflow jobs.
-- Dashboard: Vite + React 19, TanStack Query and Form, Tailwind 4, components from `@almach/ui`. Hash routing.
+- Dashboard: Vite + React 19, TanStack Query and Form, Tailwind 4, components from `@rinci/ui`. Hash routing.
 - Hosted instance: dashboard `https://in.rin.ci`, API `https://hub.rin.ci/api`.
 
 ## Repo map
@@ -40,7 +40,7 @@ Rinci Hub is a self-hostable, multi-tenant API (email, AI gateway, service gatew
 | `apps/dashboard/src/dashboard-app.tsx` | Dashboard shell, sidebar and the built-in pages (overview, analytics, emails, usage, logs, users, settings). |
 | `apps/dashboard/src/dashboard/` | Larger pages (`ai-page`, `services-page`, `workflows-page`, `tenant-page`, `auth-pages`) and `routes.ts` (page list, labels, groups). |
 | `apps/dashboard/src/paths.ts` | Hash route constants and `dashboardPageIds`. |
-| `apps/dashboard/src/components/ui/` | Thin wrappers that give `@almach/ui` components the hub's look. |
+| `apps/dashboard/src/components/ui/` | Thin wrappers that give `@rinci/ui` components the hub's look. |
 | `apps/dashboard/src/components/kit/` | App building blocks: `FormModal`, `FormField`/`FormRow`, `ResourceTable`, `SectionCard`, `ConfirmProvider`/`useConfirm`. |
 | `apps/dashboard/src/branding.ts` | Runtime branding read from `/branding/branding.json`. |
 | `apps/dashboard/src/config.ts`, `api.ts`, `auth-client.ts`, `session.ts` | API base URL, HTTP client, Better Auth client, session handling. |
@@ -121,7 +121,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)":/repo -w /repo \
 
 ## Dashboard rules
 
-- Pages import UI primitives from `@/components/ui/*`, which wrap `@almach/ui`, and building blocks from `@/components/kit`. Only those two folders import `@almach/ui` directly; if a page needs something new, add or extend a wrapper there.
+- Pages import UI primitives from `@/components/ui/*`, which wrap `@rinci/ui`, and building blocks from `@/components/kit`. Only those two folders import `@rinci/ui` directly; if a page needs something new, add or extend a wrapper there.
 - Create and edit forms go in `FormModal` with `FormField`/`FormRow`. Destructive actions go through `useConfirm()`. Lists use `ResourceTable` with `RowAction`s. All from `@/components/kit`.
 - Tables and dense layouts respond to their container, not the viewport: use Tailwind container queries (`@container/rt` with `@2xl/rt:` variants in `resource-table.tsx`) rather than `md:`/`lg:` breakpoints, because the content width depends on the sidebar.
 - Routing is hash based. Add page ids to `dashboardPageIds` in `src/paths.ts`, describe the page in `src/dashboard/routes.ts`, and render it from `renderPage()` in `src/dashboard-app.tsx`. Other routes (`#/sign-in`, `#/docs`, `#/invite/<id>`) are constants in `paths.ts`.

@@ -4,9 +4,9 @@
 /* Fonts, colours and the shared utilities (pixel-type, pixel-grid, brand-in)
    come from the brand package, shared with rin.ci and the other products. */
 @import "@rinci/brand/tailwind.css";
-/* The components come from @almach/ui; Tailwind has to read their classes. */
-@import "../node_modules/@almach/ui/src/styles/scroll-fade.css";
-@source "../node_modules/@almach/ui/dist";
+/* The components come from @rinci/ui; Tailwind has to read their classes. */
+@import "../node_modules/@rinci/ui/src/styles/scroll-fade.css";
+@source "../node_modules/@rinci/ui/dist";
 
 /* The brand is ink-only, so the dark variants of the shadcn components always
    apply. */
@@ -219,7 +219,7 @@
   .docs-prose hr { border: 0; border-top: 1px solid var(--color-line); margin: 2rem 0; }
 }
 
-/* Pieces of @almach/ui's stylesheet, restated for this theme. Its own file
+/* Pieces of @rinci/ui's stylesheet, restated for this theme. Its own file
    expects HSL triplets in the colour tokens; these tokens are full colours. */
 @keyframes shimmer {
   0% { background-position: -400px 0; }
