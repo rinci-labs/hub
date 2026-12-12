@@ -35,6 +35,9 @@ const { AuthManager } = await import("../src/modules/auth/service");
 const { EmailService } = await import("../src/modules/email/service");
 const { UsageMeter, costMicros } = await import("../src/modules/usage/meter");
 const { usageController } = await import("../src/modules/usage/controller");
+const { resetTenantEventsForTests } = await import("../src/libs/events");
+const { WorkflowRepository, postgresRunStore } = await import("../src/modules/workflows/repository");
+const { createFakePubSub, until } = await import("./support/fake-pubsub");
 
 let captured: Captured[] = [];
 let respond: (query: string, params: unknown[]) => unknown[][] = () => [];
@@ -453,6 +456,104 @@ describe("AuthRepository writes", () => {
     expect(await AuthRepository.safe(Promise.reject(new Error("down")), "fallback")).toBe("fallback");
     expect(await AuthRepository.safe(Promise.reject(Object.assign(new Error("cancel"), { code: "57014" })), 1)).toBe(1);
     expect(await AuthRepository.safe(Promise.resolve("ok"), "fallback")).toBe("ok");
+  });
+});
+
+// ------------------------------------------------------------ realtime signals
+
+describe("realtime signals from writes", () => {
+  let pubsub: ReturnType<typeof createFakePubSub>;
+  const signals = () => pubsub.published.map((entry) => ({ channel: entry.channel, ...JSON.parse(entry.message) }));
+
+  beforeEach(() => {
+    pubsub = createFakePubSub();
+    useRedisClientForTests(pubsub.client);
+    resetTenantEventsForTests();
+  });
+
+  afterEach(() => {
+    useRedisClientForTests(null);
+    resetTenantEventsForTests();
+  });
+
+  it("recordEmailEvent publishes an email signal with the job id and status", async () => {
+    await AuthRepository.recordEmailEvent({
+      tenantId: "tenant-1",
+      userId: "user-1",
+      jobId: "job-1",
+      to: "a@example.test",
+      subject: "Hi",
+      status: "processing",
+    });
+    await until(() => pubsub.published.length === 1);
+    expect(signals()[0]).toMatchObject({
+      channel: "hub:events:tenant-1",
+      v: 1,
+      type: "email",
+      tenantId: "tenant-1",
+      userId: "user-1",
+      id: "job-1",
+      status: "processing",
+    });
+    // Signal only: no address, subject or body.
+    expect(pubsub.published[0]!.message).not.toContain("example.test");
+  });
+
+  it("recordLog publishes a log signal only for tenant logs", async () => {
+    await AuthRepository.recordLog({ level: "info", message: "platform" });
+    await AuthRepository.recordLog({ level: "info", message: "tenant", tenantId: "tenant-1", userId: "user-1" });
+    await until(() => pubsub.published.length === 1);
+    expect(signals()[0]).toMatchObject({ type: "log", tenantId: "tenant-1", userId: "user-1" });
+  });
+
+  it("recordUsage publishes a usage signal, except for the dashboard's own reads", async () => {
+    const auth = {
+      user: { id: "user-1", email: "a@acme.test", role: "user" as const },
+      method: "session" as const,
+      provider: "better-auth" as const,
+      scopes: ["user" as const],
+      tenant: { id: "tenant-1", slug: "acme", name: "Acme", role: "member" as const, settings: {} },
+    };
+    const base = { auth, requestId: "r", method: "GET", statusCode: 200, durationMs: 1 };
+    await AuthRepository.recordUsage({ ...base, path: "/api/dashboard/usage" });
+    await AuthRepository.recordUsage({ ...base, path: "/api/dashboard" });
+    await Bun.sleep(10);
+    expect(pubsub.published).toHaveLength(0);
+    await AuthRepository.recordUsage({ ...base, path: "/api/emails" });
+    await until(() => pubsub.published.length === 1);
+    expect(signals()[0]).toMatchObject({ type: "usage", tenantId: "tenant-1", userId: "user-1" });
+  });
+
+  it("UsageMeter.record publishes a usage signal", async () => {
+    await UsageMeter.record({ tenantId: "tenant-1", kind: "ai", userId: "user-1" });
+    await until(() => pubsub.published.length === 1);
+    expect(signals()[0]).toMatchObject({ type: "usage", tenantId: "tenant-1", userId: "user-1" });
+  });
+
+  it("does not publish when the write fails", async () => {
+    respond = () => {
+      throw new Error("insert failed");
+    };
+    await AuthRepository.safe(
+      AuthRepository.recordEmailEvent({ tenantId: "tenant-1", to: "a@x.test", subject: "s", status: "sent" }),
+      undefined,
+    );
+    await Bun.sleep(10);
+    expect(pubsub.published).toHaveLength(0);
+  });
+
+  it("workflow run changes publish workflow signals", async () => {
+    respond = (query) => (query.includes("returning") ? [["run-1", "tenant-1", "user-1"]] : []);
+    await postgresRunStore.finish("run-1", "succeeded", null, null);
+    await WorkflowRepository.cancelRun("tenant-1", "run-1");
+    await postgresRunStore.saveStep("run-1", "step", { status: "succeeded" } as never);
+    await until(() => pubsub.published.length === 3);
+    expect(signals().map((signal) => [signal.type, signal.id, signal.status])).toEqual([
+      ["workflow", "run-1", "succeeded"],
+      ["workflow", "run-1", "cancelled"],
+      ["workflow", "run-1", undefined],
+    ]);
+    expect(signals().every((signal) => signal.tenantId === "tenant-1" && signal.userId === "user-1")).toBe(true);
   });
 });
 

@@ -176,12 +176,34 @@ If nginx, Traefik or another proxy already terminates TLS on the host:
   it, or change the mapping in your own override file.
 - Set `PUBLIC_URL=https://hub.example.com`, the external URL.
 - Forward the `Host` header.
+- Do not buffer `/api/dashboard/stream`. It is a server-sent event stream
+  that keeps the dashboard up to date. The API sends `x-accel-buffering: no`,
+  which nginx honours [unverified: other proxies may need their own
+  setting]. If your proxy compresses responses, leave `text/event-stream`
+  out. The stream sends a `: ping` comment every 25 seconds, so read
+  timeouts above that are enough. If the stream cannot be kept open, the
+  dashboard falls back to polling.
 
 The API takes the client IP from `cf-connecting-ip`, else the first entry of
 `x-forwarded-for` (`apps/api/src/modules/auth/service.ts`). `deploy/Caddyfile`
 does not configure `trusted_proxies` [unverified: in that case Caddy sets
 `X-Forwarded-For` to its own peer, which is your proxy's address, so
 per-IP rate limits and recorded IPs will show the proxy].
+
+### Realtime stream and the bundled Caddy
+
+`deploy/Caddyfile` proxies `/api/dashboard/stream` in its own `handle` with
+`flush_interval -1` and leaves it out of `encode`, so events reach the
+browser as they are written instead of waiting in a compression or proxy
+buffer. Caddy also flushes `text/event-stream` responses on its own
+[unverified: from the Caddy `reverse_proxy` documentation; the explicit
+setting makes it independent of that default]. The API turns off Bun's idle
+timeout for this path only (`apps/api/src/index.ts`).
+
+Through Cloudflare (proxied DNS record or Tunnel), server-sent events pass
+through. The 25 second heartbeat keeps the connection under Cloudflare's
+idle timeout [unverified: the exact Cloudflare idle limit for proxied and
+tunnelled connections].
 
 ## Cloudflare setup (optional)
 
@@ -639,6 +661,11 @@ runs and 5 task jobs at once. Email throughput is set by
 [unverified: whether Caddy's `reverse_proxy api:3000` spreads requests over
 all replicas depends on Docker DNS]. Service gateway cool-downs are kept per
 API process.
+
+Realtime dashboard updates work with any number of API replicas and workers:
+every process publishes to Valkey pub/sub, and every API process subscribes
+to the tenants its connected browsers need. The limit of 5 open streams per
+user is counted per API process.
 
 ## Troubleshooting
 

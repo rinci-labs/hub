@@ -1,11 +1,18 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDatabase } from "../../db/client";
 import { workflowRuns, workflows, type WorkflowSchedule } from "../../db/schema";
+import { publishTenantEvent } from "../../libs/events";
 import type { RunRecord, RunStore } from "./engine";
 import type { RunStatus, StepState } from "./types";
 
 export type DbWorkflow = typeof workflows.$inferSelect;
 export type DbWorkflowRun = typeof workflowRuns.$inferSelect;
+
+/** Tell open dashboards that a run changed (fire and forget). */
+function signalRun(row: { id: string; tenantId: string; userId: string | null } | undefined, status?: string): void {
+  if (!row) return;
+  publishTenantEvent({ type: "workflow", tenantId: row.tenantId, userId: row.userId, id: row.id, status });
+}
 
 function requireDb() {
   const db = getDatabase();
@@ -89,6 +96,7 @@ export const WorkflowRepository = {
       })
       .returning();
     if (!row) throw new Error("Workflow run insert returned no row");
+    signalRun(row, row.status);
     return row;
   },
 
@@ -126,7 +134,8 @@ export const WorkflowRepository = {
           sql`${workflowRuns.status} in ('queued', 'running')`,
         ),
       )
-      .returning({ id: workflowRuns.id });
+      .returning({ id: workflowRuns.id, tenantId: workflowRuns.tenantId, userId: workflowRuns.userId });
+    signalRun(rows[0], "cancelled");
     return rows.length > 0;
   },
 };
@@ -154,16 +163,24 @@ export const postgresRunStore: RunStore = {
       .update(workflowRuns)
       .set({ status: "running", startedAt: sql`coalesce(${workflowRuns.startedAt}, now())` })
       .where(and(eq(workflowRuns.id, runId), sql`${workflowRuns.status} in ('queued', 'running')`))
-      .returning({ startedAt: workflowRuns.startedAt });
+      .returning({
+        startedAt: workflowRuns.startedAt,
+        id: workflowRuns.id,
+        tenantId: workflowRuns.tenantId,
+        userId: workflowRuns.userId,
+      });
+    signalRun(row, "running");
     return row?.startedAt ?? new Date();
   },
 
   async saveStep(runId: string, stepId: string, state: StepState): Promise<void> {
     // Merge one key so parallel steps never overwrite each other's state.
-    await requireDb()
+    const [row] = await requireDb()
       .update(workflowRuns)
       .set({ steps: sql`${workflowRuns.steps} || jsonb_build_object(${stepId}::text, ${JSON.stringify(state)}::jsonb)` })
-      .where(eq(workflowRuns.id, runId));
+      .where(eq(workflowRuns.id, runId))
+      .returning({ id: workflowRuns.id, tenantId: workflowRuns.tenantId, userId: workflowRuns.userId });
+    signalRun(row);
   },
 
   async status(runId: string): Promise<RunStatus | null> {
@@ -176,7 +193,7 @@ export const postgresRunStore: RunStore = {
   },
 
   async finish(runId: string, status: RunStatus, output: unknown, error: string | null): Promise<void> {
-    await requireDb()
+    const [row] = await requireDb()
       .update(workflowRuns)
       .set({
         status,
@@ -189,6 +206,8 @@ export const postgresRunStore: RunStore = {
         status === "cancelled"
           ? eq(workflowRuns.id, runId)
           : and(eq(workflowRuns.id, runId), sql`${workflowRuns.status} <> 'cancelled'`),
-      );
+      )
+      .returning({ id: workflowRuns.id, tenantId: workflowRuns.tenantId, userId: workflowRuns.userId });
+    signalRun(row, status);
   },
 };

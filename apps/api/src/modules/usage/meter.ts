@@ -3,6 +3,7 @@ import { getDatabase } from "../../db/client";
 import { usageRecords } from "../../db/schema";
 import { getContext } from "../../libs/context";
 import { logger } from "../../libs/logger";
+import { publishTenantEvent } from "../../libs/events";
 
 export type UsageKind = "email" | "ai" | "task" | "workflow" | "service";
 
@@ -76,6 +77,11 @@ export const UsageMeter = {
         userId: input.userId ?? context?.userId ?? null,
         requestId: input.requestId ?? context?.requestId ?? null,
         metadata: input.metadata ?? {},
+      });
+      publishTenantEvent({
+        type: "usage",
+        tenantId: input.tenantId ?? context?.tenantId,
+        userId: input.userId ?? context?.userId,
       });
     } catch (error) {
       logger.error({ err: error, kind: input.kind }, "Failed to record usage");

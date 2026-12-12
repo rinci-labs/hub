@@ -9,9 +9,18 @@ import { AuthSettingsStore } from "./modules/settings/store";
 await AuthSettingsStore.load();
 AuthSettingsStore.startRefreshing();
 
+const DASHBOARD_STREAM_PATH = "/api/dashboard/stream";
+
 const server = Bun.serve({
   port: env.PORT,
-  fetch: (request) => withRequestContext(request, (req) => app.handle(req)),
+  fetch: (request, bunServer) => {
+    // The dashboard event stream stays open and is quiet between heartbeats;
+    // Bun's default idle timeout (10 s) would cut it.
+    if (request.method === "GET" && new URL(request.url).pathname === DASHBOARD_STREAM_PATH) {
+      bunServer.timeout(request, 0);
+    }
+    return withRequestContext(request, (req) => app.handle(req));
+  },
 });
 
 logger.info({ port: server.port }, "API listening");

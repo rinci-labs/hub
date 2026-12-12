@@ -204,6 +204,19 @@ The Postgres NetworkPolicy also allows `cloudflared` pods on port 5432, and
 Traefik has a TCP route for Postgres (`mail/postgres-tcp`) [unverified:
 presumably for operator access to the database through the tunnel].
 
+### Realtime stream
+
+The dashboard keeps `GET /api/dashboard/stream` open (server-sent events,
+see [API reference](api-reference.md#event-stream)). It passes through the
+tunnel and Traefik [unverified: Traefik flushes `text/event-stream`
+responses without buffering by default; no middleware in `infra/` buffers
+or compresses this path]. The API sends a `: ping` comment every 25 seconds,
+which keeps the connection under the Cloudflare and Traefik idle timeouts
+[unverified: the exact Cloudflare idle limit]. Any number of `api` replicas
+works: each pod subscribes to Valkey pub/sub, and the worker publishes there.
+If the stream is cut, the dashboard reconnects, and falls back to polling
+after repeated failures.
+
 ## Network policies
 
 | Policy | Effect |

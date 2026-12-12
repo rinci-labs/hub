@@ -265,6 +265,63 @@ not from this table.
 Nothing prunes these tables. See
 [self-hosting](self-hosting.md#data-growth).
 
+## Realtime updates
+
+The dashboard updates within about a second when an email changes status,
+a log line or usage is recorded, or a workflow run changes. No page has to
+be reloaded.
+
+1. **Publish.** When the API or the worker writes one of these records, it
+   publishes a small signal with Redis `PUBLISH` on the channel
+   `hub:events:<tenantId>` (`apps/api/src/libs/events.ts`,
+   `publishTenantEvent`). Writers: `AuthRepository.recordEmailEvent`
+   (type `email`), `recordLog` (`log`), `recordUsage` and `UsageMeter.record`
+   (`usage`), and workflow run creation, steps, finish and cancel in
+   `modules/workflows/repository.ts` (`workflow`). Publishing is fire and
+   forget: it never throws, never delays the write, and does nothing without
+   Redis or without a tenant. A signal is only published after the write
+   succeeded.
+2. **Signal, not data.** The payload is
+   `{"v":1,"type":"email","tenantId":"...","userId":"...","id":"...","status":"sent","at":"..."}`.
+   `userId`, `id` (job id for emails, run id for workflows) and `status` are
+   left out when unknown. Addresses, subjects, bodies and secrets are never
+   sent.
+3. **Coalescing.** Usage is recorded on every request, so usage signals are
+   limited to one per second per tenant and user, plus one trailing signal
+   at the end of the window. Requests to `/api/dashboard/*` publish no usage
+   signal: the dashboard refetches those routes when it gets one, which
+   would otherwise loop.
+4. **Stream.** Each API process keeps one dedicated Redis subscriber
+   connection (a subscribed connection cannot run other commands). It
+   subscribes to a tenant's channel while at least one browser of that
+   tenant is connected to `GET /api/dashboard/stream`, fans signals out in
+   memory, and unsubscribes when the last one leaves. Because every process
+   subscribes to Redis, signals published by the worker or by another API
+   replica reach every browser.
+5. **Dashboard.** `apps/dashboard/src/use-realtime.tsx` opens one stream per
+   signed-in session and tenant with `fetch` (so bearer-token sign-ins work)
+   and parses it (`apps/dashboard/src/realtime.ts`). Signals invalidate
+   TanStack Query keys in batches (300 ms), and the pages refetch from the
+   usual routes:
+
+   | Signal | Query keys (prefixes) |
+   | --- | --- |
+   | `email` | `["dashboard", cacheKey, "email-events"]`, `["dashboard", cacheKey, "summary"]`, `["dashboard", cacheKey, "analytics"]` |
+   | `log` | `["dashboard", cacheKey, "logs"]` |
+   | `usage` | `["dashboard", cacheKey, "usage"]`, `["dashboard", cacheKey, "analytics"]`, `["dashboard", cacheKey, "summary"]`, `["usage", cacheKey]` |
+   | `workflow` | `["workflows", cacheKey, "runs"]` |
+
+   The stream is closed while the tab is hidden; when the tab is shown
+   again, or the stream reconnects after a drop, all these keys are
+   refetched once. Reconnects back off from the server's `retry` (3 s) up to
+   30 s. A small dot next to the refresh button shows that the stream is
+   live.
+6. **Fallback.** When the API answers 204, 404 or 503 (no Redis, older API),
+   or the stream fails three times in a row, the dashboard polls instead:
+   email event lists refetch every 5 s while a loaded email is `queued` or
+   `processing`, and not at all otherwise. Workflow runs already poll while
+   a run is in flight. The dashboard asks for the stream again after 60 s.
+
 ## Outbound requests
 
 Tenants other than `default` may only reach public addresses. Webhook URLs,
