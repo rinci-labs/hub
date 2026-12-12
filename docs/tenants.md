@@ -285,7 +285,7 @@ A tenant's own providers deliver its email, lowest `priority` first. If it has
 none that can be used and `allowPlatformProviders` is on, the platform
 providers are used. See [Email](email.md#delivery).
 
-All routes need the tenant `admin` role. Creating or changing a secret needs
+All routes need the tenant `admin` role. The test route also accepts API keys with `emails:send` (see [Test a provider](#test-a-provider)). Creating or changing a secret needs
 `TENANT_SECRET_KEY` on the hub (otherwise `503`).
 
 | Field | Type | Required | Default | Meaning |
@@ -319,6 +319,7 @@ type (for example `config.host` on an `ses` provider).
 | POST | `/api/tenants/current/email-providers` | Create. |
 | PATCH | `/api/tenants/current/email-providers/:id` | Change `name`, `priority`, `enabled`, `config` (merged into the stored config) or `secret`. Other fields are rejected. |
 | DELETE | `/api/tenants/current/email-providers/:id` | Response `{"deleted": true}`. |
+| POST | `/api/tenants/current/email-providers/:id/test` | Send one test email through this provider only. See [Test a provider](#test-a-provider). |
 
 ```bash
 curl -X POST "$HUB_URL/api/tenants/current/email-providers" \
@@ -376,6 +377,76 @@ curl -X POST "$HUB_URL/api/tenants/current/email-providers" \
 
 What each provider type needs on the provider's side is in
 [Email](email.md#amazon-ses-and-azure-communication-services).
+
+### Test a provider
+
+`POST /api/tenants/current/email-providers/:id/test` sends one email right
+away through this provider only. It is not queued and no other provider is
+tried. It works when the provider is disabled.
+
+Access: a signed-in tenant owner or admin, a platform admin, or an API key
+with the `emails:send` scope whose owner is a tenant admin. Members get `403`.
+
+| Field | Type | Required | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `to` | email address | yes | | Recipient. |
+| `subject` | string, 1 to 200 chars | no | `Test email through <name>` | Subject. |
+| `text` | string, up to 20000 chars | no | a short sentence naming the provider | Plain-text body. |
+| `html` | string, up to 200000 chars | no | | HTML body. |
+
+Other fields are rejected (`400`). The From address is the provider's
+`config.defaultFrom`, else `config.user`, with your name as display name.
+When the tenant enforces verified domains, its domain must be verified. The
+provider's host or endpoint goes through the same outbound check as a real
+send.
+
+A refusal by the provider is not an HTTP error: the answer is `200` with
+`ok: false`. A sender that is not allowed, a blocked host and a secret that
+cannot be decrypted are reported the same way. The error text never contains
+the stored secret.
+
+Example request and answers (the ids and messages are made up):
+
+```bash
+curl -X POST "$HUB_URL/api/tenants/current/email-providers/0f1e2d3c-4b5a-4968-8776-655443322110/test" \
+  -H "Authorization: Bearer $HUB_API_KEY" -H "Content-Type: application/json" \
+  -d '{"to": "you@acme.com"}'
+```
+
+```json
+{
+  "ok": true,
+  "messageId": "<0100018c-example@email.amazonses.com>",
+  "provider": { "id": "0f1e2d3c-4b5a-4968-8776-655443322110", "name": "acme-smtp", "type": "smtp" },
+  "durationMs": 812
+}
+```
+
+```json
+{
+  "ok": false,
+  "error": "SES send failed (403): InvalidClientTokenId: The security token included in the request is invalid.",
+  "retryable": false,
+  "provider": { "id": "0f1e2d3c-4b5a-4968-8776-655443322110", "name": "acme-ses", "type": "ses" },
+  "durationMs": 140
+}
+```
+
+`retryable` is `true` when the same test may work later (a network error, an
+SMTP error, or an HTTP 429 or 5xx from an API provider).
+
+Each test records an email event (`sent` or `failed`, the provider type and
+id, `metadata.test: true`) and, when sent, one `email` usage record. Tests are
+limited to 10 per minute per tenant (`429`), separate from the tenant email
+budget.
+
+| Status | Why |
+| --- | --- |
+| 400 | Bad body. |
+| 403 | Not a tenant admin, or an API key without `emails:send`. |
+| 404 | No provider with this id in the current tenant. |
+| 429 | More than 10 tests in a minute. |
+| 503 | `TENANT_SECRET_KEY` is not set. |
 
 ### SMTP TLS modes
 

@@ -49,3 +49,30 @@ export function FormField({
 export function FormRow({ children }: { children: ReactNode }) {
   return <div className="grid items-start gap-4 sm:grid-cols-2">{children}</div>;
 }
+
+/**
+ * A titled group of fields inside a long form, such as "Account" or
+ * "Delivery". Groups after the first get a divider above them.
+ */
+export function FormSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="grid min-w-0 gap-4 border-t border-line pt-4 first:border-t-0 first:pt-0"
+    >
+      <div className="grid gap-0.5">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-faint">{title}</h3>
+        {description ? <p className="text-xs text-dim">{description}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}

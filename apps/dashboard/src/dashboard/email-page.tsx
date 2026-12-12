@@ -11,10 +11,15 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { ApiClient, AuthSession, DashboardScope, EmailEvent } from "../api";
+import type { ApiClient, AuthSession, DashboardScope, EmailEvent, TenantProviderTestResult } from "../api";
 import { dashboardPagePath } from "../paths";
 import { DomainsCard, ProvidersCard } from "./tenant-page";
+import { ProviderTestResult, providerOptionLabel } from "./provider-test";
+
+/** "Send through" value for normal routing through the queue. */
+const AUTOMATIC = "auto";
 
 /** Tenant admins/owners and platform admins manage domains and providers. */
 function canManage(session: AuthSession) {
@@ -51,31 +56,65 @@ function HowSendingWorks() {
 
 // ----------------------------------------------------------- test send
 
-/** Queues one real email through POST /api/emails, the way an app sends. */
-export function SendTestEmailCard({ client, onSent }: { client: ApiClient; onSent: () => Promise<void> }) {
+/**
+ * Sends one real email. "Automatic" queues it through POST /api/emails, the
+ * way an app sends. Picking a provider sends right away through only that
+ * provider and shows its answer here.
+ */
+export function SendTestEmailCard({
+  client,
+  cacheKey = "",
+  canPickProvider = false,
+  onSent,
+}: {
+  client: ApiClient;
+  cacheKey?: string;
+  /** Tenant admins may pick one provider; the list needs that role. */
+  canPickProvider?: boolean;
+  onSent: () => Promise<void>;
+}) {
   const [status, setStatus] = useState<{ tone: "success" | "error"; message: string } | null>(null);
+  const [testResult, setTestResult] = useState<TenantProviderTestResult | null>(null);
+  const providersQuery = useQuery({
+    queryKey: ["tenant", cacheKey, "providers"],
+    queryFn: () => client.tenantProviders(),
+    enabled: canPickProvider,
+  });
+  const providers = providersQuery.data?.providers ?? [];
   const form = useForm({
     defaultValues: {
       to: "",
       subject: `${branding.name} test email`,
       body: `Sent from the ${branding.name} dashboard.`,
       html: false,
+      via: AUTOMATIC,
     },
     onSubmit: async ({ value }) => {
       setStatus(null);
-      const result = await client.sendEmail({
-        to: value.to,
-        subject: value.subject,
-        ...(value.html ? { html: value.body } : { text: value.body }),
+      setTestResult(null);
+      const content = value.html ? { html: value.body } : { text: value.body };
+      if (value.via !== AUTOMATIC) {
+        const result = await client.testTenantProvider(value.via, {
+          to: value.to.trim(),
+          subject: value.subject,
+          ...content,
+        });
+        setTestResult(result);
+        await onSent();
+        return;
+      }
+      const result = await client.sendEmail({ to: value.to, subject: value.subject, ...content });
+      setStatus({
+        tone: "success",
+        message: `Queued ${result.id}. It goes out through normal routing; see Recent emails for the result.`,
       });
-      setStatus({ tone: "success", message: `Queued ${result.id}` });
       await onSent();
     },
   });
 
   return (
     <SectionCard
-      description="Queue a real email the same way your app does, to check domains and providers end to end."
+      description="Send a real email to check your domains and providers. Pick a provider to test only that one."
       title="Send a test email"
     >
       <form
@@ -138,6 +177,34 @@ export function SendTestEmailCard({ client, onSent }: { client: ApiClient; onSen
             )}
           </form.Field>
         </FormRow>
+        {canPickProvider ? (
+          <form.Field name="via">
+            {(field) => (
+              <FormField
+                hint={
+                  field.state.value === AUTOMATIC
+                    ? "Queued and routed like an email from your app: enabled providers in priority order."
+                    : "Sent right away through this provider only, even when it is disabled. Uses its default sender."
+                }
+                label="Send through"
+              >
+                <Select
+                  aria-label="Send through"
+                  onValueChange={(value) => {
+                    field.handleChange(value);
+                    setStatus(null);
+                    setTestResult(null);
+                  }}
+                  options={[
+                    { value: AUTOMATIC, label: "Automatic (normal routing)" },
+                    ...providers.map((provider) => ({ value: provider.id, label: providerOptionLabel(provider) })),
+                  ]}
+                  value={field.state.value}
+                />
+              </FormField>
+            )}
+          </form.Field>
+        ) : null}
         <form.Field
           name="body"
           validators={{ onChange: ({ value }) => (value.trim() ? undefined : "Body is required.") }}
@@ -170,10 +237,17 @@ export function SendTestEmailCard({ client, onSent }: { client: ApiClient; onSen
           </form.Field>
           <form.Subscribe
             selector={(state) =>
-              [state.canSubmit, state.isSubmitting, state.values.to, state.values.subject, state.values.body] as const
+              [
+                state.canSubmit,
+                state.isSubmitting,
+                state.values.to,
+                state.values.subject,
+                state.values.body,
+                state.values.via,
+              ] as const
             }
           >
-            {([canSubmit, isSubmitting, to, subject, body]) => (
+            {([canSubmit, isSubmitting, to, subject, body, via]) => (
               <Button
                 className="w-full sm:w-auto"
                 disabled={!canSubmit || isSubmitting || !to.trim() || !subject.trim() || !body.trim()}
@@ -181,7 +255,7 @@ export function SendTestEmailCard({ client, onSent }: { client: ApiClient; onSen
                 type="submit"
               >
                 {isSubmitting ? null : <SendIcon data-icon="inline-start" />}
-                {isSubmitting ? "Queueing..." : "Send test email"}
+                {isSubmitting ? (via === AUTOMATIC ? "Queueing..." : "Sending...") : "Send test email"}
               </Button>
             )}
           </form.Subscribe>
@@ -191,6 +265,7 @@ export function SendTestEmailCard({ client, onSent }: { client: ApiClient; onSen
             <AlertDescription>{status.message}</AlertDescription>
           </Alert>
         ) : null}
+        {testResult ? <ProviderTestResult result={testResult} /> : null}
       </form>
     </SectionCard>
   );
@@ -299,7 +374,12 @@ export function EmailPage({
       <HowSendingWorks />
       <div className="@container/email min-w-0">
         <div className="grid gap-4 @4xl/email:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] @4xl/email:items-start">
-          <SendTestEmailCard client={client} onSent={refreshEmails} />
+          <SendTestEmailCard
+            cacheKey={cacheKey}
+            canPickProvider={manager && Boolean(session.tenant)}
+            client={client}
+            onSent={refreshEmails}
+          />
           <RecentEmailsCard cacheKey={cacheKey} client={client} scope={scope} />
         </div>
       </div>
@@ -312,7 +392,7 @@ export function EmailPage({
       ) : manager ? (
         <>
           <DomainsCard cacheKey={cacheKey} client={client} />
-          <ProvidersCard cacheKey={cacheKey} client={client} />
+          <ProvidersCard cacheKey={cacheKey} client={client} userEmail={session.user.email} />
         </>
       ) : (
         <SectionCard

@@ -693,7 +693,7 @@ describe("Email page", () => {
         text: "Sent from the Rinci Hub dashboard.",
       }),
     );
-    expect(await screen.findByText("Queued em_1")).toBeTruthy();
+    expect(await screen.findByText(/^Queued em_1\./)).toBeTruthy();
   });
 
   it("sends the body as HTML when asked, and shows a send error", async () => {

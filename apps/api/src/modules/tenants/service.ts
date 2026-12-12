@@ -12,6 +12,7 @@ import type { AuthContext, TenantRole } from "../auth/types";
 import { isPlatformAdmin } from "../auth/types";
 import {
   NEW_TENANT_SETTINGS,
+  effectiveSettings,
   isValidDomain,
   normalizeDomain,
   requirePlatformAdmin,
@@ -29,6 +30,15 @@ import {
 } from "./repository";
 import { providerConfigError, type TenantModel } from "./schema";
 import { assertNewAccountEmailAllowed } from "../settings/service";
+import { TenantQuota } from "./quota";
+import { UsageMeter } from "../usage/meter";
+import {
+  assertSenderAllowed,
+  isPermanentSendError,
+  providerDefaultSender,
+  sendThroughTenantProvider,
+  type TenantRoute,
+} from "../email/tenant-send";
 
 type DnsTxtResolver = (name: string) => Promise<string[][]>;
 let dnsResolver: DnsTxtResolver = resolveTxt;
@@ -57,6 +67,15 @@ function randomToken(bytes = 16): string {
   const buffer = new Uint8Array(bytes);
   crypto.getRandomValues(buffer);
   return Array.from(buffer, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The stored secret of a provider could not be decrypted (wrong key or a moved row). */
+class UnreadableSecretError extends Error {}
+
+/** Replaces every copy of `secret` in a provider's error message. */
+export function redactSecret(message: string, secret: string | undefined): string {
+  if (!secret || secret.length < 4) return message;
+  return message.split(secret).join("[redacted]");
 }
 
 /** Associated data binding a provider secret to its tenant and row. */
@@ -554,5 +573,116 @@ export class TenantService {
     const removed = await TenantRepository.deleteProvider(tenant.id, id);
     if (!removed) throw ErrorResponses.notFound("Email provider");
     await audit(auth, tenant.id, "provider_removed", { providerId: id });
+  }
+
+  /**
+   * Sends one email through this provider only, right away: no queue and no
+   * fallback. Works for disabled providers too, so a provider can be checked
+   * before it is enabled. A refusal by the provider is a result (ok: false),
+   * not an HTTP error. The send is recorded as an email event.
+   */
+  static async testProvider(
+    auth: AuthContext,
+    id: string,
+    input: TenantModel["testProviderBody"],
+    requestId?: string,
+  ): Promise<TenantModel["testProviderResult"]> {
+    const tenant = requireTenantRole(auth, "admin");
+    const row = await TenantRepository.findProvider(tenant.id, id);
+    if (!row) throw ErrorResponses.notFound("Email provider");
+    await TenantQuota.consumeProviderTest(tenant);
+    const box = this.secretBox();
+
+    const provider = { id: row.id, name: row.name, type: row.type };
+    const subject = input.subject ?? `Test email through ${row.name}`;
+    const text =
+      input.text ?? `This is a test email sent through the email provider "${row.name}". If you can read it, the provider works.`;
+    const jobId = `test_${crypto.randomUUID().replaceAll("-", "")}`;
+    const started = performance.now();
+    const elapsed = () => Math.round(performance.now() - started);
+    let secret: string | undefined;
+    let from: string | undefined;
+
+    const record = (status: "sent" | "failed", result: { messageId?: string; error?: string }) =>
+      AuthRepository.safe(
+        AuthRepository.recordEmailEvent({
+          auth,
+          requestId,
+          jobId,
+          to: input.to,
+          subject,
+          status,
+          provider: row.type,
+          providerId: row.id,
+          messageId: result.messageId ?? null,
+          error: result.error ?? null,
+          metadata: {
+            test: true,
+            providerId: row.id,
+            providerName: row.name,
+            route: "tenant",
+            from: from ?? null,
+            body: text,
+            html: input.html ?? null,
+          },
+        }),
+        undefined,
+      );
+
+    try {
+      try {
+        secret = box.decrypt(row.secretCiphertext, providerSecretAad(tenant.id, row.id));
+      } catch {
+        throw new UnreadableSecretError(
+          "The stored secret could not be read. Save the provider again with a new secret.",
+        );
+      }
+      const route: TenantRoute = {
+        source: "tenant",
+        provider: row.type,
+        providerId: row.id,
+        name: row.name,
+        config: row.config,
+        secret,
+      };
+      from = providerDefaultSender(route, auth.user.name ?? undefined);
+      const settings = effectiveSettings(tenant.id, tenant.settings);
+      const allowedDomains = settings.enforceVerifiedDomains
+        ? await TenantRepository.listVerifiedDomainNames(tenant.id)
+        : null;
+      assertSenderAllowed(from, allowedDomains);
+
+      const messageId = await sendThroughTenantProvider(
+        route,
+        { from, to: input.to, subject, text, html: input.html },
+        tenant.id,
+      );
+      const durationMs = elapsed();
+      await record("sent", { messageId });
+      await UsageMeter.record({
+        tenantId: tenant.id,
+        kind: "email",
+        provider: `tenant:${row.name}`,
+        refId: jobId,
+        userId: auth.user.id,
+        requestId: requestId ?? null,
+        durationMs,
+        metadata: { test: true, providerId: row.id },
+      });
+      logger.info({ providerId: row.id, messageId, durationMs }, "Provider test email sent");
+      return { ok: true, messageId, provider, durationMs };
+    } catch (error) {
+      const durationMs = elapsed();
+      const message = redactSecret(error instanceof Error ? error.message : String(error), secret);
+      await record("failed", { error: message });
+      logger.warn({ providerId: row.id, type: row.type, error: message }, "Provider test email failed");
+      return {
+        ok: false,
+        error: message,
+        retryable: !(error instanceof UnreadableSecretError) && !isPermanentSendError(error),
+        provider,
+        durationMs,
+      };
+    }
   }
 }

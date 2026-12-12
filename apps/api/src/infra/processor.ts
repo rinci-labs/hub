@@ -1,33 +1,26 @@
 import { SmtpTransport, type SmtpServerConfig } from "../config/smtp";
 import { env, type SmtpCredentials } from "../config/env";
 import { ResendTransport } from "../config/resend";
-import { SesTransport } from "../config/ses";
-import { AcsTransport } from "../config/acs";
-import { EmailTransportError } from "../config/email-transport";
 import { logger } from "../libs/logger";
 import type { EmailModel, EmailSendJob } from "../modules/email/schema";
 import { AuthRepository } from "../modules/auth/repository";
 import { planDelivery, type DeliveryRoute } from "../modules/email/routing";
-import { emailDomain, isDomainCovered } from "../modules/tenants/policy";
 import { UnrecoverableError } from "bullmq";
 import { DEFAULT_TENANT_ID } from "../db/schema";
-import { assertProviderDestination, BlockedDestinationError } from "../libs/outbound";
 import { UsageMeter } from "../modules/usage/meter";
+import {
+  assertSenderAllowed,
+  extractEmailAddress,
+  formatEmailFromWithDisplayName,
+  isPermanentSendError,
+  providerDefaultSender,
+  SenderNotAllowedError,
+  sendThroughTenantProvider,
+  type TenantRoute,
+} from "../modules/email/tenant-send";
 
-const FROM_DISPLAY_NAME = "Rinci";
-
-function extractEmailAddress(value: string): string | undefined {
-  const trimmed = value.trim();
-  const bracketMatch = trimmed.match(/<([^>]+)>/);
-  const email = bracketMatch?.[1]?.trim() ?? trimmed;
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined;
-}
-
-export function formatEmailFromWithDisplayName(value: string, displayName?: string): string {
-  const email = extractEmailAddress(value);
-  if (!email) throw new Error("Sender email address is required");
-  return `"${displayName ?? FROM_DISPLAY_NAME}" <${email}>`;
-}
+// Kept here for existing imports; the code lives in modules/email/tenant-send.ts.
+export { formatEmailFromWithDisplayName, isPermanentSendError, SenderNotAllowedError };
 
 function getRequestDisplayName(
   dataFrom: EmailModel["sendBody"]["from"],
@@ -249,101 +242,28 @@ export class EmailProcessor {
 
   /** Sender domain must be one of the tenant's verified domains when it enforces them. */
   private assertSenderAllowed(from: string): void {
-    if (!this.allowedDomains) return;
-    const domain = emailDomain(from);
-    if (!domain || !isDomainCovered(domain, this.allowedDomains)) {
-      throw new SenderNotAllowedError(
-        `Sender domain "${domain ?? from}" is not a verified domain of this tenant`,
-      );
-    }
+    assertSenderAllowed(from, this.allowedDomains);
   }
 
   private displayName(): string | undefined {
     return getRequestDisplayName(this.data.from) ?? this.data.userName ?? undefined;
   }
 
-  private async sendWithTenantProvider(
-    route: Extract<DeliveryRoute, { source: "tenant" }>,
-  ): Promise<string> {
-    const configuredFrom = route.config.defaultFrom ?? route.config.user;
-    const from =
-      formatRequestFrom(this.data.from) ??
-      (configuredFrom ? formatEmailFromWithDisplayName(configuredFrom, this.displayName()) : undefined);
-    if (!from) throw new SenderNotAllowedError(`Provider "${route.name}" has no default sender`);
+  private async sendWithTenantProvider(route: TenantRoute): Promise<string> {
+    const from = formatRequestFrom(this.data.from) ?? providerDefaultSender(route, this.displayName());
     this.assertSenderAllowed(from);
-    // Checked again at send time: DNS can change after the provider was saved.
-    await assertProviderDestination(this.tenantId ?? DEFAULT_TENANT_ID, DEFAULT_TENANT_ID, route.config);
-
-    if (route.provider === "resend") {
-      const transport = new ResendTransport({
-        apiKey: route.secret,
-        endpoint: route.config.endpoint ?? env.RESEND_ENDPOINT,
-      });
-      const info = await transport.send({
+    return sendThroughTenantProvider(
+      route,
+      {
         from,
         to: this.data.to,
         subject: this.data.subject,
         text: this.data.body,
         html: this.data.html,
         idempotencyKey: this.jobId ? `hub-email/${this.jobId}` : undefined,
-      });
-      logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant Resend");
-      return info.messageId;
-    }
-
-    if (route.provider === "ses") {
-      if (!route.config.region || !route.config.accessKeyId) {
-        throw new EmailTransportError(`Provider "${route.name}" is missing region or accessKeyId`, false);
-      }
-      const transport = new SesTransport({
-        region: route.config.region,
-        accessKeyId: route.config.accessKeyId,
-        secretAccessKey: route.secret,
-        configurationSet: route.config.configurationSet,
-      });
-      const info = await transport.send({
-        from,
-        to: this.data.to,
-        subject: this.data.subject,
-        text: this.data.body,
-        html: this.data.html,
-      });
-      logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant SES");
-      return info.messageId;
-    }
-
-    if (route.provider === "acs") {
-      if (!route.config.endpoint) {
-        throw new EmailTransportError(`Provider "${route.name}" is missing endpoint`, false);
-      }
-      const transport = new AcsTransport({ endpoint: route.config.endpoint, accessKey: route.secret });
-      const info = await transport.send({
-        from,
-        to: this.data.to,
-        subject: this.data.subject,
-        text: this.data.body,
-        html: this.data.html,
-      });
-      logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant ACS");
-      return info.messageId;
-    }
-
-    if (!route.config.host || !route.config.port || !route.config.user) {
-      throw new Error(`Provider "${route.name}" is missing host, port or user`);
-    }
-    const transport = new SmtpTransport(
-      { host: route.config.host, port: route.config.port, tls: route.config.tls ?? "auto" },
-      { user: route.config.user, pass: route.secret },
+      },
+      this.tenantId ?? DEFAULT_TENANT_ID,
     );
-    const info = await transport.send({
-      from,
-      to: this.data.to,
-      subject: this.data.subject,
-      text: this.data.body,
-      html: this.data.html,
-    });
-    logger.info({ messageId: info.messageId, providerId: route.providerId }, "Email relayed through tenant SMTP");
-    return info.messageId;
   }
 
   private sendWithRoute(route: DeliveryRoute): Promise<string> {
@@ -467,24 +387,6 @@ export class EmailProcessor {
     throw lastError instanceof Error
       ? lastError
       : new Error("No email provider completed the transmission");
-  }
-}
-
-/**
- * A failure that repeats on every attempt: an HTTPS API rejected the request
- * with a non-retryable status, or the destination is blocked. Other errors
- * (SMTP, network, Resend) keep today's behaviour and are retried.
- */
-export function isPermanentSendError(error: unknown): boolean {
-  if (error instanceof EmailTransportError) return !error.retryable;
-  return error instanceof BlockedDestinationError;
-}
-
-/** The From address is not allowed for the tenant: retrying cannot help. */
-export class SenderNotAllowedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SenderNotAllowedError";
   }
 }
 

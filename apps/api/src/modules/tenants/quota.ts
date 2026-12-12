@@ -11,11 +11,15 @@ import { RateLimiter } from "../../libs/rate-limit";
  */
 type TenantRef = { id: string; settings: TenantSettings };
 
+/** Provider test sends per tenant per minute. Fixed: tests are for setup, not bulk sending. */
+export const PROVIDER_TESTS_PER_MINUTE = 10;
+
 const limiters = {
   emails: new RateLimiter({ keyPrefix: "tenant-emails", limit: 120, windowMs: 60_000 }),
   aiRequests: new RateLimiter({ keyPrefix: "tenant-ai-requests", limit: 60, windowMs: 60_000 }),
   aiTokens: new RateLimiter({ keyPrefix: "tenant-ai-tokens", limit: 1_000_000, windowMs: 24 * 3600_000 }),
   services: new RateLimiter({ keyPrefix: "tenant-service-requests", limit: 120, windowMs: 60_000 }),
+  providerTests: new RateLimiter({ keyPrefix: "tenant-provider-tests", limit: PROVIDER_TESTS_PER_MINUTE, windowMs: 60_000 }),
 };
 
 export function emailsPerMinute(settings: TenantSettings): number {
@@ -43,6 +47,17 @@ export const TenantQuota = {
       logger.warn({ limit: rate.limit }, "Tenant service gateway rate limit exceeded");
       throw ErrorResponses.tooManyRequests(
         `Tenant service gateway limit of ${rate.limit} calls/minute exceeded; retry in ${rate.retryAfterSec}s`,
+      );
+    }
+  },
+
+  /** Count one provider test send; throws 429 once the per-minute budget is spent. */
+  async consumeProviderTest(tenant: TenantRef): Promise<void> {
+    const rate = await limiters.providerTests.increment(tenant.id);
+    if (rate.exceeded) {
+      logger.warn({ limit: rate.limit }, "Tenant provider test rate limit exceeded");
+      throw ErrorResponses.tooManyRequests(
+        `Provider test limit of ${rate.limit}/minute exceeded; retry in ${rate.retryAfterSec}s`,
       );
     }
   },

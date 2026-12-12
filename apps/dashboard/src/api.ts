@@ -118,6 +118,29 @@ export type CreateTenantProviderInput = {
   secret: string;
 };
 
+export type TestTenantProviderInput = {
+  to: string;
+  subject?: string;
+  text?: string;
+  html?: string;
+};
+
+/** Answer of a provider test send. A provider refusal is ok: false, not an HTTP error. */
+export type TenantProviderTestResult =
+  | {
+      ok: true;
+      messageId: string;
+      provider: Pick<TenantProvider, "id" | "name" | "type">;
+      durationMs: number;
+    }
+  | {
+      ok: false;
+      error: string;
+      retryable: boolean;
+      provider: Pick<TenantProvider, "id" | "name" | "type">;
+      durationMs: number;
+    };
+
 export type TenantInvitation = {
   id: string;
   email: string;
@@ -806,6 +829,13 @@ export class ApiClient {
   updateTenantProvider(id: string, input: Partial<Omit<CreateTenantProviderInput, "type">>) {
     return this.json<TenantProvider>(
       this.client.patch(`tenants/current/email-providers/${id}`, { json: input }),
+    );
+  }
+
+  /** Sends one email right away through this provider only (no queue, no fallback). */
+  testTenantProvider(id: string, input: TestTenantProviderInput) {
+    return this.json<TenantProviderTestResult>(
+      this.client.post(`tenants/current/email-providers/${id}/test`, { json: input }),
     );
   }
 

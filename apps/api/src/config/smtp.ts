@@ -69,7 +69,7 @@ export class SmtpTransport {
     };
 
     const envelope = options.envelope ?? {
-      from: this.authUser,
+      from: envelopeSender(this.authUser, options.from),
       to: toField(options.to),
       cc: toField(options.cc),
       bcc: toField(options.bcc),
@@ -77,4 +77,25 @@ export class SmtpTransport {
 
     return this.transporter.sendMail({ ...options, envelope } as any);
   }
+}
+
+const EMAIL_ADDRESS = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+/**
+ * The SMTP envelope sender (MAIL FROM). It is the login when the login is an
+ * email address, because some servers (Stalwart, Microsoft 365, Gmail) only
+ * let an account send from its own address. Many services log in with a
+ * name or key that is not an address (SendGrid "apikey", a Postmark token,
+ * an SES SMTP access key ID); then the From address is used, since a
+ * non-address MAIL FROM is rejected (553 5.1.3).
+ */
+export function envelopeSender(authUser: string, from: SendMailOptions["from"]): string | undefined {
+  if (EMAIL_ADDRESS.test(authUser)) return authUser;
+  const fromAddress =
+    typeof from === "string"
+      ? (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim()
+      : from && typeof from === "object" && "address" in from
+        ? from.address
+        : undefined;
+  return fromAddress && EMAIL_ADDRESS.test(fromAddress) ? fromAddress : authUser;
 }

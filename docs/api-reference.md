@@ -246,6 +246,7 @@ and `500` when the tunnel token file cannot be written.
 | POST | `/api/tenants/current/email-providers` | `user`; tenant admin | Add a provider. | [Tenants](tenants.md#tenant-email-providers) |
 | PATCH | `/api/tenants/current/email-providers/:id` | `user`; tenant admin | Update a provider. | [Tenants](tenants.md#tenant-email-providers) |
 | DELETE | `/api/tenants/current/email-providers/:id` | `user`; tenant admin | Delete a provider. | [Tenants](tenants.md#tenant-email-providers) |
+| POST | `/api/tenants/current/email-providers/:id/test` | `emails:send` or session; tenant admin | Send one test email through this provider now (no queue, no fallback). | [Tenants](tenants.md#test-a-provider) |
 
 ### Email
 
