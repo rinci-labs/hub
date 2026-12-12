@@ -1,3 +1,4 @@
+import { groupEmailEvents } from "@/lib/email-threads";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -276,6 +277,8 @@ export function SendTestEmailCard({
 // -------------------------------------------------------- recent emails
 
 const recentLimit = 5;
+/** Events loaded for the recent list: each email has up to three (queued, processing, sent or failed). */
+const recentEventLimit = 30;
 
 function statusBadge(status: EmailEvent["status"]) {
   if (status === "failed") return <Badge variant="destructive">failed</Badge>;
@@ -300,12 +303,13 @@ function RecentEmailsCard({
 }) {
   const realtimeStatus = useRealtimeStatus();
   const recentQuery = useQuery({
-    queryKey: ["dashboard", cacheKey, "email-events", scope, recentLimit],
-    queryFn: () => client.emailEvents(scope, recentLimit),
+    queryKey: ["dashboard", cacheKey, "email-events", scope, recentEventLimit],
+    queryFn: () => client.emailEvents(scope, recentEventLimit),
     // Without a live stream, poll while an email is still on its way.
     refetchInterval: (query) => emailPollInterval(realtimeStatus, query.state.data?.emailEvents),
   });
-  const events = recentQuery.data?.emailEvents ?? [];
+  // One row per email with its latest status, like the Email events page.
+  const emails = groupEmailEvents(recentQuery.data?.emailEvents ?? []).slice(0, recentLimit);
 
   return (
     <SectionCard
@@ -325,14 +329,14 @@ function RecentEmailsCard({
       ) : null}
       {recentQuery.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
-      ) : events.length === 0 ? (
+      ) : emails.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No emails yet. Send a test email to check your setup; it shows up here.
         </p>
       ) : (
         <ul aria-label="Recent emails" className="grid gap-2">
-          {events.map((event) => (
-            <li className="grid min-w-0 gap-1 rounded-lg border p-3" key={event.id}>
+          {emails.map(({ key, latest: event }) => (
+            <li className="grid min-w-0 gap-1 rounded-lg border p-3" key={key}>
               <div className="flex min-w-0 items-center justify-between gap-3">
                 <span className="truncate text-sm font-medium">{event.to}</span>
                 {statusBadge(event.status)}

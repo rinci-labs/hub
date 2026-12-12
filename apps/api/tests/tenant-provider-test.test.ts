@@ -296,7 +296,8 @@ describe("provider test route: sending", () => {
   it("refuses a provider without a default sender", async () => {
     const row = seed({ config: { region: "eu-west-1", accessKeyId: "AKIA" } });
     const body = await (await testSend(row.id)).json();
-    expect(body).toMatchObject({ ok: false, retryable: false, error: 'Provider "ses-main" has no default sender' });
+    expect(body).toMatchObject({ ok: false, retryable: false });
+    expect(body.error).toContain('Provider "ses-main" has no default sender. Edit the provider and set Default sender');
   });
 
   it("refuses a private SMTP host as non-retryable", async () => {

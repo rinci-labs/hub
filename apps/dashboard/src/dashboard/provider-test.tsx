@@ -40,7 +40,7 @@ export function ProviderTestResult({ result }: { result: TenantProviderTestResul
       <div className="grid gap-1">
         <AlertTitle>{result.provider.name} did not send the email</AlertTitle>
         <AlertDescription>
-          <span className="break-words">{result.error}</span>{" "}
+          <span className="break-words">{/[.!?]$/.test(result.error.trim()) ? result.error.trim() : `${result.error.trim()}.`}</span>{" "}
           {result.retryable
             ? "This can be temporary. Try again in a minute."
             : "Check the settings of this provider, then try again."}

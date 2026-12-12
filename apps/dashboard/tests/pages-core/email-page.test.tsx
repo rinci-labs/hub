@@ -27,6 +27,9 @@ function renderEmail(session: AuthSession = makeSession(), overrides: Parameters
   return { ...utils, fake };
 }
 
+// "mailer" is not an email address, so an SMTP provider with this login needs a default sender.
+const smtpConfigWithSender = { host: "smtp.acme.dev", port: 587, user: "mailer", defaultFrom: "noreply@acme.dev" };
+
 const memberSession = () => makeSession({ tenant: { id: "t-1", slug: "acme", name: "Acme", role: "member" } });
 
 describe("EmailPage", () => {
@@ -210,13 +213,15 @@ describe("EmailPage", () => {
       await user.type(within(dialog).getByLabelText(/^Name/), "resend-main");
       expect(submit.hasAttribute("disabled")).toBe(true);
       await user.type(within(dialog).getByLabelText(/Resend API key/), "re_secret");
+      expect(submit.hasAttribute("disabled")).toBe(true);
+      await user.type(within(dialog).getByLabelText(/Default sender/), "noreply@acme.dev");
       await user.click(submit);
 
       expect(fake.createTenantProvider).toHaveBeenCalledWith({
         name: "resend-main",
         priority: 0,
         enabled: true,
-        config: {},
+        config: { defaultFrom: "noreply@acme.dev" },
         type: "resend",
         secret: "re_secret",
       });
@@ -231,13 +236,14 @@ describe("EmailPage", () => {
       await user.type(within(dialog).getByLabelText(/SMTP host/), "smtp.acme.dev");
       await user.type(within(dialog).getByLabelText(/SMTP username/), "mailer");
       await user.type(within(dialog).getByLabelText(/SMTP password/), "pw");
+      await user.type(within(dialog).getByLabelText(/Default sender/), "noreply@acme.dev");
       await user.click(within(dialog).getByRole("checkbox"));
       await user.click(within(dialog).getByRole("button", { name: "Add provider" }));
       expect(fake.createTenantProvider).toHaveBeenCalledWith({
         name: "smtp-1",
         priority: 0,
         enabled: false,
-        config: { host: "smtp.acme.dev", port: 587, user: "mailer" },
+        config: { defaultFrom: "noreply@acme.dev", host: "smtp.acme.dev", port: 587, user: "mailer" },
         type: "smtp",
         secret: "pw",
       });
@@ -245,7 +251,7 @@ describe("EmailPage", () => {
 
     it("edits a provider with the type locked and leaves out an empty secret", async () => {
       const { user, fake } = renderEmail(makeSession(), {
-        tenantProviders: async () => ({ providers: [makeProvider()] }),
+        tenantProviders: async () => ({ providers: [makeProvider({ config: smtpConfigWithSender })] }),
       });
       await screen.findAllByText("primary-smtp");
       await chooseRowAction(user, "primary-smtp", "Edit");
@@ -268,14 +274,14 @@ describe("EmailPage", () => {
         name: "renamed",
         priority: 0,
         enabled: true,
-        config: { host: "smtp.acme.dev", port: 587, user: "mailer" },
+        config: smtpConfigWithSender,
       });
       expect("secret" in input).toBe(false);
     });
 
     it("sends a new secret when one is typed while editing", async () => {
       const { user, fake } = renderEmail(makeSession(), {
-        tenantProviders: async () => ({ providers: [makeProvider({ hasSecret: false })] }),
+        tenantProviders: async () => ({ providers: [makeProvider({ hasSecret: false, config: smtpConfigWithSender })] }),
       });
       await screen.findAllByText("primary-smtp");
       await chooseRowAction(user, "primary-smtp", "Edit");
@@ -347,13 +353,15 @@ describe("EmailPage", () => {
       await user.type(within(dialog).getByLabelText(/Secret access key/), "s3cret");
       expect(submit.hasAttribute("disabled")).toBe(true);
       await user.type(within(dialog).getByLabelText(/AWS region/), "-1");
+      expect(submit.hasAttribute("disabled")).toBe(true);
+      await user.type(within(dialog).getByLabelText(/Default sender/), "noreply@acme.dev");
       await user.click(submit);
 
       expect(fake.createTenantProvider).toHaveBeenCalledWith({
         name: "ses-main",
         priority: 0,
         enabled: true,
-        config: { region: "eu-west-1", accessKeyId: "AKIATEST" },
+        config: { defaultFrom: "noreply@acme.dev", region: "eu-west-1", accessKeyId: "AKIATEST" },
         type: "ses",
         secret: "s3cret",
       });
@@ -375,13 +383,14 @@ describe("EmailPage", () => {
         "https://acme.communication.azure.com",
       );
       expect((within(dialog).getByLabelText(/^Access key/) as HTMLInputElement).value).toBe("a2V5Ynl0ZXM=");
+      await user.type(within(dialog).getByLabelText(/Default sender/), "noreply@acme.dev");
       await user.click(within(dialog).getByRole("button", { name: "Add provider" }));
 
       expect(fake.createTenantProvider).toHaveBeenCalledWith({
         name: "acs-main",
         priority: 0,
         enabled: true,
-        config: { endpoint: "https://acme.communication.azure.com" },
+        config: { defaultFrom: "noreply@acme.dev", endpoint: "https://acme.communication.azure.com" },
         type: "acs",
         secret: "a2V5Ynl0ZXM=",
       });
@@ -403,7 +412,11 @@ describe("EmailPage", () => {
       const { user, fake } = renderEmail(makeSession(), {
         tenantProviders: async () => ({
           providers: [
-            makeProvider({ name: "acs-main", type: "acs", config: { endpoint: "https://acme.communication.azure.com" } }),
+            makeProvider({
+              name: "acs-main",
+              type: "acs",
+              config: { endpoint: "https://acme.communication.azure.com", defaultFrom: "noreply@acme.dev" },
+            }),
           ],
         }),
       });
@@ -417,16 +430,44 @@ describe("EmailPage", () => {
       expect((within(dialog).getByLabelText(/Connection string/) as HTMLInputElement).value).toBe("");
       await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
       const input = fake.updateTenantProvider.mock.calls[0]![1];
-      expect(input.config).toEqual({ endpoint: "https://acme.communication.azure.com" });
+      expect(input.config).toEqual({ endpoint: "https://acme.communication.azure.com", defaultFrom: "noreply@acme.dev" });
       expect("secret" in input).toBe(false);
+    });
+
+    it("keeps submit disabled for an SES provider without a default sender until one is entered", async () => {
+      const { user, fake } = renderEmail(makeSession(), {
+        tenantProviders: async () => ({
+          providers: [makeProvider({ name: "ses-main", type: "ses", config: { region: "eu-west-1", accessKeyId: "AKIA" } })],
+        }),
+      });
+      await screen.findAllByText("ses-main");
+      await chooseRowAction(user, "ses-main", "Edit");
+      const dialog = await findDialog("Edit ses-main");
+      const submit = within(dialog).getByRole("button", { name: "Save changes" });
+      expect(submit.hasAttribute("disabled")).toBe(true);
+      await user.type(within(dialog).getByLabelText(/Default sender/), "noreply");
+      expect(submit.hasAttribute("disabled")).toBe(true);
+      await user.type(within(dialog).getByLabelText(/Default sender/), "@acme.dev");
+      expect(submit.hasAttribute("disabled")).toBe(false);
+      await user.click(submit);
+      expect(fake.updateTenantProvider.mock.calls[0]![1].config).toEqual({
+        region: "eu-west-1",
+        accessKeyId: "AKIA",
+        defaultFrom: "noreply@acme.dev",
+      });
     });
 
     it("shows the SES region and sends a chosen SMTP TLS mode", async () => {
       const { user, fake } = renderEmail(makeSession(), {
         tenantProviders: async () => ({
           providers: [
-            makeProvider(),
-            makeProvider({ id: "p-2", name: "ses-main", type: "ses", config: { region: "eu-west-1", accessKeyId: "AKIA" } }),
+            makeProvider({ config: smtpConfigWithSender }),
+            makeProvider({
+              id: "p-2",
+              name: "ses-main",
+              type: "ses",
+              config: { region: "eu-west-1", accessKeyId: "AKIA", defaultFrom: "noreply@acme.dev" },
+            }),
           ],
         }),
       });
@@ -439,6 +480,7 @@ describe("EmailPage", () => {
         host: "smtp.acme.dev",
         port: 587,
         user: "mailer",
+        defaultFrom: "noreply@acme.dev",
         tls: "starttls",
       });
     });

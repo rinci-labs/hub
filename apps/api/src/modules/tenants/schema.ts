@@ -84,10 +84,30 @@ function presentFields(config: ProviderConfig, fields: readonly (keyof ProviderC
  * Checks that a provider config has the fields its type needs, and none
  * that belong to another type. Returns an error message or null.
  */
+const SIMPLE_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+/** True when the value holds an email address, bare or as "Name <address>". */
+function hasEmailAddress(value: string | undefined): boolean {
+  if (!value) return false;
+  const address = /<([^<>]+)>\s*$/.exec(value)?.[1] ?? value;
+  return SIMPLE_EMAIL.test(address.trim());
+}
+
+const NEEDS_SENDER =
+  "needs config.defaultFrom, an address on a verified sender domain, used as the From of test sends and of emails sent without one";
+
 export function providerConfigError(type: EmailProviderType, config: ProviderConfig): string | null {
+  if (config.defaultFrom !== undefined && !hasEmailAddress(config.defaultFrom)) {
+    return "config.defaultFrom must be an email address, for example noreply@example.com";
+  }
   if (type === "smtp" || type === "zoho") {
     if (!config.host || !config.port || !config.user) {
       return "SMTP providers need config.host, config.port and config.user";
+    }
+    // Without a default sender the From falls back to the login, which only
+    // works when the login is an address (not SendGrid's "apikey" or a token).
+    if (!config.defaultFrom && !hasEmailAddress(config.user)) {
+      return `This SMTP login is not an email address, so the provider ${NEEDS_SENDER}`;
     }
     const foreign = presentFields(config, [...SES_ONLY_FIELDS]);
     return foreign.length ? `SMTP providers do not use config.${foreign.join(", config.")}` : null;
@@ -97,6 +117,7 @@ export function providerConfigError(type: EmailProviderType, config: ProviderCon
       return "SES providers need config.region, for example us-east-1";
     }
     if (!config.accessKeyId) return "SES providers need config.accessKeyId";
+    if (!config.defaultFrom) return `SES providers ${NEEDS_SENDER}`;
     const foreign = presentFields(config, [...SMTP_ONLY_FIELDS, "endpoint"]);
     return foreign.length ? `SES providers do not use config.${foreign.join(", config.")}` : null;
   }
@@ -104,10 +125,12 @@ export function providerConfigError(type: EmailProviderType, config: ProviderCon
     if (!config.endpoint || !parseAcsEndpoint(config.endpoint)) {
       return "ACS providers need config.endpoint as https://<name>.communication.azure.com";
     }
+    if (!config.defaultFrom) return `ACS providers ${NEEDS_SENDER}`;
     const foreign = presentFields(config, [...SMTP_ONLY_FIELDS, ...SES_ONLY_FIELDS]);
     return foreign.length ? `ACS providers do not use config.${foreign.join(", config.")}` : null;
   }
   // resend: endpoint is optional; the API key is the secret.
+  if (!config.defaultFrom) return `Resend providers ${NEEDS_SENDER}`;
   const foreign = presentFields(config, ["tls", ...SES_ONLY_FIELDS]);
   return foreign.length ? `Resend providers do not use config.${foreign.join(", config.")}` : null;
 }

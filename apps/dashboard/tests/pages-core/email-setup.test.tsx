@@ -153,6 +153,7 @@ describe("Add provider with a service preset", () => {
     const dialog = await openAdd(user);
     await chooseOption(user, "Service", "SendGrid");
     await user.type(within(dialog).getByLabelText(/SendGrid API key/), "SG.key");
+    await user.type(within(dialog).getByLabelText(/Default sender/), "noreply@acme.dev");
     await user.click(within(dialog).getByRole("button", { name: "Add provider" }));
 
     expect(await screen.findByText(/sendgrid was added/)).toBeTruthy();

@@ -302,7 +302,7 @@ All routes need the tenant `admin` role. The test route also accepts API keys wi
 | `config.region` | AWS region, such as `us-east-1` | SES | | Region of the SES identity. The API host is `email.<region>.amazonaws.com`; it cannot be set otherwise. |
 | `config.accessKeyId` | string, up to 128 chars | SES | | IAM access key id. Not secret; returned in responses. |
 | `config.configurationSet` | string, up to 64 chars | no (SES only) | | SES configuration set applied to every email. |
-| `config.defaultFrom` | string, 3 to 320 chars | no | `config.user` | From address when a request gives none. SES and ACS have no `config.user`, so set this or send a From address. |
+| `config.defaultFrom` | email address, up to 320 chars | SES, ACS and Resend: yes. SMTP and Zoho: only when `config.user` is not an email address (for example SendGrid's `apikey`) | `config.user` | From address when a request gives none, and for test sends. Use an address on a verified sender domain. A provider saved without one where it is required is refused with `400`. |
 | `secret` | string, 1 to 4096 chars | yes (create) | | SMTP password, Resend API key, SES secret access key, or ACS access key. Never returned. |
 
 Other `config` fields are rejected, and so are fields that belong to another
