@@ -4,7 +4,17 @@
 # a domain such as "hub.example.com", for which Caddy obtains and renews a
 # TLS certificate automatically (ports 80 and 443 must reach this container).
 {$SITE_ADDRESS::8080} {
-	encode zstd gzip
+	# The dashboard's event stream must reach the browser as it is written:
+	# no compression (it would buffer) and no proxy buffering.
+	@events path /api/dashboard/stream
+	@compressible not path /api/dashboard/stream
+	encode @compressible zstd gzip
+
+	handle @events {
+		reverse_proxy api:3000 {
+			flush_interval -1
+		}
+	}
 
 	# API, sign-in (Better Auth under /api/identity), health checks, OpenAPI docs.
 	@api path /api/* /health /live /openapi /openapi/*

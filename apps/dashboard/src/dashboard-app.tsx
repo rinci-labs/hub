@@ -44,6 +44,8 @@ import { EmailPage } from "./dashboard/email-page";
 import { SignInSettings } from "./dashboard/signin-settings";
 import { AccountSecurity } from "./dashboard/account-security";
 import { loadSession, rememberTenant } from "./session";
+import { emailPollInterval } from "./realtime";
+import { RealtimeStatusProvider, useRealtime } from "./use-realtime";
 
 // Pages built separately; loaded on first visit.
 const ApiKeysPage = lazy(() =>
@@ -2087,6 +2089,8 @@ export function Dashboard({
   // Cached data is per token (or user) *and* tenant, so switching tenants
   // never shows another tenant's rows.
   const cacheKey = `${sessionCacheId(session)}:${session.tenant?.id ?? "none"}`;
+  // One change stream per session and tenant; signals refetch the pages.
+  const realtimeStatus = useRealtime({ token: session.token || null, tenant: tenantSlug, cacheKey });
 
   async function switchTenant(slug: string) {
     const next = await loadSession(session.token || null, slug);
@@ -2157,6 +2161,8 @@ export function Dashboard({
     queryKey: ["dashboard", cacheKey, "email-events", scope, emailEventsLimit],
     queryFn: () => client.emailEvents(scope, emailEventsLimit),
     enabled: activePage === "emails",
+    // Without a live stream, poll while an email is still on its way.
+    refetchInterval: (query) => emailPollInterval(realtimeStatus, query.state.data?.emailEvents),
   });
   const logsQuery = useQuery({
     queryKey: ["dashboard", cacheKey, "logs", scope, logsLimit],
@@ -2466,74 +2472,84 @@ export function Dashboard({
   }
 
   return (
-    <SidebarProvider>
-      <DashboardSidebar
-        activePage={activePage}
-        manager={manager}
-        session={session}
-      />
-      <SidebarInset className="@container/page">
-        <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-2.5 backdrop-blur-md sm:px-6 lg:px-8">
-          {/* Phones: title and the two icon buttons on one row, then the
-              tenant and scope controls across the full width below. */}
-          <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2.5">
-            <div className="order-1 flex min-w-0 flex-1 items-center gap-2.5">
-              <SidebarTrigger className="-ml-1 shrink-0" />
-              <div className="min-w-0">
-                <h1 className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]">
-                  {activePageMeta.label}
-                </h1>
-                <p className="line-clamp-2 text-xs text-dim">
-                  {activePageMeta.description}
-                </p>
+    <RealtimeStatusProvider status={realtimeStatus}>
+      <SidebarProvider>
+        <DashboardSidebar
+          activePage={activePage}
+          manager={manager}
+          session={session}
+        />
+        <SidebarInset className="@container/page">
+          <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-2.5 backdrop-blur-md sm:px-6 lg:px-8">
+            {/* Phones: title and the two icon buttons on one row, then the
+                tenant and scope controls across the full width below. */}
+            <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2.5">
+              <div className="order-1 flex min-w-0 flex-1 items-center gap-2.5">
+                <SidebarTrigger className="-ml-1 shrink-0" />
+                <div className="min-w-0">
+                  <h1 className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]">
+                    {activePageMeta.label}
+                  </h1>
+                  <p className="line-clamp-2 text-xs text-dim">
+                    {activePageMeta.description}
+                  </p>
+                </div>
+              </div>
+              <div className="order-3 flex w-full min-w-0 items-center gap-2 sm:order-2 sm:w-auto">
+                <div className="min-w-0 flex-1 sm:flex-none">
+                  <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
+                </div>
+                {activePageMeta.scoped ? (
+                  <ScopeSwitch
+                    scope={scope}
+                    disabled={!manager}
+                    onChange={updateScope}
+                  />
+                ) : null}
+              </div>
+              <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3">
+                {realtimeStatus === "live" ? (
+                  <span
+                    aria-label="Live updates on"
+                    className="mx-1 size-1.5 shrink-0 rounded-full bg-success"
+                    role="status"
+                    title="Live updates on"
+                  />
+                ) : null}
+                <Button
+                  aria-label="Refresh dashboard"
+                  disabled={isFetching}
+                  onClick={() => void refresh()}
+                  size="icon"
+                  variant="ghost"
+                >
+                  <RefreshCwIcon className={isFetching ? "animate-spin" : undefined} />
+                </Button>
+                <Button
+                  aria-label="Sign out"
+                  onClick={onLogout}
+                  size="icon"
+                  variant="ghost"
+                >
+                  <LogOutIcon />
+                </Button>
               </div>
             </div>
-            <div className="order-3 flex w-full min-w-0 items-center gap-2 sm:order-2 sm:w-auto">
-              <div className="min-w-0 flex-1 sm:flex-none">
-                <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
-              </div>
-              {activePageMeta.scoped ? (
-                <ScopeSwitch
-                  scope={scope}
-                  disabled={!manager}
-                  onChange={updateScope}
-                />
-              ) : null}
-            </div>
-            <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3">
-              <Button
-                aria-label="Refresh dashboard"
-                disabled={isFetching}
-                onClick={() => void refresh()}
-                size="icon"
-                variant="ghost"
-              >
-                <RefreshCwIcon className={isFetching ? "animate-spin" : undefined} />
-              </Button>
-              <Button
-                aria-label="Sign out"
-                onClick={onLogout}
-                size="icon"
-                variant="ghost"
-              >
-                <LogOutIcon />
-              </Button>
-            </div>
-          </div>
-        </header>
+          </header>
 
-        <section
-          className="flex min-w-0 flex-col gap-4 p-3 sm:gap-5 sm:p-6 lg:p-8"
-        >
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
+          <section
+            className="flex min-w-0 flex-col gap-4 p-3 sm:gap-5 sm:p-6 lg:p-8"
+          >
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
 
-          {renderPage()}
-        </section>
-      </SidebarInset>
-    </SidebarProvider>
+            {renderPage()}
+          </section>
+        </SidebarInset>
+      </SidebarProvider>
+    </RealtimeStatusProvider>
   );
 }

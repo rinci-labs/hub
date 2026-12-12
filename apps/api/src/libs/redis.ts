@@ -10,6 +10,8 @@ export interface RedisLike {
   pttl(key: string): Promise<number>;
   pexpire(key: string, ttl: number): Promise<number>;
   set(key: string, value: string): Promise<unknown>;
+  /** Pub/sub publish (realtime signals, `libs/events.ts`). Optional so test fakes may omit it. */
+  publish?(channel: string, message: string): Promise<number>;
 }
 
 let redisClientPromise: Promise<RedisLike | null> | null = null;

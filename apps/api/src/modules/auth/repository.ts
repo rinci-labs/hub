@@ -2,6 +2,7 @@ import { and, count, desc, eq, gt, inArray, isNull, sql, type SQL } from "drizzl
 import { getDatabase } from "../../db/client";
 import * as pgSchema from "../../db/schema";
 import { logger } from "../../libs/logger";
+import { publishTenantEvent } from "../../libs/events";
 import type { EmailProviderType } from "../../config/env.shared";
 import type { AuthContext, AuthMethod, AuthScope, TenantRole, UserRole } from "./types";
 
@@ -25,6 +26,15 @@ export interface ApiKeyWithOwner extends DbApiKey {
   tenant: DbTenant;
   /** The key owner's current role in the key's tenant (null if no longer a member). */
   memberRole: TenantRole | null;
+}
+
+/**
+ * Requests the dashboard makes to read its own data. They are still recorded
+ * as usage, but publish no realtime signal: the dashboard refetches these
+ * when it gets a usage signal, so signalling them would loop.
+ */
+function isDashboardRead(path: string): boolean {
+  return path === "/api/dashboard" || path.startsWith("/api/dashboard/");
 }
 
 export interface UsageEventInput {
@@ -331,6 +341,9 @@ export class AuthRepository {
       ip: input.ip,
       errorCode: input.errorCode,
     });
+    if (!isDashboardRead(input.path)) {
+      publishTenantEvent({ type: "usage", tenantId: input.auth?.tenant?.id, userId: input.auth?.user.id });
+    }
   }
 
   static async recordLog(input: {
@@ -355,6 +368,7 @@ export class AuthRepository {
       path: input.path,
       metadata: input.metadata ?? {},
     });
+    publishTenantEvent({ type: "log", tenantId: input.tenantId, userId: input.userId });
   }
 
   static async recordEmailEvent(input: EmailEventInput): Promise<void> {
@@ -376,6 +390,13 @@ export class AuthRepository {
       messageId: input.messageId,
       error: input.error,
       metadata: input.metadata ?? {},
+    });
+    publishTenantEvent({
+      type: "email",
+      tenantId: input.auth?.tenant?.id ?? input.tenantId,
+      userId: input.auth?.user.id || input.userId,
+      id: input.jobId,
+      status: input.status,
     });
   }
 

@@ -326,6 +326,36 @@ activity) or `all` (the whole tenant; tenant admin).
 | POST | `/api/dashboard/email-events/:id/resend` | `emails:send` or session admin | Send a failed email again. Members only their own events. Answers `{"queued": true, "sourceEventId": "..."}`. |
 | GET | `/api/dashboard/users` | tenant admin (no scope) | Tenant users with key, request and email counts. |
 | GET | `/api/dashboard/api-keys` | tenant admin (no scope) | Tenant API keys without tokens. |
+| GET | `/api/dashboard/stream` | `user` | Realtime change signals (server-sent events). See below. |
+
+#### Event stream
+
+`GET /api/dashboard/stream` keeps the connection open and sends server-sent
+events for the caller's current tenant, chosen like the other dashboard
+routes (API key tenant, or `x-tenant-id` for session and service-key
+callers). Authenticate with the session cookie or `Authorization: Bearer`.
+
+- Headers: `content-type: text/event-stream; charset=utf-8`,
+  `cache-control: no-cache, no-transform`, `x-accel-buffering: no`,
+  `connection: keep-alive`.
+- First `retry: 3000`, then `event: ready` with
+  `{"v":1,"tenantId":"...","scope":"mine"}` (`"all"` for admins) once the
+  subscription is active.
+- Then one event per signal: `event: email`, `log`, `usage` or `workflow`,
+  with data `{"v":1,"type":"email","tenantId":"...","userId":"...","id":"...","status":"sent","at":"..."}`.
+  `userId`, `id` and `status` are optional. Signals carry no content: fetch
+  the data from the other dashboard routes.
+- A comment line `: ping` every 25 seconds keeps proxies from closing an idle
+  connection.
+- Members only receive signals for their own activity (`userId` is theirs).
+  Tenant admins and owners and platform admins receive every signal of the
+  tenant. Usage signals are limited to one per second per tenant and user.
+- `429` when the user already has 5 open streams on the same API process.
+  `503` when Redis is not available; poll the other routes instead.
+
+```bash
+curl -N -H "Authorization: Bearer $HUB_API_KEY" https://hub.example.com/api/dashboard/stream
+```
 
 ## Related
 

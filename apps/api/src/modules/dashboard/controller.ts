@@ -7,6 +7,7 @@ import { requireScopeOrTenantAdmin } from "../tenants/policy";
 import type { AuthContext } from "../auth/types";
 import { EmailService } from "../email/service";
 import { DashboardModel } from "./schema";
+import { DashboardStreamService } from "./service";
 
 /**
  * Dashboard data is always limited to the caller's tenant. "mine" narrows it
@@ -265,6 +266,22 @@ export const dashboardController = new Elysia({ prefix: "/dashboard" })
         500: ErrorModel.internal,
       },
       detail: { tags: ["Dashboard"], summary: "Email send events" },
+    },
+  )
+  .get(
+    "/stream",
+    ({ auth, request }) => DashboardStreamService.open(auth, request),
+    {
+      auth: true,
+      detail: {
+        tags: ["Dashboard"],
+        summary: "Realtime change signals (server-sent events)",
+        description:
+          "Signals for the caller's current tenant: `ready` once subscribed, then `email`, `log`, " +
+          "`usage` and `workflow` events with data `{v, type, tenantId, userId?, id?, status?, at}`. " +
+          "Members only get signals for their own activity. A `: ping` comment is sent every 25 s. " +
+          "Answers 503 when Redis is not available and 429 past 5 open streams per user.",
+      },
     },
   )
   .post(

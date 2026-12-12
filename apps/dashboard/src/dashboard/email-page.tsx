@@ -15,6 +15,8 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ApiClient, AuthSession, DashboardScope, EmailEvent, TenantProviderTestResult } from "../api";
 import { dashboardPagePath } from "../paths";
+import { emailPollInterval } from "../realtime";
+import { useRealtimeStatus } from "../use-realtime";
 import { DomainsCard, ProvidersCard } from "./tenant-page";
 import { ProviderTestResult, providerOptionLabel } from "./provider-test";
 
@@ -296,9 +298,12 @@ function RecentEmailsCard({
   cacheKey: string;
   scope: DashboardScope;
 }) {
+  const realtimeStatus = useRealtimeStatus();
   const recentQuery = useQuery({
     queryKey: ["dashboard", cacheKey, "email-events", scope, recentLimit],
     queryFn: () => client.emailEvents(scope, recentLimit),
+    // Without a live stream, poll while an email is still on its way.
+    refetchInterval: (query) => emailPollInterval(realtimeStatus, query.state.data?.emailEvents),
   });
   const events = recentQuery.data?.emailEvents ?? [];
 
