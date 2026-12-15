@@ -56,12 +56,26 @@ const EmailStep = z
     type: z.literal("email"),
     from: z.string().min(1).max(320).optional(),
     to: z.string().min(1).max(4096),
-    subject: z.string().min(1).max(998),
+    subject: z.string().min(1).max(998).optional(),
     text: z.string().max(500_000).optional(),
     html: z.string().max(500_000).optional(),
+    /** An email template id or slug, instead of subject, text and html. */
+    template: z.string().min(1).max(128).optional(),
+    /** Values for the template; `{{ input... }}` and `{{ steps... }}` are resolved first. */
+    variables: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
-  .refine((step) => Boolean(step.text) || Boolean(step.html), { message: "email steps need `text` or `html`" });
+  .superRefine((step, ctx) => {
+    if (step.template !== undefined) {
+      if (step.subject !== undefined || step.text !== undefined || step.html !== undefined) {
+        ctx.addIssue({ code: "custom", message: "email steps take `template` or `subject` with `text`/`html`, not both" });
+      }
+      return;
+    }
+    if (step.variables !== undefined) ctx.addIssue({ code: "custom", message: "`variables` needs `template`" });
+    if (!step.subject) ctx.addIssue({ code: "custom", message: "email steps need `subject` (or `template`)" });
+    if (!step.text && !step.html) ctx.addIssue({ code: "custom", message: "email steps need `text` or `html`" });
+  });
 
 const TransformStep = z
   .object({

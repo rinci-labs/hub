@@ -133,12 +133,28 @@ like `POST /api/emails/send`.
 | Field | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `to` | string, up to 4096 chars | yes | | Recipient. Templated. |
-| `subject` | string, 1 to 998 chars | yes | | Templated. |
-| `text` | string | one of `text`/`html` | | Plain text. Templated. |
-| `html` | string | one of `text`/`html` | | HTML. Used instead of `text` when both are set. Templated. |
+| `subject` | string, 1 to 998 chars | yes, unless `template` | | Templated. |
+| `text` | string | one of `text`/`html`, unless `template` | | Plain text. Templated. |
+| `html` | string | one of `text`/`html`, unless `template` | | HTML. Used instead of `text` when both are set. Templated. |
 | `from` | string, 1 to 320 chars | no | Provider sender | Templated. |
+| `template` | string, 1 to 128 chars | no | | An [email template](email-templates.md) id or slug of the tenant, instead of `subject`, `text` and `html`. Templated. |
+| `variables` | object | no | | Values for `template`. Only with `template`. Templated first, then passed to the email template. |
 
-Output: `{"queued": true, "id": "wf_<runId>_<stepId>"}`. The step succeeds
+With `template`, the workflow expressions in `variables` are resolved first,
+then the email template is rendered with them (see
+[Email templates](email-templates.md#workflows)):
+
+```json
+{"id": "notify", "type": "email", "to": "{{ input.email }}", "template": "welcome",
+ "variables": {"name": "{{ input.name }}", "action_url": "{{ steps.link.output.body.url }}"}}
+```
+
+A template that does not exist or a missing required variable fails the step
+without retry. The template is rendered when the step runs, so an edit made
+after that does not change the queued email.
+
+Output: `{"queued": true, "id": "wf_<runId>_<stepId>"}`, plus
+`"template": {"id", "slug", "version"}` when a template was used. The step succeeds
 once the email is queued; delivery happens afterwards. The queue job id is
 fixed per run and step, so a retried step does not queue the email twice
 while the earlier job is still kept by the queue.

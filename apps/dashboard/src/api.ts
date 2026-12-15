@@ -344,10 +344,74 @@ export type RevokeApiKeyResponse = {
 export type SendEmailInput = {
   from?: string;
   to: string | string[];
-  subject: string;
+  /** Required unless `template` is given. */
+  subject?: string;
   text?: string;
   html?: string;
+  /** A stored email template (id or slug) instead of subject, text and html. */
+  template?: { id: string; variables?: Record<string, unknown> };
   tags?: Array<{ name: string; value: string }>;
+};
+
+export type TemplateVariable = {
+  name: string;
+  description?: string;
+  required: boolean;
+  sample?: string;
+};
+
+export type EmailTemplate = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  subject: string;
+  html: string;
+  /** Null: derived from the HTML when rendering. */
+  text: string | null;
+  variables: TemplateVariable[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: string | null;
+};
+
+export type EmailTemplateInput = {
+  slug: string;
+  name: string;
+  description?: string | null;
+  subject: string;
+  html: string;
+  text?: string | null;
+  variables: TemplateVariable[];
+};
+
+/** A starter template from the built-in library (not stored). */
+export type LibraryTemplate = {
+  key: string;
+  name: string;
+  description: string;
+  subject: string;
+  html: string;
+  text: string;
+  variables: TemplateVariable[];
+};
+
+export type RenderedTemplate = {
+  subject: string;
+  html: string;
+  text: string;
+  /** Required variables that were missing or empty. */
+  missing: string[];
+};
+
+export type TemplatePreviewInput = {
+  subject: string;
+  html: string;
+  text?: string | null;
+  variables: TemplateVariable[];
+  values?: Record<string, unknown>;
+  to?: string;
 };
 
 export type AiProviderType = "anthropic" | "openai" | "gemini";
@@ -929,6 +993,54 @@ export class ApiClient {
       attempts: Number.isFinite(attempts) && attempts > 0 ? attempts : null,
       durationMs,
     };
+  }
+
+  // -------------------------------------------------------- email templates
+
+  emailTemplates() {
+    return this.json<{ templates: EmailTemplate[] }>(this.client.get("templates"));
+  }
+
+  /** By id or slug. */
+  emailTemplate(idOrSlug: string) {
+    return this.json<EmailTemplate>(this.client.get(`templates/${encodeURIComponent(idOrSlug)}`));
+  }
+
+  createEmailTemplate(input: EmailTemplateInput) {
+    return this.json<EmailTemplate>(this.client.post("templates", { json: input }));
+  }
+
+  updateEmailTemplate(id: string, input: Partial<EmailTemplateInput>) {
+    return this.json<EmailTemplate>(this.client.patch(`templates/${id}`, { json: input }));
+  }
+
+  removeEmailTemplate(id: string) {
+    return this.json<{ deleted: true }>(this.client.delete(`templates/${id}`));
+  }
+
+  duplicateEmailTemplate(id: string) {
+    return this.json<EmailTemplate>(this.client.post(`templates/${id}/duplicate`));
+  }
+
+  /** Render a stored template; `strict: false` lists missing required variables instead of failing. */
+  renderEmailTemplate(idOrSlug: string, input: { variables: Record<string, unknown>; to?: string; strict?: boolean }) {
+    return this.json<RenderedTemplate>(
+      this.client.post(`templates/${encodeURIComponent(idOrSlug)}/render`, { json: input }),
+    );
+  }
+
+  /** Render unsaved content (the editor preview). Never fails for missing variables. */
+  previewEmailTemplate(input: TemplatePreviewInput, signal?: AbortSignal) {
+    return this.json<RenderedTemplate>(this.client.post("templates/preview", { json: input, signal }));
+  }
+
+  templateLibrary() {
+    return this.json<{ templates: LibraryTemplate[] }>(this.client.get("templates/library"));
+  }
+
+  /** Copy a starter template into the tenant; a taken slug gets -2, -3 and so on. */
+  copyLibraryTemplate(key: string) {
+    return this.json<EmailTemplate>(this.client.post(`templates/library/${encodeURIComponent(key)}`));
   }
 
   // -------------------------------------------------------------- workflows

@@ -71,10 +71,17 @@ function htmlToText(value: string): string {
     .trim();
 }
 
+/** A send with both versions already made (a rendered template): `body` is the text, `html` the HTML. */
+export type RenderedSendBody = EmailModel["sendBody"] & { html?: string };
+
 export function normalizeEmailPayload(
-  data: EmailModel["sendBody"],
+  data: RenderedSendBody,
 ): EmailSendJob {
   const from = data.from ?? data.by;
+
+  if (data.html !== undefined) {
+    return { ...data, from, html: data.html };
+  }
 
   if (!looksLikeHtml(data.body)) {
     return {
@@ -100,7 +107,7 @@ export function normalizeResendPayload(
 ): EmailModel["sendBody"] {
   return {
     to: normalizeRecipient(data.to),
-    subject: data.subject,
+    subject: data.subject ?? "",
     body: data.html ?? data.text ?? "",
     from: data.from ?? data.by,
   };
@@ -116,7 +123,7 @@ export abstract class EmailService {
   }
 
   static async send(
-    data: EmailModel["sendBody"],
+    data: RenderedSendBody,
     opts?: {
       requestId?: string;
       jobId?: string;

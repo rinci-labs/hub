@@ -483,6 +483,49 @@ export const workflowRuns = pgTable(
   }),
 );
 
+/** A variable an email template declares (see modules/templates). */
+export interface EmailTemplateVariable {
+  name: string;
+  description?: string;
+  required: boolean;
+  sample?: string;
+}
+
+export const emailTemplates = pgTable(
+  "email_templates",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    subject: text("subject").notNull(),
+    html: text("html").notNull(),
+    /** Plain-text version; null means it is derived from the HTML when rendering. */
+    text: text("text"),
+    variables: jsonb("variables").$type<EmailTemplateVariable[]>().notNull().default([]),
+    /** Incremented on every update. */
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (table) => ({
+    tenantSlugIdx: uniqueIndex("email_templates_tenant_slug_idx").on(table.tenantId, table.slug),
+  }),
+);
+
 export const apiKeys = pgTable(
   "api_keys",
   {
@@ -808,6 +851,7 @@ export const schema = {
   usageRecords,
   workflows,
   workflowRuns,
+  emailTemplates,
   users,
   apiKeys,
   authSessions,

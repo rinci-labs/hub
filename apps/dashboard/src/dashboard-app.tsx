@@ -39,6 +39,7 @@ import {
 import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
 import { AiPage } from "./dashboard/ai-page";
 import { ServicesPage } from "./dashboard/services-page";
+import { TemplatesPage } from "./dashboard/templates-page";
 import { WorkflowsPage } from "./dashboard/workflows-page";
 import { EmailPage } from "./dashboard/email-page";
 import { SignInSettings } from "./dashboard/signin-settings";
@@ -2289,6 +2290,9 @@ export function Dashboard({
     }
     if (activePage === "workflows") {
       return <WorkflowsPage cacheKey={cacheKey} client={client} session={session} />;
+    }
+    if (activePage === "templates") {
+      return <TemplatesPage cacheKey={cacheKey} client={client} session={session} />;
     }
 
     if (activePage === "overview") {

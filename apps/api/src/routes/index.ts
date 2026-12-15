@@ -7,6 +7,7 @@ import { emailController } from "../modules/email/controller";
 import { servicesController } from "../modules/services/controller";
 import { authConfigController, settingsController } from "../modules/settings/controller";
 import { taskController } from "../modules/tasks/controller";
+import { templateController } from "../modules/templates/controller";
 import { tenantController } from "../modules/tenants/controller";
 import { usageController } from "../modules/usage/controller";
 import { workflowController } from "../modules/workflows/controller";
@@ -16,6 +17,7 @@ export const routes = new Elysia()
   .use(authController)
   .use(dashboardController)
   .use(emailController)
+  .use(templateController)
   .use(taskController)
   .use(tenantController)
   .use(aiController)

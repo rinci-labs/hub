@@ -9,6 +9,7 @@ import configuration from "../../../docs/configuration.md?raw";
 import deploymentKubernetes from "../../../docs/deployment-kubernetes.md?raw";
 import development from "../../../docs/development.md?raw";
 import email from "../../../docs/email.md?raw";
+import emailTemplates from "../../../docs/email-templates.md?raw";
 import gettingStarted from "../../../docs/getting-started.md?raw";
 import selfHosting from "../../../docs/self-hosting.md?raw";
 import services from "../../../docs/services.md?raw";
@@ -28,6 +29,7 @@ const docs = [
   { group: "Start", slug: "authentication", label: "Sign-in and API keys", file: "authentication.md", source: authentication },
   { group: "Start", slug: "tenants", label: "Tenants and members", file: "tenants.md", source: tenants },
   { group: "Use the API", slug: "email", label: "Email", file: "email.md", source: email },
+  { group: "Use the API", slug: "email-templates", label: "Email templates", file: "email-templates.md", source: emailTemplates },
   { group: "Use the API", slug: "ai-gateway", label: "AI gateway", file: "ai-gateway.md", source: aiGateway },
   { group: "Use the API", slug: "services", label: "Service gateway", file: "services.md", source: services },
   { group: "Use the API", slug: "workflows", label: "Workflows", file: "workflows.md", source: workflows },

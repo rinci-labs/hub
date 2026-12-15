@@ -3,7 +3,8 @@ import { authHub } from "../../middleware";
 import { ErrorModel, ErrorResponses } from "../../libs/errors";
 import { logger } from "../../libs/logger";
 import { EmailProviderConfigStore } from "../../config/email-providers";
-import { EmailService, normalizeResendPayload } from "./service";
+import { EmailService, normalizeResendPayload, type RenderedSendBody } from "./service";
+import { TemplateService, type RenderedForSend } from "../templates/service";
 import { EmailModel, type EmailModel as EmailModelType } from "./schema";
 import { AuthManager } from "../auth/service";
 import { requireScopeOrTenantAdmin } from "../tenants/policy";
@@ -20,18 +21,32 @@ export const emailController = new Elysia({ prefix: "/emails" })
     }): Promise<EmailModelType["resendSendResponse"]> => {
       // API keys need emails:send; signed-in tenant admins may send too
       // (the dashboard's test send), as with the AI gateway.
-      requireScopeOrTenantAdmin(auth, "emails:send");
+      const tenant = requireScopeOrTenantAdmin(auth, "emails:send");
       const requestId = AuthManager.getRequestId(request);
       const idempotencyKey = request.headers.get("idempotency-key")
         ?? request.headers.get("x-idempotency-key");
-      const payload = normalizeResendPayload(body);
+      let payload: RenderedSendBody = normalizeResendPayload(body);
+      let template: RenderedForSend["template"] | null = null;
+      if (body.template) {
+        // Rendered now: the queued job holds the final content, so later
+        // template edits do not change it.
+        const rendered = await TemplateService.renderForSend(
+          tenant,
+          body.template.id,
+          body.template.variables ?? {},
+          payload.to,
+        );
+        payload = { ...payload, subject: rendered.subject, body: rendered.text, html: rendered.html };
+        template = rendered.template;
+      }
       const id = `email_${crypto.randomUUID().replaceAll("-", "")}`;
 
       logger.info(
         {
           authMethod: auth.method,
           to: payload.to,
-          bodyContainsHtml: Boolean(body.html),
+          bodyContainsHtml: Boolean(payload.html ?? body.html),
+          template: template?.slug ?? null,
           hasIdempotencyKey: Boolean(idempotencyKey),
         },
         "Resend-compatible email route accepted request",
@@ -57,9 +72,10 @@ export const emailController = new Elysia({ prefix: "/emails" })
           error: null,
           metadata: {
             from: payload.from ?? null,
-            hasHtml: Boolean(body.html),
+            hasHtml: Boolean(payload.html ?? body.html),
             tags: body.tags ?? [],
             compatibleApi: "resend",
+            ...(template ? { template } : {}),
           },
         }),
         undefined,
@@ -75,6 +91,8 @@ export const emailController = new Elysia({ prefix: "/emails" })
         400: ErrorModel.badRequest,
         401: ErrorModel.unauthorized,
         403: ErrorModel.forbidden,
+        404: ErrorModel.notFound,
+        422: ErrorModel.unprocessable,
         429: ErrorModel.badRequest,
         500: ErrorModel.internal,
       },
@@ -82,7 +100,7 @@ export const emailController = new Elysia({ prefix: "/emails" })
         tags: ["Emails"],
         summary: "Send an email with a Resend-compatible payload",
         description:
-          "Accepts the common Resend POST /emails shape and queues delivery through the configured Hub providers.",
+          "Accepts the common Resend POST /emails shape and queues delivery through the configured Hub providers. Instead of subject, html and text, `template: { id, variables }` renders a stored email template (id or slug) when the request is made; missing required variables answer 422.",
       },
     },
   )
@@ -153,24 +171,49 @@ export const emailController = new Elysia({ prefix: "/emails" })
     }): Promise<EmailModelType["sendResponse"]> => {
       // API keys need emails:send; signed-in tenant admins may send too
       // (the dashboard's test send), as with the AI gateway.
-      requireScopeOrTenantAdmin(auth, "emails:send");
+      const tenant = requireScopeOrTenantAdmin(auth, "emails:send");
       const requestId = AuthManager.getRequestId(request);
       const idempotencyKey = request.headers.get("x-idempotency-key");
+
+      let payload: RenderedSendBody = {
+        to: body.to,
+        subject: body.subject ?? "",
+        body: body.body ?? "",
+        from: body.from,
+        by: body.by,
+        account: body.account,
+        smtp: body.smtp,
+      };
+      let template: RenderedForSend["template"] | null = null;
+      if (body.template) {
+        // Rendered now, so later template edits do not change the queued email.
+        const rendered = await TemplateService.renderForSend(
+          tenant,
+          body.template.id,
+          body.template.variables ?? {},
+          body.to,
+        );
+        payload = { ...payload, subject: rendered.subject, body: rendered.text, html: rendered.html };
+        template = rendered.template;
+      }
+      // What a resend of this event sends: the HTML when there is one.
+      const storedBody = payload.html ?? payload.body;
 
       logger.info(
         {
           authMethod: auth.method,
-          to: body.to,
-          account: body.account ?? null,
-          bodyContainsHtml: /<[^>]+>/.test(body.body),
-          hasCustomFrom: Boolean(body.from),
-          hasAdhocSmtp: Boolean(body.smtp),
+          to: payload.to,
+          account: payload.account ?? null,
+          bodyContainsHtml: /<[^>]+>/.test(storedBody),
+          hasCustomFrom: Boolean(payload.from),
+          hasAdhocSmtp: Boolean(payload.smtp),
           hasIdempotencyKey: Boolean(idempotencyKey),
+          template: template?.slug ?? null,
         },
         "Email send route accepted request",
       );
 
-      const result = await EmailService.send(body, {
+      const result = await EmailService.send(payload, {
         requestId,
         idempotencyKey,
         auth,
@@ -180,30 +223,31 @@ export const emailController = new Elysia({ prefix: "/emails" })
         AuthRepository.recordEmailEvent({
           auth,
           requestId,
-          to: body.to,
-          subject: body.subject,
+          to: payload.to,
+          subject: payload.subject,
           status: "queued",
           provider: null,
           messageId: null,
           error: null,
           metadata: {
-            body: body.body,
-            from: body.from ?? null,
-            account: body.account ?? null,
-            hasHtml: /<[^>]+>/.test(body.body),
-            hasAdhocSmtp: Boolean(body.smtp),
+            body: storedBody,
+            from: payload.from ?? null,
+            account: payload.account ?? null,
+            hasHtml: /<[^>]+>/.test(storedBody),
+            hasAdhocSmtp: Boolean(payload.smtp),
+            ...(template ? { template } : {}),
           },
         }),
         undefined,
       );
 
-      logger.debug({ to: body.to, queued: result.queued }, "Email send route queued request");
+      logger.debug({ to: payload.to, queued: result.queued }, "Email send route queued request");
 
       return result;
     },
     {
       auth: true,
-      body: EmailModel.sendBody,
+      body: EmailModel.sendRequestBody,
       response: {
         200: EmailModel.sendResponse,
         400: ErrorModel.badRequest,
@@ -211,8 +255,13 @@ export const emailController = new Elysia({ prefix: "/emails" })
         403: ErrorModel.forbidden,
         429: ErrorModel.badRequest,
         404: ErrorModel.notFound,
+        422: ErrorModel.unprocessable,
         500: ErrorModel.internal,
       },
-      detail: { tags: ["Emails"], summary: "Queue an email for sending" },
+      detail: {
+        tags: ["Emails"],
+        summary: "Queue an email for sending",
+        description: "Send `subject` and `body`, or `template: { id, variables }` to render a stored email template.",
+      },
     },
   );

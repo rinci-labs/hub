@@ -10,6 +10,7 @@ const docs = [
   { slug: "authentication", label: "Sign-in and API keys", heading: "Authentication" },
   { slug: "tenants", label: "Tenants and members", heading: "Tenants" },
   { slug: "email", label: "Email", heading: "Email" },
+  { slug: "email-templates", label: "Email templates", heading: "Email templates" },
   { slug: "ai-gateway", label: "AI gateway", heading: "AI gateway" },
   { slug: "services", label: "Service gateway", heading: "Service gateway" },
   { slug: "workflows", label: "Workflows", heading: "Workflows" },

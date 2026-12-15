@@ -13,6 +13,7 @@ Hosted dashboard: https://in.rin.ci. Source: https://github.com/rinci-labs/hub.
 ## API
 
 - [Email](https://github.com/rinci-labs/hub/blob/main/docs/email.md): Resend-compatible sending, providers and fallback
+- [Email templates](https://github.com/rinci-labs/hub/blob/main/docs/email-templates.md): reusable emails with variables, sending by slug, starter library
 - [AI gateway](https://github.com/rinci-labs/hub/blob/main/docs/ai-gateway.md): chat, streaming, model routing, tenant providers, budgets
 - [Services](https://github.com/rinci-labs/hub/blob/main/docs/services.md): service gateway with account failover
 - [Workflows](https://github.com/rinci-labs/hub/blob/main/docs/workflows.md): step types, templating, branching, retries, schedules
