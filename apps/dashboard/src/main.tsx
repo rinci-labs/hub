@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { AuthSession } from "./api";
 import { applyBranding, branding, loadBranding } from "./branding";
 import { BrandMark } from "./components/brand";
+import { defaultApiBase } from "./config";
 import { dashboardPagePath, dashboardPageIds } from "./paths";
 import { Landing } from "./landing";
 import { docsPath, inviteIdFromHash, resetPasswordPath, signInPath } from "./paths";
@@ -168,8 +169,9 @@ function App() {
 }
 
 // Branding (name, logo, colours) is read once, before the first paint, so the
-// page never flashes the default look. A missing file costs one small request.
-void loadBranding()
+// page never flashes the default look: branding.json and what an admin set in
+// Settings > Branding, fetched together.
+void loadBranding(1500, defaultApiBase)
   .then(applyBranding)
   .finally(() => {
     createRoot(document.getElementById("root")!).render(

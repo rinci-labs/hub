@@ -625,6 +625,22 @@ export type AuthSettings = {
   keySignIn: boolean;
 };
 
+/** Branding stored in the API: the same shape as branding.json, every field optional. */
+export type BrandingOverrides = {
+  name?: string;
+  tagline?: string;
+  /** A data URL of an uploaded image, an https URL or a site path. */
+  logoUrl?: string | null;
+  markUrl?: string | null;
+  scheme?: "dark" | "light";
+  colors?: Partial<Record<"ink" | "ink2" | "paper" | "dim" | "faint" | "line" | "signal", string>>;
+  corners?: "sharp" | "soft" | "round";
+  asciiArt?: boolean;
+  landing?: { enabled?: boolean; headline?: string; headlineAccent?: string; subtext?: string };
+};
+
+export type BrandingSettingsView = { branding: BrandingOverrides; updatedAt: string | null };
+
 export type AuthSettingsView = {
   /** What is stored: the env defaults until an admin changes them. */
   settings: AuthSettings;
@@ -1131,6 +1147,16 @@ export class ApiClient {
   /** Change only the given fields; refused (400) if no sign-in method would remain. */
   updateAuthSettings(patch: Partial<AuthSettings>) {
     return this.json<AuthSettingsView>(this.client.put("settings/auth", { json: patch }));
+  }
+
+  /** Branding set in the dashboard (platform admins, signed in). */
+  brandingSettings() {
+    return this.json<BrandingSettingsView>(this.client.get("settings/branding"));
+  }
+
+  /** Replaces the stored branding; `{}` goes back to branding.json and the defaults. */
+  updateBrandingSettings(branding: BrandingOverrides) {
+    return this.json<BrandingSettingsView>(this.client.put("settings/branding", { json: branding }));
   }
 
   /** Public sign-in options (no sign-in needed). */

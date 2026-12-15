@@ -5,7 +5,7 @@ import { cloudflareSetupController } from "../modules/cloudflare/controller";
 import { dashboardController } from "../modules/dashboard/controller";
 import { emailController } from "../modules/email/controller";
 import { servicesController } from "../modules/services/controller";
-import { authConfigController, settingsController } from "../modules/settings/controller";
+import { authConfigController, brandingPublicController, settingsController } from "../modules/settings/controller";
 import { taskController } from "../modules/tasks/controller";
 import { templateController, templateFolderController } from "../modules/templates/controller";
 import { tenantController } from "../modules/tenants/controller";
@@ -14,6 +14,7 @@ import { workflowController } from "../modules/workflows/controller";
 
 export const routes = new Elysia()
   .use(authConfigController)
+  .use(brandingPublicController)
   .use(authController)
   .use(dashboardController)
   .use(emailController)
