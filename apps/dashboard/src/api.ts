@@ -362,6 +362,8 @@ export type TemplateVariable = {
 
 export type EmailTemplate = {
   id: string;
+  /** Null when the template is in no folder. */
+  folderId: string | null;
   slug: string;
   name: string;
   description: string | null;
@@ -377,6 +379,7 @@ export type EmailTemplate = {
 };
 
 export type EmailTemplateInput = {
+  folderId?: string | null;
   slug: string;
   name: string;
   description?: string | null;
@@ -384,6 +387,15 @@ export type EmailTemplateInput = {
   html: string;
   text?: string | null;
   variables: TemplateVariable[];
+};
+
+/** A folder that groups email templates. */
+export type TemplateFolder = {
+  id: string;
+  name: string;
+  templateCount: number;
+  createdAt: string;
+  updatedAt: string;
 };
 
 /** A starter template from the built-in library (not stored). */
@@ -1036,6 +1048,28 @@ export class ApiClient {
 
   templateLibrary() {
     return this.json<{ templates: LibraryTemplate[] }>(this.client.get("templates/library"));
+  }
+
+  /** Moves a template; null takes it out of any folder. Keeps the version. */
+  moveEmailTemplate(id: string, folderId: string | null) {
+    return this.json<EmailTemplate>(this.client.patch(`templates/${id}`, { json: { folderId } }));
+  }
+
+  templateFolders() {
+    return this.json<{ folders: TemplateFolder[] }>(this.client.get("template-folders"));
+  }
+
+  createTemplateFolder(name: string) {
+    return this.json<TemplateFolder>(this.client.post("template-folders", { json: { name } }));
+  }
+
+  renameTemplateFolder(id: string, name: string) {
+    return this.json<TemplateFolder>(this.client.patch(`template-folders/${id}`, { json: { name } }));
+  }
+
+  /** Deletes the folder; its templates are kept and moved out of any folder. */
+  removeTemplateFolder(id: string) {
+    return this.json<{ deleted: true }>(this.client.delete(`template-folders/${id}`));
   }
 
   /** Copy a starter template into the tenant; a taken slug gets -2, -3 and so on. */

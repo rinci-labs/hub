@@ -1,10 +1,8 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  CopyIcon,
   ExternalLinkIcon,
   PauseIcon,
   PencilIcon,
@@ -24,7 +22,7 @@ import {
   type ServiceCallResult,
   type ServicePreset,
 } from "../api";
-import { FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm, type RowAction } from "@/components/kit";
+import { CodeBlock, CopyButton, FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm, type RowAction } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,36 +79,7 @@ function authSummary(authType: ServiceAuthType, authName: string | undefined): s
   return AUTH_LABELS[authType];
 }
 
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      aria-label={label}
-      onPress={() => {
-        void navigator.clipboard.writeText(value).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1200);
-        });
-      }}
-      size="icon-sm"
-      variant="ghost"
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </Button>
-  );
-}
 
-/** A monospace block with a copy button in its corner. */
-function CodeBlock({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="relative min-w-0 rounded-lg border bg-muted/30">
-      <pre className="overflow-x-auto p-3 pr-11 font-mono text-xs leading-relaxed whitespace-pre">{value}</pre>
-      <div className="absolute top-1.5 right-1.5">
-        <CopyButton label={label} value={value} />
-      </div>
-    </div>
-  );
-}
 
 // ------------------------------------------------------------------ header
 

@@ -222,6 +222,10 @@ providers.
 | POST | `/api/templates/preview` | read | Render unsaved content. |
 | GET | `/api/templates/library` | read | The starter templates. |
 | POST | `/api/templates/library/:key` | change | Copy a starter template into the tenant. |
+| GET | `/api/template-folders` | read | List the tenant's [folders](#folders) with their template counts. |
+| POST | `/api/template-folders` | change | Create a folder: `{ "name": "Billing" }`. |
+| PATCH | `/api/template-folders/:id` | change | Rename a folder. |
+| DELETE | `/api/template-folders/:id` | change | Delete a folder; its templates are kept. |
 
 `PATCH`, `DELETE` and `duplicate` also accept the slug in place of the id.
 
@@ -243,8 +247,32 @@ providers.
 ```
 
 The answer is the template with `id`, `version`, `createdAt`, `updatedAt` and
-`updatedBy` (the user id of the last change). A slug already used in the
-tenant answers `409`. The slugs `library` and `preview` are reserved.
+`updatedBy` (the user id of the last change), and `folderId`. A slug already
+used in the tenant answers `409`. The slugs `library` and `preview` are
+reserved.
+
+### Folders
+
+Folders group templates in the dashboard and in `GET /api/templates`
+(`folderId` on each template). They are one level deep, and a template is in
+at most one folder. They only organize: sending still uses the template's id
+or slug, and moving a template never changes what is sent.
+
+- Create a template in a folder with `"folderId"` in the create body.
+- Move one with `PATCH /api/templates/:id` and `{ "folderId": "<folder id>" }`,
+  or `null` to take it out of its folder. A request that only moves the
+  template keeps its `version` and `updatedAt`. With other fields it is a
+  normal update.
+- A `folderId` that is not a folder of the tenant answers `400`.
+- `duplicate` puts the copy in the same folder. Starter templates are copied
+  with no folder.
+- Folder names are 1 to 100 characters and unique in the tenant (`409`
+  otherwise). A tenant can have up to 200 folders.
+- Deleting a folder keeps its templates; they end up in no folder.
+
+In the dashboard, the folder list sits beside the table (above it on narrow
+screens), with a search box over the table. A new template, blank or from the
+library, goes into the folder that is open.
 
 ### Render
 
@@ -281,6 +309,8 @@ its live preview.
 | Declared variables | 50 |
 | Variables in a render or send | 64 KB as JSON |
 | Rendered HTML or text | 500000 characters |
+| Folder name | 100 characters, unique in the tenant |
+| Folders | 200 per tenant |
 
 Larger rendered output answers `400`.
 

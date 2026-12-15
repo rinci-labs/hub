@@ -78,6 +78,13 @@
       "when": 1797324026892,
       "tag": "0010_email_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797332082709,
+      "tag": "0011_email_template_folders",
+      "breakpoints": true
     }
   ]
 }

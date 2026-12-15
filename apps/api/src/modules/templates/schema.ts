@@ -54,8 +54,22 @@ export const TemplateRefSchema = z
   })
   .strict();
 
+const FolderIdSchema = z.string().uuid("Use a folder id").nullable();
+
+const FolderNameSchema = z.string().trim().min(1).max(100);
+
+const FolderSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  templateCount: z.number(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
 const TemplateSchema = z.object({
   id: z.string(),
+  /** Null when the template is in no folder. */
+  folderId: z.string().nullable(),
   slug: z.string(),
   name: z.string(),
   description: z.string().nullable(),
@@ -92,6 +106,7 @@ export const TemplateModel = {
   listResponse: z.object({ templates: z.array(TemplateSchema) }),
   createBody: z
     .object({
+      folderId: FolderIdSchema.optional(),
       slug: TemplateSlugSchema,
       name: z.string().trim().min(1).max(200),
       description: z.string().trim().max(1000).nullable().optional(),
@@ -103,6 +118,8 @@ export const TemplateModel = {
     .strict(),
   updateBody: z
     .object({
+      /** Moving alone keeps the version and updatedAt. */
+      folderId: FolderIdSchema.optional(),
       slug: TemplateSlugSchema.optional(),
       name: z.string().trim().min(1).max(200).optional(),
       description: z.string().trim().max(1000).nullable().optional(),
@@ -137,6 +154,10 @@ export const TemplateModel = {
   rendered: RenderedSchema,
   libraryResponse: z.object({ templates: z.array(LibraryTemplateSchema) }),
   deletedResponse: z.object({ deleted: z.literal(true) }),
+  folder: FolderSchema,
+  folderListResponse: z.object({ folders: z.array(FolderSchema) }),
+  folderBody: z.object({ name: FolderNameSchema }).strict(),
+  folderParams: z.object({ id: z.string().min(1).max(128) }),
 };
 
 export type TemplateModel = {
@@ -147,6 +168,8 @@ export type TemplateModel = {
   previewBody: z.infer<typeof TemplateModel.previewBody>;
   rendered: z.infer<typeof TemplateModel.rendered>;
   libraryTemplate: z.infer<typeof LibraryTemplateSchema>;
+  folder: z.infer<typeof FolderSchema>;
+  folderBody: z.infer<typeof TemplateModel.folderBody>;
 };
 
 export type TemplateRef = z.infer<typeof TemplateRefSchema>;

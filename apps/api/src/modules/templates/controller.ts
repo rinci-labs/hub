@@ -2,7 +2,7 @@ import { Elysia } from "elysia";
 import { authHub } from "../../middleware";
 import { ErrorModel } from "../../libs/errors";
 import { TemplateModel } from "./schema";
-import { TemplateService } from "./service";
+import { TemplateFolderService, TemplateService } from "./service";
 
 const errors = {
   400: ErrorModel.badRequest,
@@ -147,6 +147,64 @@ export const templateController = new Elysia({ prefix: "/templates" })
         summary: "Render a stored template with variables",
         description:
           "Answers 422 with `missing` when required variables are missing or empty. Send `strict: false` to get 200 with `missing` filled instead.",
+      },
+    },
+  );
+
+const folderTags = ["Email templates"];
+
+/**
+ * Folders that group email templates, one level deep. Reading: like
+ * templates. Changing: the `user` scope and a tenant admin. Deleting a folder
+ * keeps its templates and moves them out of any folder. Move a template with
+ * `PATCH /templates/:id` and `folderId`.
+ */
+export const templateFolderController = new Elysia({ prefix: "/template-folders" })
+  .use(authHub)
+  .get(
+    "/",
+    async ({ auth }) => ({ folders: await TemplateFolderService.list(auth) }),
+    {
+      auth: true,
+      response: { 200: TemplateModel.folderListResponse, ...errors },
+      detail: { tags: folderTags, summary: "List template folders with their template counts" },
+    },
+  )
+  .post(
+    "/",
+    ({ auth, body }) => TemplateFolderService.create(auth, body),
+    {
+      auth: true,
+      body: TemplateModel.folderBody,
+      response: { 200: TemplateModel.folder, ...errors },
+      detail: { tags: folderTags, summary: "Create a template folder (tenant admin)" },
+    },
+  )
+  .patch(
+    "/:id",
+    ({ auth, params, body }) => TemplateFolderService.rename(auth, params.id, body),
+    {
+      auth: true,
+      params: TemplateModel.folderParams,
+      body: TemplateModel.folderBody,
+      response: { 200: TemplateModel.folder, ...errors },
+      detail: { tags: folderTags, summary: "Rename a template folder (tenant admin)" },
+    },
+  )
+  .delete(
+    "/:id",
+    async ({ auth, params }) => {
+      await TemplateFolderService.remove(auth, params.id);
+      return { deleted: true as const };
+    },
+    {
+      auth: true,
+      params: TemplateModel.folderParams,
+      response: { 200: TemplateModel.deletedResponse, ...errors },
+      detail: {
+        tags: folderTags,
+        summary: "Delete a template folder (tenant admin)",
+        description: "Templates in the folder are kept and moved out of any folder.",
       },
     },
   );

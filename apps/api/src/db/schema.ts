@@ -491,6 +491,32 @@ export interface EmailTemplateVariable {
   sample?: string;
 }
 
+/** Folders that group a tenant's email templates. One level, no nesting. */
+export const emailTemplateFolders = pgTable(
+  "email_template_folders",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .notNull(),
+  },
+  (table) => ({
+    tenantNameIdx: uniqueIndex("email_template_folders_tenant_name_idx").on(table.tenantId, table.name),
+  }),
+);
+
 export const emailTemplates = pgTable(
   "email_templates",
   {
@@ -501,6 +527,8 @@ export const emailTemplates = pgTable(
     tenantId: uuid("tenant_id")
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Null: not in a folder. Deleting the folder moves its templates out. */
+    folderId: uuid("folder_id").references(() => emailTemplateFolders.id, { onDelete: "set null" }),
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     description: text("description"),
@@ -523,6 +551,7 @@ export const emailTemplates = pgTable(
   },
   (table) => ({
     tenantSlugIdx: uniqueIndex("email_templates_tenant_slug_idx").on(table.tenantId, table.slug),
+    folderIdx: index("email_templates_folder_idx").on(table.folderId),
   }),
 );
 
@@ -852,6 +881,7 @@ export const schema = {
   workflows,
   workflowRuns,
   emailTemplates,
+  emailTemplateFolders,
   users,
   apiKeys,
   authSessions,

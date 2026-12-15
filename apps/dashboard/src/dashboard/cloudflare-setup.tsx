@@ -1,6 +1,9 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ExternalLinkIcon,
+} from "lucide-react";
 
 import type { ApiClient, AuthSession } from "@/api";
 import {
@@ -9,7 +12,7 @@ import {
   type CloudflareSetupStatus,
   type CloudflareTokenResult,
 } from "@/cloudflare-api";
-import { FormField, FormModal, FormRow, SectionCard, useConfirm } from "@/components/kit";
+import { CodeBlock, FormField, FormModal, FormRow, SectionCard, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -101,36 +104,7 @@ function ErrorLine({ error }: { error: unknown }) {
   );
 }
 
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      aria-label={label}
-      onPress={() => {
-        void navigator.clipboard?.writeText(value).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1200);
-        });
-      }}
-      size="icon-sm"
-      variant="ghost"
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </Button>
-  );
-}
 
-/** A monospace block with a copy button in its corner. */
-function CodeBlock({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="relative min-w-0 rounded-lg border bg-muted/30">
-      <pre className="overflow-x-auto p-3 pr-11 font-mono text-xs leading-relaxed whitespace-pre">{value}</pre>
-      <div className="absolute top-1.5 right-1.5">
-        <CopyButton label={label} value={value} />
-      </div>
-    </div>
-  );
-}
 
 function StateBadge({ state }: { state: StepState }) {
   return (

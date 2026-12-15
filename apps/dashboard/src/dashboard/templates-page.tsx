@@ -1,11 +1,16 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
-  CheckIcon,
   CopyIcon,
   EyeIcon,
+  FolderIcon,
+  FolderInputIcon,
+  FolderPlusIcon,
+  InboxIcon,
+  LayersIcon,
   PencilIcon,
+  SearchIcon,
   PlusIcon,
   SendIcon,
   Trash2Icon,
@@ -19,12 +24,13 @@ import type {
   EmailTemplate,
   EmailTemplateInput,
   LibraryTemplate,
+  TemplateFolder,
   TemplatePreviewInput,
   TemplateVariable,
   TenantProviderTestResult,
 } from "../api";
 import { defaultApiBase } from "../config";
-import { FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm } from "@/components/kit";
+import { CodeBlock, FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,7 +40,10 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
+  ALL_TEMPLATES,
   AUTOMATIC_VARIABLES,
+  UNFILED_TEMPLATES,
+  filterTemplates,
   TEMPLATE_SLUG_PATTERN,
   sampleValues,
   slugFromName,
@@ -52,6 +61,8 @@ export const PREVIEW_DEBOUNCE_MS = 400;
 const AUTOMATIC = "auto";
 
 type Draft = {
+  /** A folder id, or UNFILED_TEMPLATES. */
+  folderId: string;
   slug: string;
   name: string;
   description: string;
@@ -82,8 +93,9 @@ const BLANK_HTML = `<!DOCTYPE html>
 </html>
 `;
 
-function blankDraft(): Draft {
+function blankDraft(folderId: string = UNFILED_TEMPLATES): Draft {
   return {
+    folderId,
     slug: "",
     name: "",
     description: "",
@@ -96,6 +108,7 @@ function blankDraft(): Draft {
 
 function draftFrom(template: EmailTemplate): Draft {
   return {
+    folderId: template.folderId ?? UNFILED_TEMPLATES,
     slug: template.slug,
     name: template.name,
     description: template.description ?? "",
@@ -120,6 +133,7 @@ function cleanVariables(variables: TemplateVariable[]): TemplateVariable[] {
 
 function toInput(draft: Draft): EmailTemplateInput {
   return {
+    folderId: draft.folderId === UNFILED_TEMPLATES ? null : draft.folderId,
     slug: draft.slug.trim(),
     name: draft.name.trim(),
     description: draft.description.trim() || null,
@@ -152,30 +166,24 @@ function parseVariables(text: string): Record<string, unknown> {
 
 const dateFormat = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" });
 
-function CodeBlock({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="relative min-w-0 rounded-lg border bg-muted/30">
-      <pre className="overflow-x-auto p-3 pr-11 font-mono text-xs leading-relaxed whitespace-pre">{value}</pre>
-      <div className="absolute top-1.5 right-1.5">
-        <Button
-          aria-label={label}
-          onPress={() => {
-            void navigator.clipboard?.writeText(value).then(() => {
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1200);
-            });
-          }}
-          size="icon-sm"
-          type="button"
-          variant="ghost"
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </Button>
-      </div>
-    </div>
-  );
+/** Options for a folder picker: "No folder" first, then the folders by name. */
+function folderOptions(folders: TemplateFolder[]) {
+  return [
+    { value: UNFILED_TEMPLATES, label: "No folder" },
+    ...folders.map((folder) => ({ value: folder.id, label: folder.name })),
+  ];
 }
+
+/** Refetch everything the template list shows: templates and folder counts. */
+function useInvalidateTemplates(cacheKey: string) {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["templates", cacheKey, "list"] }),
+      queryClient.invalidateQueries({ queryKey: ["templates", cacheKey, "folders"] }),
+    ]);
+}
+
 
 // ------------------------------------------------------------- variables
 
@@ -287,7 +295,7 @@ function PreviewPanel({
   const rendered = preview.data;
 
   return (
-    <div className="grid min-w-0 content-start gap-3">
+    <div className="grid min-w-0 content-start gap-3 @5xl/editor:sticky @5xl/editor:top-4 @5xl/editor:self-start">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-sm font-medium">Preview</div>
         <div className="flex flex-wrap gap-2">
@@ -335,14 +343,14 @@ function PreviewPanel({
           >
             {view === "html" ? (
               <iframe
-                className="block h-[560px] w-full border-0 bg-white"
+                className="block h-[480px] w-full border-0 bg-white @5xl/editor:h-[min(640px,calc(100dvh-12rem))]"
                 // No scripts, forms or same-origin access: the HTML can only be shown.
                 sandbox=""
                 srcDoc={rendered.html}
                 title="Email preview"
               />
             ) : (
-              <pre className="h-[560px] overflow-auto p-4 font-mono text-xs whitespace-pre-wrap text-zinc-900">
+              <pre className="h-[480px] overflow-auto p-4 font-mono text-xs whitespace-pre-wrap text-zinc-900 @5xl/editor:h-[min(640px,calc(100dvh-12rem))]">
                 {rendered.text}
               </pre>
             )}
@@ -360,6 +368,8 @@ function TemplateEditor({
   cacheKey,
   session,
   template,
+  folders,
+  defaultFolderId,
   canManage,
   canSend,
   onBack,
@@ -370,6 +380,9 @@ function TemplateEditor({
   cacheKey: string;
   session: AuthSession;
   template: EmailTemplate | null;
+  folders: TemplateFolder[];
+  /** Folder of a new template: a folder id or UNFILED_TEMPLATES. */
+  defaultFolderId: string;
   canManage: boolean;
   canSend: boolean;
   onBack: () => void;
@@ -377,16 +390,16 @@ function TemplateEditor({
   onSendTest: (template: EmailTemplate) => void;
 }) {
   const id = useId();
-  const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<Draft>(() => (template ? draftFrom(template) : blankDraft()));
+  const invalidate = useInvalidateTemplates(cacheKey);
+  const [draft, setDraft] = useState<Draft>(() => (template ? draftFrom(template) : blankDraft(defaultFolderId)));
   const [slugTouched, setSlugTouched] = useState(Boolean(template));
   const readOnly = !canManage;
 
   // A different template (or a saved one) resets the form.
   useEffect(() => {
-    setDraft(template ? draftFrom(template) : blankDraft());
+    setDraft(template ? draftFrom(template) : blankDraft(defaultFolderId));
     setSlugTouched(Boolean(template));
-  }, [template]);
+  }, [template, defaultFolderId]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
 
@@ -409,7 +422,7 @@ function TemplateEditor({
   const save = useMutation({
     mutationFn: () => (template ? client.updateEmailTemplate(template.id, toInput(draft)) : client.createEmailTemplate(toInput(draft))),
     onSuccess: async (saved) => {
-      await queryClient.invalidateQueries({ queryKey: ["templates", cacheKey, "list"] });
+      await invalidate();
       onSaved(saved);
     },
   });
@@ -489,14 +502,25 @@ function TemplateEditor({
                 />
               </FormField>
             </FormRow>
-            <FormField hint="Optional." htmlFor={`${id}-description`} label="Description">
-              <Input
-                disabled={readOnly}
-                id={`${id}-description`}
-                onChange={(event) => set("description", event.target.value)}
-                value={draft.description}
-              />
-            </FormField>
+            <FormRow>
+              <FormField hint="Optional." htmlFor={`${id}-description`} label="Description">
+                <Input
+                  disabled={readOnly}
+                  id={`${id}-description`}
+                  onChange={(event) => set("description", event.target.value)}
+                  value={draft.description}
+                />
+              </FormField>
+              <FormField hint="Only for finding it here; sending ignores it." label="Folder">
+                <Select
+                  aria-label="Folder"
+                  disabled={readOnly}
+                  onValueChange={(value) => set("folderId", value)}
+                  options={folderOptions(folders)}
+                  value={draft.folderId}
+                />
+              </FormField>
+            </FormRow>
             <FormField htmlFor={`${id}-subject`} label="Subject" required>
               <Input
                 disabled={readOnly}
@@ -618,6 +642,7 @@ function NewTemplateModal({
   client,
   cacheKey,
   open,
+  folderId,
   onOpenChange,
   onBlank,
   onCopied,
@@ -625,11 +650,13 @@ function NewTemplateModal({
   client: ApiClient;
   cacheKey: string;
   open: boolean;
+  /** Folder to put a copied template in, or null. */
+  folderId: string | null;
   onOpenChange: (open: boolean) => void;
   onBlank: () => void;
   onCopied: (template: EmailTemplate) => void;
 }) {
-  const queryClient = useQueryClient();
+  const invalidate = useInvalidateTemplates(cacheKey);
   const [start, setStart] = useState("library");
   const [key, setKey] = useState<string | null>(null);
   const library = useQuery({
@@ -639,9 +666,12 @@ function NewTemplateModal({
     staleTime: Infinity,
   });
   const copy = useMutation({
-    mutationFn: (libraryKey: string) => client.copyLibraryTemplate(libraryKey),
+    mutationFn: async (libraryKey: string) => {
+      const copied = await client.copyLibraryTemplate(libraryKey);
+      return folderId ? client.moveEmailTemplate(copied.id, folderId) : copied;
+    },
     onSuccess: async (template) => {
-      await queryClient.invalidateQueries({ queryKey: ["templates", cacheKey, "list"] });
+      await invalidate();
       onCopied(template);
     },
   });
@@ -839,6 +869,205 @@ function SendTestModal({
   );
 }
 
+// --------------------------------------------------------------- folders
+
+function FolderNameModal({
+  client,
+  cacheKey,
+  folder,
+  open,
+  onOpenChange,
+  onSaved,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  /** The folder to rename; null creates one. */
+  folder: TemplateFolder | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSaved: (folder: TemplateFolder) => void;
+}) {
+  const id = useId();
+  const invalidate = useInvalidateTemplates(cacheKey);
+  const [name, setName] = useState("");
+  const save = useMutation({
+    mutationFn: (value: string) => (folder ? client.renameTemplateFolder(folder.id, value) : client.createTemplateFolder(value)),
+    onSuccess: async (saved) => {
+      await invalidate();
+      onSaved(saved);
+    },
+  });
+
+  const { reset } = save;
+  useEffect(() => {
+    if (!open) return;
+    setName(folder?.name ?? "");
+    reset();
+  }, [open, folder, reset]);
+
+  const trimmed = name.trim();
+  return (
+    <FormModal
+      canSubmit={Boolean(trimmed) && trimmed !== folder?.name}
+      description={
+        folder
+          ? "Only the name changes. Templates stay in the folder."
+          : "Group templates by product, team or flow. Folders only organize this list; sending uses the slug."
+      }
+      error={errorMessage(save.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => save.mutate(trimmed)}
+      open={open}
+      pending={save.isPending}
+      submitLabel={folder ? "Rename folder" : "Create folder"}
+      title={folder ? `Rename ${folder.name}` : "New folder"}
+    >
+      <FormField htmlFor={`${id}-name`} label="Name" required>
+        <Input
+          autoFocus
+          id={`${id}-name`}
+          maxLength={100}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Onboarding"
+          value={name}
+        />
+      </FormField>
+    </FormModal>
+  );
+}
+
+function MoveTemplateModal({
+  client,
+  cacheKey,
+  template,
+  folders,
+  onOpenChange,
+}: {
+  client: ApiClient;
+  cacheKey: string;
+  template: EmailTemplate | null;
+  folders: TemplateFolder[];
+  onOpenChange: (open: boolean) => void;
+}) {
+  const invalidate = useInvalidateTemplates(cacheKey);
+  const [target, setTarget] = useState(UNFILED_TEMPLATES);
+  const move = useMutation({
+    mutationFn: (input: { template: EmailTemplate; folderId: string | null }) =>
+      client.moveEmailTemplate(input.template.id, input.folderId),
+    onSuccess: async () => {
+      await invalidate();
+      onOpenChange(false);
+    },
+  });
+
+  const { reset } = move;
+  useEffect(() => {
+    if (!template) return;
+    setTarget(template.folderId ?? UNFILED_TEMPLATES);
+    reset();
+  }, [template, reset]);
+
+  const current = template?.folderId ?? UNFILED_TEMPLATES;
+  return (
+    <FormModal
+      canSubmit={target !== current}
+      description="Moving keeps the content, slug and version."
+      error={errorMessage(move.error)}
+      onOpenChange={onOpenChange}
+      onSubmit={() => {
+        if (template) move.mutate({ template, folderId: target === UNFILED_TEMPLATES ? null : target });
+      }}
+      open={template !== null}
+      pending={move.isPending}
+      pendingLabel="Moving..."
+      submitLabel="Move"
+      title={template ? `Move ${template.name}` : "Move template"}
+    >
+      <FormField label="Folder">
+        <Select aria-label="Folder" onValueChange={setTarget} options={folderOptions(folders)} value={target} />
+      </FormField>
+    </FormModal>
+  );
+}
+
+function FolderButton({
+  icon,
+  label,
+  count,
+  selected,
+  onSelect,
+}: {
+  icon: ReactNode;
+  label: string;
+  count: number;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      aria-current={selected ? "true" : undefined}
+      className={cn(
+        "flex w-full min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm whitespace-nowrap transition-colors",
+        "@3xl/tpl:border-transparent [&_svg]:size-4 [&_svg]:shrink-0",
+        selected
+          ? "border-line bg-muted/60 font-medium text-paper"
+          : "border-line text-dim hover:bg-muted/30 hover:text-paper",
+      )}
+      onClick={onSelect}
+      title={label}
+      type="button"
+    >
+      {icon}
+      <span className="max-w-[12rem] truncate @3xl/tpl:max-w-none">{label}</span>
+      <span className="ml-auto pl-1 text-xs text-faint tabular-nums">{count}</span>
+    </button>
+  );
+}
+
+/**
+ * The folder list: a row of chips that scrolls sideways in a narrow list, a
+ * column beside the table once there is room.
+ */
+function FolderNav({
+  folders,
+  templates,
+  selected,
+  onSelect,
+}: {
+  folders: TemplateFolder[];
+  templates: EmailTemplate[];
+  selected: string;
+  onSelect: (folder: string) => void;
+}) {
+  const counts = new Map<string, number>();
+  for (const template of templates) {
+    const key = template.folderId ?? UNFILED_TEMPLATES;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const items = [
+    { id: ALL_TEMPLATES, label: "All templates", icon: <LayersIcon />, count: templates.length },
+    { id: UNFILED_TEMPLATES, label: "No folder", icon: <InboxIcon />, count: counts.get(UNFILED_TEMPLATES) ?? 0 },
+    ...folders.map((folder) => ({ id: folder.id, label: folder.name, icon: <FolderIcon />, count: counts.get(folder.id) ?? 0 })),
+  ];
+  return (
+    <nav aria-label="Template folders" className="min-w-0 @3xl/tpl:border-r @3xl/tpl:border-line @3xl/tpl:pr-4">
+      <ul className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 @3xl/tpl:mx-0 @3xl/tpl:grid @3xl/tpl:gap-0.5 @3xl/tpl:overflow-visible @3xl/tpl:px-0 @3xl/tpl:pb-0">
+        {items.map((item, index) => (
+          <li className={cn("shrink-0 @3xl/tpl:shrink", index === 2 && "@3xl/tpl:mt-3")} key={item.id}>
+            <FolderButton
+              count={item.count}
+              icon={item.icon}
+              label={item.label}
+              onSelect={() => onSelect(item.id)}
+              selected={selected === item.id}
+            />
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 // ------------------------------------------------------------------ page
 
 type EditorState = { template: EmailTemplate | null } | null;
@@ -852,17 +1081,25 @@ export function TemplatesPage({
   session: AuthSession;
   cacheKey: string;
 }) {
-  const queryClient = useQueryClient();
   const confirm = useConfirm();
+  const invalidate = useInvalidateTemplates(cacheKey);
   const [editor, setEditor] = useState<EditorState>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [testTarget, setTestTarget] = useState<EmailTemplate | null>(null);
+  const [moveTarget, setMoveTarget] = useState<EmailTemplate | null>(null);
+  const [folderModal, setFolderModal] = useState<{ folder: TemplateFolder | null } | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState(ALL_TEMPLATES);
+  const [search, setSearch] = useState("");
   const listQuery = useQuery({
     queryKey: ["templates", cacheKey, "list"],
     queryFn: () => client.emailTemplates(),
     enabled: Boolean(session.tenant),
   });
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["templates", cacheKey, "list"] });
+  const foldersQuery = useQuery({
+    queryKey: ["templates", cacheKey, "folders"],
+    queryFn: () => client.templateFolders(),
+    enabled: Boolean(session.tenant),
+  });
   const remove = useMutation({
     mutationFn: (template: EmailTemplate) => client.removeEmailTemplate(template.id),
     onSuccess: invalidate,
@@ -871,6 +1108,26 @@ export function TemplatesPage({
     mutationFn: (template: EmailTemplate) => client.duplicateEmailTemplate(template.id),
     onSuccess: invalidate,
   });
+  const removeFolder = useMutation({
+    mutationFn: (folder: TemplateFolder) => client.removeTemplateFolder(folder.id),
+    onSuccess: async () => {
+      setSelectedFolder(ALL_TEMPLATES);
+      await invalidate();
+    },
+  });
+
+  const templates = listQuery.data?.templates ?? [];
+  const folders = foldersQuery.data?.folders ?? [];
+  const folderById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
+  // A folder deleted elsewhere falls back to all templates.
+  const folder =
+    selectedFolder === ALL_TEMPLATES || selectedFolder === UNFILED_TEMPLATES
+      ? selectedFolder
+      : folderById.has(selectedFolder)
+        ? selectedFolder
+        : ALL_TEMPLATES;
+  const currentFolder = folderById.get(folder) ?? null;
+  const visible = useMemo(() => filterTemplates(templates, folder, search), [templates, folder, search]);
 
   if (!session.tenant) {
     return (
@@ -882,7 +1139,7 @@ export function TemplatesPage({
 
   const canManage = isTenantAdmin(session);
   const canSend = canUseScope(session, "emails:send");
-  const templates = listQuery.data?.templates ?? [];
+  const folderOfNew = currentFolder ? currentFolder.id : UNFILED_TEMPLATES;
 
   async function confirmRemove(template: EmailTemplate) {
     const ok = await confirm({
@@ -891,6 +1148,19 @@ export function TemplatesPage({
       confirmLabel: "Delete template",
     });
     if (ok) remove.mutate(template);
+  }
+
+  async function confirmRemoveFolder(target: TemplateFolder) {
+    const count = templates.filter((template) => template.folderId === target.id).length;
+    const ok = await confirm({
+      title: `Delete the folder ${target.name}?`,
+      description:
+        count > 0
+          ? `Its ${count === 1 ? "template is" : `${count} templates are`} kept and moved to No folder. Sending is not affected.`
+          : "The folder is empty. Nothing else changes.",
+      confirmLabel: "Delete folder",
+    });
+    if (ok) removeFolder.mutate(target);
   }
 
   const sendTestModal = (
@@ -914,6 +1184,8 @@ export function TemplatesPage({
           canManage={canManage}
           canSend={canSend}
           client={client}
+          defaultFolderId={folderOfNew}
+          folders={folders}
           onBack={() => setEditor(null)}
           onSaved={(saved) => setEditor({ template: saved })}
           onSendTest={setTestTarget}
@@ -925,16 +1197,45 @@ export function TemplatesPage({
     );
   }
 
-  const newButton = canManage ? (
-    <Button onPress={() => setNewOpen(true)} size="sm">
-      <PlusIcon className="size-4" /> New template
-    </Button>
-  ) : undefined;
+  const heading =
+    folder === ALL_TEMPLATES ? "All templates" : folder === UNFILED_TEMPLATES ? "No folder" : (currentFolder?.name ?? "");
+  const query = search.trim();
+  const empty = query
+    ? { title: "No matching templates", description: `Nothing in ${heading} matches "${query}".` }
+    : templates.length === 0
+      ? {
+          title: "No templates yet",
+          description: canManage
+            ? "Start from the library (welcome, password reset, receipt and more) or a blank template."
+            : "A tenant admin can create templates here.",
+          action: canManage ? (
+            <Button onPress={() => setNewOpen(true)} size="sm" variant="outline">
+              <PlusIcon className="size-4" /> New template
+            </Button>
+          ) : undefined,
+        }
+      : {
+          title: folder === UNFILED_TEMPLATES ? "Every template is in a folder" : "This folder is empty",
+          description: canManage
+            ? "Move templates here with Move to folder in their menu, or create a new one here."
+            : "A tenant admin can move templates here.",
+        };
 
   return (
     <div className="grid gap-4">
       <SectionCard
-        action={newButton}
+        action={
+          canManage ? (
+            <>
+              <Button onPress={() => setFolderModal({ folder: null })} size="sm" variant="outline">
+                <FolderPlusIcon className="size-4" /> New folder
+              </Button>
+              <Button onPress={() => setNewOpen(true)} size="sm">
+                <PlusIcon className="size-4" /> New template
+              </Button>
+            </>
+          ) : undefined
+        }
         description={
           <>
             Write an email once with {"{{ variables }}"}, then send it with <code className="font-mono">template</code>{" "}
@@ -943,98 +1244,155 @@ export function TemplatesPage({
         }
         title="Email templates"
       >
-        <ErrorLine error={listQuery.error ?? remove.error ?? duplicate.error} />
-        <ResourceTable
-          actions={(template) => [
-            canManage
-              ? { label: "Edit", icon: <PencilIcon className="size-4" />, onSelect: () => setEditor({ template }) }
-              : { label: "View", icon: <EyeIcon className="size-4" />, onSelect: () => setEditor({ template }) },
-            ...(canManage
-              ? [
-                  {
-                    label: "Duplicate",
-                    icon: <CopyIcon className="size-4" />,
-                    disabled: duplicate.isPending,
-                    onSelect: () => duplicate.mutate(template),
-                  },
-                ]
-              : []),
-            ...(canSend
-              ? [{ label: "Send test", icon: <SendIcon className="size-4" />, onSelect: () => setTestTarget(template) }]
-              : []),
-            ...(canManage
-              ? [
-                  {
-                    label: "Delete",
-                    icon: <Trash2Icon className="size-4" />,
-                    destructive: true,
-                    onSelect: () => void confirmRemove(template),
-                  },
-                ]
-              : []),
-          ]}
-          aria-label="Email templates"
-          columns={[
-            {
-              id: "slug",
-              header: "Slug",
-              cell: (template) => <span className="font-mono text-xs">{template.slug}</span>,
-            },
-            {
-              id: "variables",
-              header: "Variables",
-              fit: true,
-              numeric: true,
-              cell: (template) => template.variables.length,
-            },
-            {
-              id: "version",
-              header: "Version",
-              fit: true,
-              cell: (template) => <Badge variant="outline">v{template.version}</Badge>,
-            },
-            {
-              id: "updated",
-              header: "Updated",
-              fit: true,
-              showFrom: "3xl",
-              cell: (template) => dateFormat.format(new Date(template.updatedAt)),
-            },
-          ]}
-          empty={{
-            title: "No templates yet",
-            description: canManage
-              ? "Start from the library (welcome, password reset, receipt and more) or a blank template."
-              : "A tenant admin can create templates here.",
-            action: canManage ? (
-              <Button onPress={() => setNewOpen(true)} size="sm" variant="outline">
-                <PlusIcon className="size-4" /> New template
-              </Button>
-            ) : undefined,
-          }}
-          loading={listQuery.isLoading}
-          onRowClick={(template) => setEditor({ template })}
-          primary={{
-            id: "name",
-            header: "Name",
-            cell: (template) => (
-              <div className="grid min-w-0">
-                <span className="truncate">{template.name}</span>
-                {template.description ? (
-                  <span className="truncate text-xs font-normal text-muted-foreground">{template.description}</span>
+        <ErrorLine error={listQuery.error ?? foldersQuery.error ?? remove.error ?? duplicate.error ?? removeFolder.error} />
+        <div className="@container/tpl">
+          <div className="grid gap-4 @3xl/tpl:grid-cols-[13rem_minmax(0,1fr)] @3xl/tpl:gap-6">
+            <FolderNav folders={folders} onSelect={setSelectedFolder} selected={folder} templates={templates} />
+            <div className="grid min-w-0 content-start gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h3 className="flex min-w-0 items-baseline gap-2 text-sm font-medium" data-testid="folder-heading">
+                  <span className="truncate">{heading}</span>
+                  <span className="text-xs font-normal text-faint tabular-nums">{visible.length}</span>
+                </h3>
+                {currentFolder && canManage ? (
+                  <div className="ml-auto flex gap-1">
+                    <Button onPress={() => setFolderModal({ folder: currentFolder })} size="sm" type="button" variant="ghost">
+                      <PencilIcon className="size-4" /> Rename
+                    </Button>
+                    <Button
+                      loading={removeFolder.isPending}
+                      onPress={() => void confirmRemoveFolder(currentFolder)}
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Trash2Icon className="size-4" /> Delete folder
+                    </Button>
+                  </div>
                 ) : null}
               </div>
-            ),
-          }}
-          rowKey={(template) => template.id}
-          rowLabel={(template) => template.name}
-          rows={templates}
-        />
+              <div className="relative">
+                <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" />
+                <Input
+                  aria-label="Search templates"
+                  className="pl-8"
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search by name, slug or description"
+                  type="search"
+                  value={search}
+                />
+              </div>
+              <ResourceTable
+                actions={(template) => [
+                  canManage
+                    ? { label: "Edit", icon: <PencilIcon className="size-4" />, onSelect: () => setEditor({ template }) }
+                    : { label: "View", icon: <EyeIcon className="size-4" />, onSelect: () => setEditor({ template }) },
+                  ...(canManage && folders.length > 0
+                    ? [
+                        {
+                          label: "Move to folder",
+                          icon: <FolderInputIcon className="size-4" />,
+                          onSelect: () => setMoveTarget(template),
+                        },
+                      ]
+                    : []),
+                  ...(canManage
+                    ? [
+                        {
+                          label: "Duplicate",
+                          icon: <CopyIcon className="size-4" />,
+                          disabled: duplicate.isPending,
+                          onSelect: () => duplicate.mutate(template),
+                        },
+                      ]
+                    : []),
+                  ...(canSend
+                    ? [{ label: "Send test", icon: <SendIcon className="size-4" />, onSelect: () => setTestTarget(template) }]
+                    : []),
+                  ...(canManage
+                    ? [
+                        {
+                          label: "Delete",
+                          icon: <Trash2Icon className="size-4" />,
+                          destructive: true,
+                          onSelect: () => void confirmRemove(template),
+                        },
+                      ]
+                    : []),
+                ]}
+                aria-label="Email templates"
+                columns={[
+                  {
+                    id: "slug",
+                    header: "Slug",
+                    cell: (template) => <span className="font-mono text-xs">{template.slug}</span>,
+                  },
+                  ...(folder === ALL_TEMPLATES && folders.length > 0
+                    ? [
+                        {
+                          id: "folder",
+                          header: "Folder",
+                          showFrom: "4xl" as const,
+                          isEmpty: (template: EmailTemplate) => !template.folderId,
+                          cell: (template: EmailTemplate) =>
+                            template.folderId ? (
+                              <span className="inline-flex min-w-0 items-center gap-1.5 text-dim">
+                                <FolderIcon className="size-3.5 shrink-0" />
+                                <span className="truncate">{folderById.get(template.folderId)?.name ?? ""}</span>
+                              </span>
+                            ) : null,
+                        },
+                      ]
+                    : []),
+                  {
+                    id: "variables",
+                    header: "Variables",
+                    fit: true,
+                    numeric: true,
+                    cell: (template) => template.variables.length,
+                  },
+                  {
+                    id: "version",
+                    header: "Version",
+                    fit: true,
+                    cell: (template) => <Badge variant="outline">v{template.version}</Badge>,
+                  },
+                  {
+                    id: "updated",
+                    header: "Updated",
+                    fit: true,
+                    showFrom: "3xl",
+                    cell: (template) => dateFormat.format(new Date(template.updatedAt)),
+                  },
+                ]}
+                empty={empty}
+                loading={listQuery.isLoading}
+                onRowClick={(template) => setEditor({ template })}
+                primary={{
+                  id: "name",
+                  header: "Name",
+                  cell: (template) => (
+                    <div className="grid min-w-0">
+                      <span className="truncate">{template.name}</span>
+                      {template.description ? (
+                        <span className="truncate text-xs font-normal text-muted-foreground">{template.description}</span>
+                      ) : null}
+                    </div>
+                  ),
+                }}
+                rowKey={(template) => template.id}
+                rowLabel={(template) => template.name}
+                rows={visible}
+              />
+            </div>
+          </div>
+        </div>
       </SectionCard>
 
       <NewTemplateModal
         cacheKey={cacheKey}
         client={client}
+        folderId={currentFolder?.id ?? null}
         onBlank={() => {
           setNewOpen(false);
           setEditor({ template: null });
@@ -1045,6 +1403,28 @@ export function TemplatesPage({
         }}
         onOpenChange={setNewOpen}
         open={newOpen}
+      />
+      <FolderNameModal
+        cacheKey={cacheKey}
+        client={client}
+        folder={folderModal?.folder ?? null}
+        onOpenChange={(open) => {
+          if (!open) setFolderModal(null);
+        }}
+        onSaved={(saved) => {
+          setFolderModal(null);
+          setSelectedFolder(saved.id);
+        }}
+        open={folderModal !== null}
+      />
+      <MoveTemplateModal
+        cacheKey={cacheKey}
+        client={client}
+        folders={folders}
+        onOpenChange={(open) => {
+          if (!open) setMoveTarget(null);
+        }}
+        template={moveTarget}
       />
       {sendTestModal}
     </div>

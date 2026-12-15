@@ -1,6 +1,12 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, CopyIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import {
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react";
 
 import { defaultApiBase, type ApiClient, type AuthSession } from "../api";
 import {
@@ -18,7 +24,7 @@ import {
   type ApiKeySummary,
   type UpdateApiKeyInput,
 } from "../keys-api";
-import { FormField, FormModal, ResourceTable, SectionCard, useConfirm, type RowAction } from "@/components/kit";
+import { CodeBlock, FormField, FormModal, ResourceTable, SectionCard, useConfirm, type RowAction } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,36 +71,7 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   return "just now";
 }
 
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      aria-label={label}
-      onPress={() => {
-        void navigator.clipboard?.writeText(value).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1200);
-        });
-      }}
-      size="icon-sm"
-      type="button"
-      variant="ghost"
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </Button>
-  );
-}
 
-function CodeBlock({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="relative min-w-0 rounded-lg border bg-muted/30">
-      <pre className="overflow-x-auto p-3 pr-11 font-mono text-xs leading-relaxed whitespace-pre">{value}</pre>
-      <div className="absolute top-1.5 right-1.5">
-        <CopyButton label={label} value={value} />
-      </div>
-    </div>
-  );
-}
 
 /** A curl call that works with the key's scopes. */
 export function curlExample(scopes: string[]): string {
