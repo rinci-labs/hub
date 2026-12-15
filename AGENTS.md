@@ -43,7 +43,7 @@ Rinci Hub is a self-hostable, multi-tenant API (email, AI gateway, service gatew
 | `apps/dashboard/src/paths.ts` | Hash route constants and `dashboardPageIds`. |
 | `apps/dashboard/src/components/ui/` | Thin wrappers that give `@rinci/ui` components the hub's look. |
 | `apps/dashboard/src/components/kit/` | App building blocks: `FormModal`, `FormField`/`FormRow`, `ResourceTable`, `SectionCard`, `ConfirmProvider`/`useConfirm`. |
-| `apps/dashboard/src/branding.ts` | Runtime branding read from `/branding/branding.json`. |
+| `apps/dashboard/src/branding.ts` | Runtime branding: `/branding/branding.json` with what admins set in Settings > Branding (`GET /api/branding`) laid over it. |
 | `apps/dashboard/src/config.ts`, `api.ts`, `auth-client.ts`, `session.ts` | API base URL, HTTP client, Better Auth client, session handling. |
 | `apps/dashboard/src/docs-page.tsx` | In-app docs (`#/docs`); imports Markdown from `docs/` with `?raw`. |
 | `apps/dashboard/public/` | Static files, including Cloudflare Pages `_headers` and `_redirects`, and `llms.txt`. |

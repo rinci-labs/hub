@@ -43,6 +43,7 @@ import { TemplatesPage } from "./dashboard/templates-page";
 import { WorkflowsPage } from "./dashboard/workflows-page";
 import { EmailPage } from "./dashboard/email-page";
 import { SignInSettings } from "./dashboard/signin-settings";
+import { BrandingSettings } from "./dashboard/branding-settings";
 import { AccountSecurity } from "./dashboard/account-security";
 import { loadSession, rememberTenant } from "./session";
 import { emailPollInterval } from "./realtime";
@@ -2428,6 +2429,7 @@ export function Dashboard({
       <section className="grid gap-4 @5xl/page:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] @5xl/page:items-start">
         <div className="grid gap-4">
           {session.platformAdmin ? <SignInSettings cacheKey={cacheKey} client={client} /> : null}
+          {session.platformAdmin ? <BrandingSettings cacheKey={cacheKey} client={client} /> : null}
           {manager ? (
             <RegisterUserPanel
               client={client}

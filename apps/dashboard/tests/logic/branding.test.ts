@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import * as brandingModule from "@/branding";
-import { applyBranding, defaultBranding, isDefaultBrand, loadBranding, parseBranding, type Branding } from "@/branding";
+import {
+  applyBranding,
+  brandingFileSource,
+  defaultBranding,
+  isDefaultBrand,
+  loadBranding,
+  mergeBrandingSources,
+  parseBranding,
+  type Branding,
+} from "@/branding";
 import { json, stubFetch, type FetchStub } from "./fetch-stub";
 
 const RADIUS_SIZES = ["xs", "sm", "md", "lg", "xl", "2xl", "pill"] as const;
@@ -247,7 +256,6 @@ describe("parseBranding", () => {
       "javascript:alert(1)",
       "JavaScript:alert(1)",
       "  javascript:alert(1)",
-      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
       "data:text/html,<script>alert(1)</script>",
       "vbscript:msgbox",
       "//evil.example/logo.png",
@@ -266,6 +274,16 @@ describe("parseBranding", () => {
       expect(parsed.markUrl).toBe(defaultBranding.markUrl);
       expect(parsed.footer.url).toBe(defaultBranding.footer.url);
       expect(parsed.footer.sourceUrl).toBe(defaultBranding.footer.sourceUrl);
+    });
+
+    it("accepts base64 image data URLs for the images, never for links", () => {
+      const url = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+      const parsed = urlFields(url);
+      expect(parsed.logoUrl).toBe(url);
+      expect(parsed.markUrl).toBe(url);
+      expect(parsed.footer.url).toBe(defaultBranding.footer.url);
+      expect(parsed.footer.sourceUrl).toBe(defaultBranding.footer.sourceUrl);
+      expect(urlFields("data:image/svg+xml,<svg onload=alert(1)>").markUrl).toBe(defaultBranding.markUrl);
     });
 
     it("null hides a link (footer.url, footer.sourceUrl) or clears an image", () => {
@@ -509,5 +527,48 @@ describe("loadBranding", () => {
     const started = performance.now();
     expect(await loadBranding(25)).toBe(defaultBranding);
     expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("loadBranding with the API", () => {
+  let stub: FetchStub | undefined;
+  afterEach(() => {
+    stub?.restore();
+    stub = undefined;
+  });
+
+  it("fetches branding.json and /api/branding together, and the API wins field by field", async () => {
+    stub = stubFetch((call) =>
+      call.url.endsWith("/branding/branding.json")
+        ? json({ name: "File", tagline: "From the file", colors: { ink: "#000000", signal: "#111111" } })
+        : json({ branding: { name: "Mulfu", colors: { signal: "#22c55e" }, markUrl: "data:image/png;base64,AAAA" } }),
+    );
+    const result = await loadBranding(1500, "https://hub.example.com/");
+    expect(stub.calls.map((call) => call.url).sort()).toEqual(["/branding/branding.json", "https://hub.example.com/api/branding"]);
+    expect(result.name).toBe("Mulfu");
+    expect(result.tagline).toBe("From the file");
+    expect(result.colors).toEqual({ ink: "#000000", signal: "#22c55e" });
+    expect(result.markUrl).toBe("data:image/png;base64,AAAA");
+    expect(brandingFileSource()).toMatchObject({ name: "File" });
+  });
+
+  it("uses the API alone when there is no file, and the defaults when neither answers", async () => {
+    stub = stubFetch((call) =>
+      call.url.endsWith("/api/branding")
+        ? json({ branding: { name: "Mulfu" } })
+        : new Response("nope", { status: 404, headers: { "content-type": "text/plain" } }),
+    );
+    expect((await loadBranding(1500, "https://hub.example.com")).name).toBe("Mulfu");
+    stub.restore();
+    stub = stubFetch(() => new Response("down", { status: 503, headers: { "content-type": "text/plain" } }));
+    expect(await loadBranding(1500, "https://hub.example.com")).toBe(defaultBranding);
+  });
+
+  it("merges nested groups and only accepts image data URLs", () => {
+    expect(mergeBrandingSources({ landing: { headline: "a", enabled: true } }, { landing: { enabled: false } })).toEqual({
+      landing: { headline: "a", enabled: false },
+    });
+    expect(parseBranding({ markUrl: "data:text/html;base64,PGgxPg==" }).markUrl).toBeNull();
+    expect(parseBranding({ markUrl: "data:image/svg+xml;base64,PHN2Zz4=" }).markUrl).toBe("data:image/svg+xml;base64,PHN2Zz4=");
   });
 });

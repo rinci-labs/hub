@@ -105,6 +105,8 @@ const CORNERS: Record<Branding["corners"], Record<string, string>> = {
 // src/href attributes, so only plain colours and http(s) or same-site URLs pass.
 const COLOR_PATTERN = /^(#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(rgb|hsl|oklch|oklab)a?\([0-9a-z\s.,%/+-]+\))$/i;
 
+const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
+
 function asColor(value: unknown): string | undefined {
   return typeof value === "string" && COLOR_PATTERN.test(value.trim()) ? value.trim() : undefined;
 }
@@ -119,6 +121,12 @@ function asUrl(value: unknown): string | null | undefined {
   if (/[\\\s\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
   if (/^\/(?!\/)/.test(trimmed) || /^https?:\/\/[^/]/i.test(trimmed)) return trimmed;
   return undefined;
+}
+
+/** Like asUrl, plus base64 image data URLs: images uploaded in Settings > Branding. Images only, never links. */
+function asImageUrl(value: unknown): string | null | undefined {
+  if (typeof value === "string" && IMAGE_DATA_URL.test(value.trim())) return value.trim();
+  return asUrl(value);
 }
 
 function asText(value: unknown, max: number): string | undefined {
@@ -148,8 +156,8 @@ export function parseBranding(raw: unknown): Branding {
   return {
     name: asText(input.name, 60) ?? defaultBranding.name,
     tagline: asText(input.tagline, 80) ?? defaultBranding.tagline,
-    logoUrl: pick(asUrl(input.logoUrl), defaultBranding.logoUrl),
-    markUrl: pick(asUrl(input.markUrl), defaultBranding.markUrl),
+    logoUrl: pick(asImageUrl(input.logoUrl), defaultBranding.logoUrl),
+    markUrl: pick(asImageUrl(input.markUrl), defaultBranding.markUrl),
     scheme: input.scheme === "light" ? "light" : "dark",
     colors,
     corners: input.corners === "sharp" || input.corners === "round" ? input.corners : "soft",
@@ -193,22 +201,55 @@ export function applyBranding(next: Branding, root: HTMLElement = document.docum
   }
 }
 
+/** The raw branding.json last loaded, so Settings can preview its changes on top of it. */
+let fileSource: Record<string, unknown> = {};
+
+export function brandingFileSource(): Record<string, unknown> {
+  return fileSource;
+}
+
+const NESTED = ["colors", "landing", "footer"] as const;
+
 /**
- * Fetch /branding/branding.json. A missing file, an HTML fallback page, bad
- * JSON or a slow answer all mean "use the defaults": branding must never stop
- * the app from starting.
+ * Lay `over` (branding set in Settings) on `base` (branding.json): fields of
+ * `over` win, and colors, landing and footer are merged field by field.
  */
-export async function loadBranding(timeoutMs = 1500): Promise<Branding> {
-  try {
-    const response = await fetch("/branding/branding.json", {
-      cache: "no-cache",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) {
-      return defaultBranding;
-    }
-    return parseBranding(await response.json());
-  } catch {
-    return defaultBranding;
+export function mergeBrandingSources(base: unknown, over: unknown): Record<string, unknown> {
+  const left = asObject(base);
+  const right = asObject(over);
+  const merged: Record<string, unknown> = { ...left, ...right };
+  for (const key of NESTED) {
+    if (key in left || key in right) merged[key] = { ...asObject(left[key]), ...asObject(right[key]) };
   }
+  return merged;
+}
+
+/** A JSON object from `url`, or undefined for anything else (missing, HTML, slow, bad JSON). */
+async function fetchJsonObject(url: string, timeoutMs: number): Promise<Record<string, unknown> | undefined> {
+  try {
+    const response = await fetch(url, { cache: "no-cache", signal: AbortSignal.timeout(timeoutMs) });
+    if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) return undefined;
+    const body: unknown = await response.json();
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Load the branding: /branding/branding.json from the dashboard's own origin
+ * and, when `apiBase` is given, what an admin set in Settings > Branding
+ * (GET /api/branding), which wins field by field. Both are fetched at once.
+ * A missing file, an HTML fallback page, bad JSON or a slow answer all mean
+ * "use the defaults": branding must never stop the app from starting.
+ */
+export async function loadBranding(timeoutMs = 1500, apiBase: string | null = null): Promise<Branding> {
+  const [file, api] = await Promise.all([
+    fetchJsonObject("/branding/branding.json", timeoutMs),
+    apiBase ? fetchJsonObject(`${apiBase.replace(/\/+$/, "")}/api/branding`, timeoutMs) : Promise.resolve(undefined),
+  ]);
+  fileSource = file ?? {};
+  const stored = asObject(api?.branding);
+  if (!file && Object.keys(stored).length === 0) return defaultBranding;
+  return parseBranding(mergeBrandingSources(fileSource, stored));
 }

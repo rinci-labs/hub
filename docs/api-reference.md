@@ -175,6 +175,7 @@ and `request-password-reset` need a Turnstile token in the
 | DELETE | `/api/auth/api-keys/:id` | `user`; key owner or tenant admin | Revoke a key. | [Authentication](authentication.md#revoke-a-key) |
 | POST | `/api/auth/register` | any credential of a tenant admin (no scope) | Add a new user as member and issue them a key. | [Authentication](authentication.md#add-a-user-and-issue-a-key-in-one-step) |
 | GET | `/api/auth/config` | none | Sign-in options for this install: methods, sign-up, first-run setup, Turnstile site key. | [Authentication](authentication.md#sign-in-settings) |
+| GET | `/api/branding` | none | Branding set in Settings > Branding (`{}` when none). The dashboard reads it before its first render. | [Branding](branding.md#settings-in-the-dashboard) |
 
 ### Settings
 
@@ -185,6 +186,8 @@ scope); others get `403 Platform admin access required`.
 | --- | --- | --- | --- | --- |
 | GET | `/api/settings/auth` | platform admin | Sign-in settings: `settings` (stored, or env defaults), `effective` (after missing keys switch Google, GitHub and Turnstile off), `integrations` (which keys are set) and `defaults` (from env). | [Authentication](authentication.md#sign-in-settings) |
 | PUT | `/api/settings/auth` | platform admin | Change sign-in settings. Send only the fields to change. Answers like `GET`. `400` if no sign-in method would remain. | [Authentication](authentication.md#sign-in-settings) |
+| GET | `/api/settings/branding` | platform admin | Branding set in the dashboard, and `updatedAt`. | [Branding](branding.md#settings-in-the-dashboard) |
+| PUT | `/api/settings/branding` | platform admin | Replace it; `{}` resets. Same shape as `branding.json` without `footer`; images may be data URLs up to 256 KB. | [Branding](branding.md#settings-in-the-dashboard) |
 
 ```bash
 curl -X PUT "$HUB_URL/api/settings/auth" \

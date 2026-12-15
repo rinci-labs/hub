@@ -361,6 +361,8 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
     authSettings: async () => {
       throw new Error("not stubbed");
     },
+    brandingSettings: async () => ({ branding: {}, updatedAt: null }),
+    updateBrandingSettings: async () => ({ branding: {}, updatedAt: null }),
     updateAuthSettings: async () => {
       throw new Error("not stubbed");
     },

@@ -1,9 +1,56 @@
 # Branding
 
 Change the dashboard's name, logo, colours, corners and landing page without
-rebuilding anything. The dashboard reads one file, `branding.json`, every
-time a page loads. The code is `apps/dashboard/src/branding.ts`; the example
-file is `branding/branding.example.json`.
+rebuilding anything, in one of two ways:
+
+- **In the dashboard:** Settings > Branding, for platform admins. See
+  [Settings in the dashboard](#settings-in-the-dashboard).
+- **With a file:** `branding.json` on the web server, read every time a page
+  loads. The example file is `branding/branding.example.json`.
+
+Both can be used together: what is set in Settings wins, field by field, over
+the file, and the file wins over the built-in defaults. The code is
+`apps/dashboard/src/branding.ts`.
+
+## Settings in the dashboard
+
+Settings > Branding (platform admins, signed in) sets:
+
+| Field | Notes |
+| --- | --- |
+| Name | Tab title, sidebar and sign-in page. 60 characters. |
+| Tagline | Under the name in the sidebar. 80 characters. |
+| Icon | Square image for the sidebar, header and browser tab (`markUrl`). |
+| Logo | Wide image for the sign-in page (`logoUrl`). |
+| Accent colour | `colors.signal`: buttons, links and highlights. Hex. |
+| Landing page | Show it to signed-out visitors, hide it (open on sign-in), or follow the default. |
+| Corners | Sharp, soft or round, or the default. |
+
+Images are uploaded in the browser and stored in the database as data URLs:
+PNG, JPEG, WebP, GIF or SVG, up to 256 KB each. An empty field, or **Use
+default**, follows `branding.json` or the built-in default. A preview shows
+the result before saving. Saving reloads the page so every part of the
+dashboard uses the new look. **Reset all** removes everything set here.
+
+How it works:
+
+1. The value is stored in the `platform_settings` table under the key
+   `branding`. `PUT /api/settings/branding` replaces it as a whole.
+2. `GET /api/branding` serves it to everyone, without sign-in, because the
+   sign-in page needs it. It holds nothing secret.
+3. Before the first render, the dashboard fetches `/branding/branding.json`
+   and `GET /api/branding` at the same time, each with a 1.5 second timeout,
+   and lays the API value over the file. If the API does not answer, the
+   file and the defaults are used.
+
+The API accepts the fields of `branding.json` except `footer`; Settings shows
+the ones in the table above, and keeps the others that were set through the
+API. Image URLs may also be `https` URLs or paths on the dashboard's site.
+Values that fail the checks (a non-image data URL, a colour with other CSS in
+it) answer `400`. The dashboard checks them again before use.
+
+This does not change the names in emails or the OpenAPI title; see
+[Fixed in code](#fixed-in-code).
 
 Some names and texts are fixed when the image is built, or in the API code.
 They are listed at the end: [Fixed at build time](#fixed-at-build-time) and
@@ -44,9 +91,11 @@ example), so `git pull` never overwrites them.
 - **URLs** (`logoUrl`, `markUrl`, `footer.url`, `footer.sourceUrl`) must be
   either a path on the same site that starts with a single `/` (for example
   `/branding/logo.svg`), or an absolute `http://` or `https://` URL.
-  Anything else is ignored: protocol-relative `//host` URLs, `javascript:`
-  and `data:` URLs, and values containing a backslash, whitespace or
-  control characters.
+  `logoUrl` and `markUrl` may also be a base64 image data URL
+  (`data:image/png;base64,...`; PNG, JPEG, WebP, GIF or SVG), which is how
+  Settings stores uploads. Anything else is ignored: protocol-relative
+  `//host` URLs, `javascript:` URLs, other `data:` URLs, and values
+  containing a backslash, whitespace or control characters.
 - **`null`** hides a URL-type field or the footer label (where the table
   says so). It is different from leaving the field out, which keeps the
   default.
