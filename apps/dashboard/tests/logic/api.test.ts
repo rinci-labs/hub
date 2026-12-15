@@ -382,6 +382,11 @@ const cases: Case[] = [
   },
   { name: "templateLibrary", call: (c) => c.templateLibrary(), method: "GET", path: "templates/library" },
   { name: "copyLibraryTemplate", call: (c) => c.copyLibraryTemplate("receipt"), method: "POST", path: "templates/library/receipt" },
+  { name: "moveEmailTemplate", call: (c) => c.moveEmailTemplate("tpl_1", null), method: "PATCH", path: "templates/tpl_1", body: { folderId: null } },
+  { name: "templateFolders", call: (c) => c.templateFolders(), method: "GET", path: "template-folders" },
+  { name: "createTemplateFolder", call: (c) => c.createTemplateFolder("Billing"), method: "POST", path: "template-folders", body: { name: "Billing" } },
+  { name: "renameTemplateFolder", call: (c) => c.renameTemplateFolder("fld_1", "Billing"), method: "PATCH", path: "template-folders/fld_1", body: { name: "Billing" } },
+  { name: "removeTemplateFolder", call: (c) => c.removeTemplateFolder("fld_1"), method: "DELETE", path: "template-folders/fld_1" },
   {
     name: "runWorkflow()",
     call: (c) => c.runWorkflow("wf_1", { a: 1 }),

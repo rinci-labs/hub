@@ -344,6 +344,17 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
     renderEmailTemplate: async () => ({ subject: "", html: "", text: "", missing: [] }),
     previewEmailTemplate: async () => ({ subject: "", html: "", text: "", missing: [] }),
     templateLibrary: async () => ({ templates: [] }),
+    moveEmailTemplate: async () => {
+      throw new Error("not stubbed");
+    },
+    templateFolders: async () => ({ folders: [] }),
+    createTemplateFolder: async () => {
+      throw new Error("not stubbed");
+    },
+    renameTemplateFolder: async () => {
+      throw new Error("not stubbed");
+    },
+    removeTemplateFolder: async () => ({ deleted: true as const }),
     copyLibraryTemplate: async () => {
       throw new Error("not stubbed");
     },

@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { screen, waitFor, within } from "@testing-library/react";
 
-import type { EmailTemplate, LibraryTemplate, RenderedTemplate, TemplatePreviewInput } from "@/api";
+import type { EmailTemplate, LibraryTemplate, RenderedTemplate, TemplateFolder, TemplatePreviewInput } from "@/api";
 import { TemplatesPage } from "@/dashboard/templates-page";
-import { sampleValues, slugFromName, templateCurl, undeclaredVariables } from "@/lib/email-templates";
+import {
+  ALL_TEMPLATES,
+  UNFILED_TEMPLATES,
+  filterTemplates,
+  sampleValues,
+  slugFromName,
+  templateCurl,
+  undeclaredVariables,
+} from "@/lib/email-templates";
 import {
   adminSession,
   apiKeySession,
@@ -29,6 +37,7 @@ quietQueryErrors();
 function template(overrides: Partial<EmailTemplate> = {}): EmailTemplate {
   return {
     id: "tpl-1",
+    folderId: null,
     slug: "welcome",
     name: "Welcome",
     description: "Greets new users",
@@ -72,6 +81,17 @@ function rendered(overrides: Partial<RenderedTemplate> = {}): RenderedTemplate {
   return { subject: "Welcome Ada", html: "<p>Hi Ada</p>", text: "Hi Ada", missing: [], ...overrides };
 }
 
+function folder(overrides: Partial<TemplateFolder> = {}): TemplateFolder {
+  return {
+    id: "fld-1",
+    name: "Onboarding",
+    templateCount: 1,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 const LIST = "Email templates";
 let fake: FakeClient;
 
@@ -81,6 +101,7 @@ beforeEach(() => {
   fake.mocks.previewEmailTemplate.mockResolvedValue(rendered());
   fake.mocks.templateLibrary.mockResolvedValue({ templates: library });
   fake.mocks.tenantProviders.mockResolvedValue({ providers: [] });
+  fake.mocks.templateFolders.mockResolvedValue({ folders: [] });
 });
 
 function renderTemplates(session = adminSession()) {
@@ -168,6 +189,137 @@ describe("TemplatesPage: list", () => {
     const dialog = await findDialog("Delete Welcome?");
     await user.click(within(dialog).getByRole("button", { name: "Delete template" }));
     await waitFor(() => expect(fake.mocks.removeEmailTemplate).toHaveBeenCalledWith("tpl-1"));
+  });
+});
+
+describe("TemplatesPage: folders", () => {
+  const nav = () => screen.getByRole("navigation", { name: "Template folders" });
+
+  beforeEach(() => {
+    fake.mocks.emailTemplates.mockResolvedValue({
+      templates: [
+        template(),
+        template({ id: "tpl-2", slug: "receipt", name: "Receipt", description: "Payment", folderId: "fld-2" }),
+        template({ id: "tpl-3", slug: "reset", name: "Password reset", description: null, folderId: "fld-1" }),
+      ],
+    });
+    fake.mocks.templateFolders.mockResolvedValue({
+      folders: [folder(), folder({ id: "fld-2", name: "Billing" })],
+    });
+  });
+
+  it("lists folders with counts and filters the table by folder and search", async () => {
+    const { user } = renderTemplates();
+    await findTable(LIST);
+    await within(nav()).findByRole("button", { name: /Billing/ });
+    const labels = within(nav())
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(labels).toEqual(["All templates3", "No folder1", "Onboarding1", "Billing1"]);
+    expect(rowTexts(LIST)).toHaveLength(3);
+
+    await user.click(within(nav()).getByRole("button", { name: /Onboarding/ }));
+    expect(within(nav()).getByRole("button", { name: /Onboarding/ }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByTestId("folder-heading").textContent).toBe("Onboarding1");
+    expect(rowTexts(LIST).join()).toContain("Password reset");
+    expect(rowTexts(LIST)).toHaveLength(1);
+
+    await user.click(within(nav()).getByRole("button", { name: /No folder/ }));
+    expect(rowTexts(LIST)[0]).toContain("Welcome");
+
+    await user.click(within(nav()).getByRole("button", { name: /All templates/ }));
+    await user.type(screen.getByRole("searchbox", { name: "Search templates" }), "pay");
+    expect(rowTexts(LIST)).toHaveLength(1);
+    expect(rowTexts(LIST)[0]).toContain("Receipt");
+    await user.type(screen.getByRole("searchbox", { name: "Search templates" }), "zzz");
+    expect(await screen.findByText("No matching templates")).toBeTruthy();
+  });
+
+  it("creates a folder and opens it", async () => {
+    fake.mocks.createTemplateFolder.mockResolvedValue(folder({ id: "fld-3", name: "Alerts", templateCount: 0 }));
+    const { user } = renderTemplates();
+    await findTable(LIST);
+    await user.click(screen.getByRole("button", { name: "New folder" }));
+    const dialog = await findDialog("New folder");
+    await user.type(within(dialog).getByLabelText(/^Name/), "  Alerts ");
+    fake.mocks.templateFolders.mockResolvedValue({ folders: [folder(), folder({ id: "fld-3", name: "Alerts" })] });
+    await user.click(within(dialog).getByRole("button", { name: "Create folder" }));
+    await waitFor(() => expect(fake.mocks.createTemplateFolder).toHaveBeenCalledWith("Alerts"));
+    await waitForNoDialog();
+    await waitFor(() => expect(screen.getByTestId("folder-heading").textContent).toBe("Alerts0"));
+    expect(await screen.findByText("This folder is empty")).toBeTruthy();
+  });
+
+  it("moves a template to another folder", async () => {
+    fake.mocks.moveEmailTemplate.mockResolvedValue(template({ folderId: "fld-2" }));
+    const { user } = renderTemplates();
+    await findTable(LIST);
+    await pickRowAction(user, LIST, "Welcome", "Move to folder");
+    const dialog = await findDialog("Move Welcome");
+    const submit = within(dialog).getByRole("button", { name: "Move" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await pickOption(user, "Folder", "Billing", dialog);
+    await user.click(submit);
+    await waitFor(() => expect(fake.mocks.moveEmailTemplate).toHaveBeenCalledWith("tpl-1", "fld-2"));
+    await waitForNoDialog();
+  });
+
+  it("renames and deletes the open folder, keeping its templates", async () => {
+    fake.mocks.renameTemplateFolder.mockResolvedValue(folder({ name: "Welcome flow" }));
+    fake.mocks.removeTemplateFolder.mockResolvedValue({ deleted: true });
+    const { user } = renderTemplates();
+    await findTable(LIST);
+    await user.click(await within(nav()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    const rename = await findDialog("Rename Onboarding");
+    const name = within(rename).getByLabelText(/^Name/);
+    await user.clear(name);
+    await user.type(name, "Welcome flow");
+    await user.click(within(rename).getByRole("button", { name: "Rename folder" }));
+    await waitFor(() => expect(fake.mocks.renameTemplateFolder).toHaveBeenCalledWith("fld-1", "Welcome flow"));
+    await waitForNoDialog();
+
+    await user.click(screen.getByRole("button", { name: "Delete folder" }));
+    const confirmDialog = await findDialog("Delete the folder Onboarding?");
+    expect(within(confirmDialog).getByText(/Its template is kept and moved to No folder/)).toBeTruthy();
+    await user.click(within(confirmDialog).getByRole("button", { name: "Delete folder" }));
+    await waitFor(() => expect(fake.mocks.removeTemplateFolder).toHaveBeenCalledWith("fld-1"));
+    await waitFor(() => expect(screen.getByTestId("folder-heading").textContent).toContain("All templates"));
+  });
+
+  it("puts a library copy and a new blank template in the open folder", async () => {
+    fake.mocks.copyLibraryTemplate.mockResolvedValue(template({ id: "tpl-9", slug: "receipt-2", name: "Receipt" }));
+    fake.mocks.moveEmailTemplate.mockResolvedValue(template({ id: "tpl-9", slug: "receipt-2", name: "Receipt", folderId: "fld-2" }));
+    const { user } = renderTemplates();
+    await findTable(LIST);
+    await user.click(await within(nav()).findByRole("button", { name: /Billing/ }));
+    await user.click(screen.getByRole("button", { name: "New template" }));
+    let dialog = await findDialog("New template");
+    await user.click(await within(dialog).findByRole("button", { name: /Receipt/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Copy template" }));
+    await waitFor(() => expect(fake.mocks.moveEmailTemplate).toHaveBeenCalledWith("tpl-9", "fld-2"));
+    await screen.findByRole("heading", { name: "Edit Receipt" });
+
+    await user.click(screen.getAllByRole("button", { name: /All templates/ })[0]!);
+    await findTable(LIST);
+    await user.click(screen.getByRole("button", { name: "New template" }));
+    dialog = await findDialog("New template");
+    await user.click(within(dialog).getByRole("radio", { name: "Blank" }));
+    await user.click(within(dialog).getByRole("button", { name: "Start blank" }));
+    await screen.findByRole("heading", { name: "New template" });
+    expect(screen.getByRole("button", { name: /^Folder/ }).textContent).toContain("Billing");
+  });
+
+  it("hides folder management from members", async () => {
+    renderTemplates(memberSession());
+    await findTable(LIST);
+    await within(nav()).findByRole("button", { name: /Billing/ });
+    expectAbsent(screen.queryByRole("button", { name: "New folder" }));
+    await within(nav())
+      .findByRole("button", { name: /Onboarding/ })
+      .then((button) => button.click());
+    await waitFor(() => expect(screen.getByTestId("folder-heading").textContent).toBe("Onboarding1"));
+    expectAbsent(screen.queryByRole("button", { name: "Rename" }));
   });
 });
 
@@ -356,6 +508,20 @@ describe("TemplatesPage: send test", () => {
     await user.click(within(dialog).getByRole("button", { name: "Send test" }));
     expect(await within(dialog).findByText("Variables must be a JSON object")).toBeTruthy();
     expect(fake.mocks.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("filterTemplates", () => {
+  const rows = [
+    { folderId: null, name: "Welcome", slug: "welcome", description: "Greets new users" },
+    { folderId: "a", name: "Receipt", slug: "receipt", description: null },
+  ];
+  it("filters by folder and by every word of the query", () => {
+    expect(filterTemplates(rows, ALL_TEMPLATES, "")).toHaveLength(2);
+    expect(filterTemplates(rows, UNFILED_TEMPLATES, "").map((row) => row.slug)).toEqual(["welcome"]);
+    expect(filterTemplates(rows, "a", "").map((row) => row.slug)).toEqual(["receipt"]);
+    expect(filterTemplates(rows, ALL_TEMPLATES, "NEW greets").map((row) => row.slug)).toEqual(["welcome"]);
+    expect(filterTemplates(rows, ALL_TEMPLATES, "new receipt")).toEqual([]);
   });
 });
 

@@ -16,7 +16,12 @@ import {
   TemplateRenderError,
   type TemplateContent,
 } from "../src/modules/templates/render";
-import { EmailTemplateRepository, type DbEmailTemplate } from "../src/modules/templates/repository";
+import {
+  EmailTemplateFolderRepository,
+  EmailTemplateRepository,
+  type DbEmailTemplate,
+  type DbEmailTemplateFolder,
+} from "../src/modules/templates/repository";
 import { validateDefinition } from "../src/modules/workflows/definition";
 import { createStepExecutors } from "../src/modules/workflows/steps";
 
@@ -183,11 +188,13 @@ describe("template renderer", () => {
 
 let caller: AuthContext;
 let table: DbEmailTemplate[] = [];
+let folders: DbEmailTemplateFolder[] = [];
 let sent: Array<{ data: RenderedSendBody; jobId?: string }> = [];
 let events: Array<Parameters<typeof AuthRepository.recordEmailEvent>[0]> = [];
 
 const original = {
   repo: { ...EmailTemplateRepository },
+  folderRepo: { ...EmailTemplateFolderRepository },
   authenticate: AuthManager.authenticate,
   recordUsage: AuthRepository.recordUsage,
   recordLog: AuthRepository.recordLog,
@@ -215,6 +222,7 @@ function seed(input: Partial<DbEmailTemplate> = {}): DbEmailTemplate {
   const row: DbEmailTemplate = {
     id: crypto.randomUUID(),
     tenantId: TENANT,
+    folderId: null,
     slug: "welcome",
     name: "Welcome",
     description: null,
@@ -229,6 +237,19 @@ function seed(input: Partial<DbEmailTemplate> = {}): DbEmailTemplate {
     ...input,
   };
   table.push(row);
+  return row;
+}
+
+function seedFolder(input: Partial<DbEmailTemplateFolder> = {}): DbEmailTemplateFolder {
+  const row: DbEmailTemplateFolder = {
+    id: crypto.randomUUID(),
+    tenantId: TENANT,
+    name: "Onboarding",
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
+    ...input,
+  };
+  folders.push(row);
   return row;
 }
 
@@ -277,6 +298,38 @@ beforeAll(() => {
     Object.assign(row, patch, { updatedBy, version: row.version + 1, updatedAt: new Date() });
     return row;
   };
+  EmailTemplateRepository.move = async (tenantId, id, folderId) => {
+    const row = table.find((item) => item.tenantId === tenantId && item.id === id);
+    if (!row) return null;
+    row.folderId = folderId;
+    return row;
+  };
+  EmailTemplateFolderRepository.list = async (tenantId) =>
+    folders
+      .filter((row) => row.tenantId === tenantId)
+      .map((row) => ({ ...row, templateCount: table.filter((item) => item.folderId === row.id).length }));
+  EmailTemplateFolderRepository.find = async (tenantId, id) =>
+    folders.find((row) => row.tenantId === tenantId && row.id === id) ?? null;
+  EmailTemplateFolderRepository.count = async (tenantId) => folders.filter((row) => row.tenantId === tenantId).length;
+  EmailTemplateFolderRepository.create = async (tenantId, name) => {
+    if (folders.some((row) => row.tenantId === tenantId && row.name === name)) throw uniqueViolation();
+    return seedFolder({ tenantId, name });
+  };
+  EmailTemplateFolderRepository.rename = async (tenantId, id, name) => {
+    const row = folders.find((item) => item.tenantId === tenantId && item.id === id);
+    if (!row) return null;
+    if (folders.some((item) => item !== row && item.tenantId === tenantId && item.name === name)) throw uniqueViolation();
+    row.name = name;
+    return row;
+  };
+  EmailTemplateFolderRepository.remove = async (tenantId, id) => {
+    const row = folders.find((item) => item.tenantId === tenantId && item.id === id);
+    if (!row) return false;
+    folders = folders.filter((item) => item !== row);
+    // ON DELETE SET NULL
+    for (const template of table) if (template.folderId === id) template.folderId = null;
+    return true;
+  };
   EmailTemplateRepository.remove = async (tenantId, id) => {
     const before = table.length;
     table = table.filter((row) => !(row.tenantId === tenantId && row.id === id));
@@ -287,6 +340,7 @@ beforeAll(() => {
 afterAll(() => {
   useRedisClientForTests(undefined);
   Object.assign(EmailTemplateRepository, original.repo);
+  Object.assign(EmailTemplateFolderRepository, original.folderRepo);
   AuthManager.authenticate = original.authenticate;
   AuthRepository.recordUsage = original.recordUsage;
   AuthRepository.recordLog = original.recordLog;
@@ -296,6 +350,7 @@ afterAll(() => {
 
 beforeEach(() => {
   table = [];
+  folders = [];
   sent = [];
   events = [];
   caller = as("admin");
@@ -403,6 +458,99 @@ describe("template CRUD", () => {
     expect((await call("POST", "/templates", newTemplate)).status).toBe(200);
     caller = as("member", ["*"], "service_key", TENANT, "service");
     expect((await call("DELETE", `/templates/${row.id}`)).status).toBe(200);
+  });
+});
+
+describe("template folders", () => {
+  it("creates, lists with counts, renames and keeps names unique per tenant", async () => {
+    seedFolder({ tenantId: OTHER_TENANT, name: "Theirs" });
+    const created = await call("POST", "/template-folders", { name: "  Billing  " });
+    expect(created.status).toBe(200);
+    const folder = (await created.json()) as { id: string; name: string; templateCount: number };
+    expect(folder).toMatchObject({ name: "Billing", templateCount: 0 });
+    seed({ folderId: folder.id });
+    expect((await call("POST", "/template-folders", { name: "Billing" })).status).toBe(409);
+    expect((await call("POST", "/template-folders", { name: "Theirs" })).status).toBe(200);
+    expect((await call("POST", "/template-folders", { name: " " })).status).toBe(400);
+
+    const list = (await (await call("GET", "/template-folders")).json()) as {
+      folders: Array<{ name: string; templateCount: number }>;
+    };
+    expect(list.folders.map((item) => [item.name, item.templateCount])).toEqual([
+      ["Billing", 1],
+      ["Theirs", 0],
+    ]);
+
+    const renamed = await call("PATCH", `/template-folders/${folder.id}`, { name: "Payments" });
+    expect(await renamed.json()).toMatchObject({ name: "Payments", templateCount: 1 });
+    expect((await call("PATCH", `/template-folders/${folder.id}`, { name: "Theirs" })).status).toBe(409);
+  });
+
+  it("deletes a folder and keeps its templates, out of any folder", async () => {
+    const folder = seedFolder();
+    const row = seed({ folderId: folder.id });
+    expect((await call("DELETE", `/template-folders/${folder.id}`)).status).toBe(200);
+    expect(row.folderId).toBeNull();
+    expect(table).toHaveLength(1);
+    expect((await call("DELETE", `/template-folders/${folder.id}`)).status).toBe(404);
+  });
+
+  it("does not touch another tenant's folder and limits the folder count", async () => {
+    const theirs = seedFolder({ tenantId: OTHER_TENANT });
+    expect((await call("PATCH", `/template-folders/${theirs.id}`, { name: "x" })).status).toBe(404);
+    expect((await call("DELETE", `/template-folders/${theirs.id}`)).status).toBe(404);
+    expect((await call("PATCH", "/template-folders/not-a-uuid", { name: "x" })).status).toBe(404);
+    expect(theirs.name).toBe("Onboarding");
+    for (let i = 0; i < 200; i += 1) seedFolder({ name: `f${i}` });
+    expect((await call("POST", "/template-folders", { name: "one more" })).status).toBe(409);
+  });
+
+  it("creates and moves templates into folders of the tenant only, without a new version", async () => {
+    const folder = seedFolder();
+    const theirs = seedFolder({ tenantId: OTHER_TENANT });
+    const created = (await (await call("POST", "/templates", { ...newTemplate, folderId: folder.id })).json()) as {
+      id: string;
+      folderId: string;
+    };
+    expect(created.folderId).toBe(folder.id);
+    expect((await call("POST", "/templates", { ...newTemplate, slug: "x", folderId: theirs.id })).status).toBe(400);
+    expect((await call("POST", "/templates", { ...newTemplate, slug: "y", folderId: "nope" })).status).toBe(400);
+
+    const row = seed({ version: 3 });
+    const updatedAt = row.updatedAt;
+    const moved = (await (await call("PATCH", `/templates/${row.id}`, { folderId: folder.id })).json()) as {
+      folderId: string;
+      version: number;
+    };
+    expect(moved).toMatchObject({ folderId: folder.id, version: 3 });
+    expect(row.updatedAt).toBe(updatedAt);
+    expect((await call("PATCH", `/templates/${row.id}`, { folderId: theirs.id })).status).toBe(400);
+    expect(row.folderId).toBe(folder.id);
+
+    const out = (await (await call("PATCH", `/templates/${row.id}`, { folderId: null })).json()) as { folderId: null };
+    expect(out.folderId).toBeNull();
+    // A move with a content change is a normal update.
+    const both = (await (await call("PATCH", `/templates/${row.id}`, { folderId: folder.id, name: "Renamed" })).json()) as {
+      folderId: string;
+      version: number;
+    };
+    expect(both).toMatchObject({ folderId: folder.id, version: 4 });
+
+    const copy = (await (await call("POST", `/templates/${row.id}/duplicate`)).json()) as { folderId: string };
+    expect(copy.folderId).toBe(folder.id);
+  });
+
+  it("lets members read folders, but only admins change them", async () => {
+    const folder = seedFolder();
+    const row = seed();
+    caller = as("member");
+    expect((await call("GET", "/template-folders")).status).toBe(200);
+    expect((await call("POST", "/template-folders", { name: "x" })).status).toBe(403);
+    expect((await call("PATCH", `/template-folders/${folder.id}`, { name: "x" })).status).toBe(403);
+    expect((await call("DELETE", `/template-folders/${folder.id}`)).status).toBe(403);
+    expect((await call("PATCH", `/templates/${row.id}`, { folderId: folder.id })).status).toBe(403);
+    caller = as("owner", ["ai:invoke"], "api_key");
+    expect((await call("GET", "/template-folders")).status).toBe(403);
   });
 });
 

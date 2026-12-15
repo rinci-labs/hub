@@ -272,13 +272,17 @@ and `500` when the tunnel token file cannot be written.
 | GET | `/api/templates` | read | List templates. | [Email templates](email-templates.md#routes) |
 | POST | `/api/templates` | change | Create a template. | [Email templates](email-templates.md#create) |
 | GET | `/api/templates/:idOrSlug` | read | One template. | [Email templates](email-templates.md#routes) |
-| PATCH | `/api/templates/:id` | change | Update; `version` goes up by one. | [Email templates](email-templates.md#routes) |
+| PATCH | `/api/templates/:id` | change | Update; `version` goes up by one (not for a move alone). | [Email templates](email-templates.md#routes) |
 | DELETE | `/api/templates/:id` | change | Delete a template. | [Email templates](email-templates.md#routes) |
 | POST | `/api/templates/:id/duplicate` | change | Copy under a new slug. | [Email templates](email-templates.md#routes) |
 | POST | `/api/templates/:idOrSlug/render` | read | Render with variables; `422` when required ones are missing. | [Email templates](email-templates.md#render) |
 | POST | `/api/templates/preview` | read | Render unsaved content. | [Email templates](email-templates.md#preview) |
 | GET | `/api/templates/library` | read | Starter templates (not stored). | [Email templates](email-templates.md#starter-library) |
 | POST | `/api/templates/library/:key` | change | Copy a starter template into the tenant. | [Email templates](email-templates.md#starter-library) |
+| GET | `/api/template-folders` | read | Folders with template counts. | [Email templates](email-templates.md#folders) |
+| POST | `/api/template-folders` | change | Create a folder. | [Email templates](email-templates.md#folders) |
+| PATCH | `/api/template-folders/:id` | change | Rename a folder. | [Email templates](email-templates.md#folders) |
+| DELETE | `/api/template-folders/:id` | change | Delete a folder; its templates are kept. | [Email templates](email-templates.md#folders) |
 
 ### Tasks
 

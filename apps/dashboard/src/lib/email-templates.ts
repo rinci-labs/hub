@@ -1,4 +1,4 @@
-import type { TemplateVariable } from "../api";
+import type { EmailTemplate, TemplateVariable } from "../api";
 
 /** The API's slug rule: lowercase letters, digits and dashes, 1 to 64 long. */
 export const TEMPLATE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -86,4 +86,29 @@ export function templateCurl(apiBase: string, slug: string, variables: Record<st
     // Shell single quotes: close, escape, reopen.
     `  -d '${body.replace(/'/g, "'\\''")}'`,
   ].join("\n");
+}
+
+/** Folder filter: every template. */
+export const ALL_TEMPLATES = "all";
+/** Folder filter: templates in no folder. */
+export const UNFILED_TEMPLATES = "unfiled";
+
+/**
+ * Templates in `folder` (a folder id, ALL_TEMPLATES or UNFILED_TEMPLATES)
+ * whose name, slug or description contains every word of `query`, ignoring
+ * case.
+ */
+export function filterTemplates<T extends Pick<EmailTemplate, "folderId" | "name" | "slug" | "description">>(
+  templates: T[],
+  folder: string,
+  query: string,
+): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return templates.filter((template) => {
+    if (folder === UNFILED_TEMPLATES ? template.folderId : folder !== ALL_TEMPLATES && template.folderId !== folder) {
+      return false;
+    }
+    const haystack = `${template.name} ${template.slug} ${template.description ?? ""}`.toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  });
 }

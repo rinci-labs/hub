@@ -6,14 +6,24 @@ import type { AuthContext, AuthTenant } from "../auth/types";
 import { requireTenantRole } from "../tenants/policy";
 import { libraryTemplate, TEMPLATE_LIBRARY } from "./library";
 import { checkTemplate, renderTemplate, sampleValues, TemplateRenderError, type TemplateContent } from "./render";
-import { EmailTemplateRepository, type DbEmailTemplate, type EmailTemplateFields } from "./repository";
+import {
+  EmailTemplateFolderRepository,
+  EmailTemplateRepository,
+  type DbEmailTemplate,
+  type DbFolderWithCount,
+  type EmailTemplateFields,
+} from "./repository";
 import type { TemplateModel } from "./schema";
 
 const MAX_SLUG = 64;
 
+/** Folders per tenant. */
+export const MAX_TEMPLATE_FOLDERS = 200;
+
 export function toTemplateResponse(row: DbEmailTemplate): TemplateModel["template"] {
   return {
     id: row.id,
+    folderId: row.folderId ?? null,
     slug: row.slug,
     name: row.name,
     description: row.description,
@@ -26,6 +36,24 @@ export function toTemplateResponse(row: DbEmailTemplate): TemplateModel["templat
     updatedAt: row.updatedAt.toISOString(),
     updatedBy: row.updatedBy,
   };
+}
+
+export function toFolderResponse(row: DbFolderWithCount): TemplateModel["folder"] {
+  return {
+    id: row.id,
+    name: row.name,
+    templateCount: row.templateCount,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** Null stays null; an id must name a folder of this tenant. */
+async function checkFolder(tenantId: string, folderId: string | null | undefined): Promise<string | null> {
+  if (!folderId) return null;
+  const folder = await EmailTemplateFolderRepository.find(tenantId, folderId);
+  if (!folder) throw ErrorResponses.validationError("Folder not found in this tenant");
+  return folder.id;
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -126,6 +154,7 @@ export const TemplateService = {
   async create(auth: AuthContext, input: TemplateModel["createBody"]): Promise<TemplateModel["template"]> {
     const tenant = requireTemplateWriter(auth);
     const fields: EmailTemplateFields = {
+      folderId: await checkFolder(tenant.id, input.folderId),
       slug: input.slug,
       name: input.name,
       description: input.description || null,
@@ -144,7 +173,18 @@ export const TemplateService = {
     const tenant = requireTemplateWriter(auth);
     const current = await EmailTemplateRepository.find(tenant.id, id);
     if (!current) throw ErrorResponses.notFound("Template");
+    const folderId = input.folderId !== undefined ? await checkFolder(tenant.id, input.folderId) : undefined;
+    const contentChanged = Object.entries(input).some(([key, value]) => key !== "folderId" && value !== undefined);
+    if (!contentChanged) {
+      // Only a move (or nothing): the content, version and updatedAt stay.
+      if (folderId === undefined || folderId === current.folderId) return toTemplateResponse(current);
+      const moved = await EmailTemplateRepository.move(tenant.id, current.id, folderId);
+      if (!moved) throw ErrorResponses.notFound("Template");
+      await audit(auth, tenant.id, "moved", { templateId: moved.id, folderId });
+      return toTemplateResponse(moved);
+    }
     const patch: Partial<EmailTemplateFields> = {
+      ...(folderId !== undefined ? { folderId } : {}),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.description !== undefined ? { description: input.description || null } : {}),
@@ -184,6 +224,7 @@ export const TemplateService = {
     const source = await EmailTemplateRepository.find(tenant.id, id);
     if (!source) throw ErrorResponses.notFound("Template");
     const row = await insert(auth, tenant.id, {
+      folderId: source.folderId ?? null,
       slug: await freeSlug(tenant.id, `${source.slug}-copy`),
       name: `${source.name} (copy)`.slice(0, 200),
       description: source.description,
@@ -230,6 +271,7 @@ export const TemplateService = {
     const source = libraryTemplate(key);
     if (!source) throw ErrorResponses.notFound("Library template");
     const row = await insert(auth, tenant.id, {
+      folderId: null,
       slug: await freeSlug(tenant.id, source.key),
       name: source.name,
       description: source.description,
@@ -264,6 +306,54 @@ export const TemplateService = {
       text: rendered.text,
       template: { id: row.id, slug: row.slug, version: row.version },
     };
+  },
+};
+
+/** Folders that group templates. Same access rules as templates. */
+export const TemplateFolderService = {
+  async list(auth: AuthContext): Promise<TemplateModel["folder"][]> {
+    const tenant = requireTemplateReader(auth);
+    return (await EmailTemplateFolderRepository.list(tenant.id)).map(toFolderResponse);
+  },
+
+  async create(auth: AuthContext, input: TemplateModel["folderBody"]): Promise<TemplateModel["folder"]> {
+    const tenant = requireTemplateWriter(auth);
+    if ((await EmailTemplateFolderRepository.count(tenant.id)) >= MAX_TEMPLATE_FOLDERS) {
+      throw ErrorResponses.conflict(`A tenant can have at most ${MAX_TEMPLATE_FOLDERS} template folders`);
+    }
+    try {
+      const row = await EmailTemplateFolderRepository.create(tenant.id, input.name);
+      await audit(auth, tenant.id, "folder_created", { folderId: row.id });
+      return toFolderResponse({ ...row, templateCount: 0 });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw ErrorResponses.conflict(`A folder named "${input.name}" already exists`);
+      throw error;
+    }
+  },
+
+  async rename(auth: AuthContext, id: string, input: TemplateModel["folderBody"]): Promise<TemplateModel["folder"]> {
+    const tenant = requireTemplateWriter(auth);
+    const current = await EmailTemplateFolderRepository.find(tenant.id, id);
+    if (!current) throw ErrorResponses.notFound("Folder");
+    try {
+      const row = await EmailTemplateFolderRepository.rename(tenant.id, current.id, input.name);
+      if (!row) throw ErrorResponses.notFound("Folder");
+      await audit(auth, tenant.id, "folder_renamed", { folderId: row.id });
+      const counted = (await EmailTemplateFolderRepository.list(tenant.id)).find((folder) => folder.id === row.id);
+      return toFolderResponse({ ...row, templateCount: counted?.templateCount ?? 0 });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw ErrorResponses.conflict(`A folder named "${input.name}" already exists`);
+      throw error;
+    }
+  },
+
+  /** Deletes the folder. Its templates are kept and moved out of any folder. */
+  async remove(auth: AuthContext, id: string): Promise<void> {
+    const tenant = requireTemplateWriter(auth);
+    const current = await EmailTemplateFolderRepository.find(tenant.id, id);
+    if (!current) throw ErrorResponses.notFound("Folder");
+    await EmailTemplateFolderRepository.remove(tenant.id, current.id);
+    await audit(auth, tenant.id, "folder_deleted", { folderId: current.id });
   },
 };
 
