@@ -60,6 +60,7 @@ describe("paths", () => {
       "usage",
       "logs",
       "email",
+      "templates",
       "ai",
       "services",
       "api-keys",
@@ -105,7 +106,7 @@ describe("dashboard routes", () => {
 
   it("puts the services page in the Build group next to AI and workflows", () => {
     const build = dashboardPages.filter((page) => page.group === "Build").map((page) => page.id);
-    expect(build).toEqual(["email", "ai", "services", "api-keys", "workflows"]);
+    expect(build).toEqual(["email", "templates", "ai", "services", "api-keys", "workflows"]);
     const services = dashboardPages.find((page) => page.id === "services");
     expect(services?.label).toBe("Services");
     expect(services?.managerOnly).toBeFalsy();

@@ -11,6 +11,7 @@ Guides for using, running and extending Rinci Hub. The project overview is in th
 ## Use the API
 
 - [Email](email.md): the Resend-compatible send endpoint, providers, fallback order and delivery events.
+- [Email templates](email-templates.md): reusable emails with `{{ variables }}`, sending by slug, the starter library.
 - [AI gateway](ai-gateway.md): chat and streaming, model names and routing, tenant providers, fallback and budgets.
 - [Services](services.md): call Firecrawl, Tavily, Exa, Serper, Brave, Jina or any HTTP API through pooled accounts with failover.
 - [Workflows](workflows.md): `llm`, `http`, `email` and `transform` steps, templating, branching, retries and schedules.

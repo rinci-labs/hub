@@ -9,6 +9,7 @@ import {
   GaugeIcon,
   InboxIcon,
   KeyRoundIcon,
+  LayoutTemplateIcon,
   MailIcon,
   PlugZapIcon,
   SlidersHorizontalIcon,
@@ -87,6 +88,13 @@ export const dashboardPages: Array<{
     label: "Email",
     description: "Send email: sender domains, providers and a test send.",
     icon: MailIcon,
+  },
+  {
+    id: "templates",
+    group: "Build",
+    label: "Email templates",
+    description: "Reusable emails with variables. Send one by its slug and the values.",
+    icon: LayoutTemplateIcon,
   },
   {
     id: "ai",

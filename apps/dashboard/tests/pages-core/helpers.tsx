@@ -327,6 +327,26 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
     },
     cancelWorkflowRun: async () => ({ cancelled: true }),
     resendEmailEvent: async (id) => ({ queued: true as const, sourceEventId: id }),
+    emailTemplates: async () => ({ templates: [] }),
+    emailTemplate: async () => {
+      throw new Error("not stubbed");
+    },
+    createEmailTemplate: async () => {
+      throw new Error("not stubbed");
+    },
+    updateEmailTemplate: async () => {
+      throw new Error("not stubbed");
+    },
+    removeEmailTemplate: async () => ({ deleted: true as const }),
+    duplicateEmailTemplate: async () => {
+      throw new Error("not stubbed");
+    },
+    renderEmailTemplate: async () => ({ subject: "", html: "", text: "", missing: [] }),
+    previewEmailTemplate: async () => ({ subject: "", html: "", text: "", missing: [] }),
+    templateLibrary: async () => ({ templates: [] }),
+    copyLibraryTemplate: async () => {
+      throw new Error("not stubbed");
+    },
     authSettings: async () => {
       throw new Error("not stubbed");
     },

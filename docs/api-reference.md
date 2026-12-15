@@ -84,6 +84,7 @@ Every error from the hub's own routes has this body:
 | 403 | `FORBIDDEN` | Missing scope or role, wrong tenant, suspended tenant, or a policy refusal. |
 | 404 | `NOT_FOUND` | Unknown resource, or one that belongs to another tenant. Unknown routes give `Route not found`. |
 | 409 | `CONFLICT` | A name, slug or domain already in use. |
+| 422 | `UNPROCESSABLE` | Required [email template](email-templates.md#required-variables) variables are missing. The body has `missing`, the list of their names. |
 | 413 | `VALIDATION_ERROR` | Service gateway request body too large. |
 | 429 | `VALIDATION_ERROR` | A rate limit or budget. See [Usage and limits](usage-and-limits.md#the-429-response). |
 | 500 | `INTERNAL_ERROR` | Unexpected error. Details are logged with the request id, not returned. |
@@ -257,6 +258,28 @@ and `500` when the tunnel token file cannot be written.
 | GET | `/api/emails/providers` | any credential | Platform provider status. | [Email](email.md#get-apiemailsproviders) |
 | PUT | `/api/emails/providers` | platform admin | Platform provider order and switches. | [Email](email.md#put-apiemailsproviders) |
 
+`POST /api/emails` and `POST /api/emails/send` also take
+`template: { id, variables }` instead of the subject and body. See
+[Email templates](email-templates.md#sending-with-a-template).
+
+### Email templates
+
+"Read" is a tenant member's session or an API key with `user` or
+`emails:send`. "Change" is the `user` scope and a tenant admin.
+
+| Method | Path | Auth | Summary | Details |
+| --- | --- | --- | --- | --- |
+| GET | `/api/templates` | read | List templates. | [Email templates](email-templates.md#routes) |
+| POST | `/api/templates` | change | Create a template. | [Email templates](email-templates.md#create) |
+| GET | `/api/templates/:idOrSlug` | read | One template. | [Email templates](email-templates.md#routes) |
+| PATCH | `/api/templates/:id` | change | Update; `version` goes up by one. | [Email templates](email-templates.md#routes) |
+| DELETE | `/api/templates/:id` | change | Delete a template. | [Email templates](email-templates.md#routes) |
+| POST | `/api/templates/:id/duplicate` | change | Copy under a new slug. | [Email templates](email-templates.md#routes) |
+| POST | `/api/templates/:idOrSlug/render` | read | Render with variables; `422` when required ones are missing. | [Email templates](email-templates.md#render) |
+| POST | `/api/templates/preview` | read | Render unsaved content. | [Email templates](email-templates.md#preview) |
+| GET | `/api/templates/library` | read | Starter templates (not stored). | [Email templates](email-templates.md#starter-library) |
+| POST | `/api/templates/library/:key` | change | Copy a starter template into the tenant. | [Email templates](email-templates.md#starter-library) |
+
 ### Tasks
 
 | Method | Path | Auth | Summary |
@@ -363,6 +386,7 @@ curl -N -H "Authorization: Bearer $HUB_API_KEY" https://hub.example.com/api/dash
 - [Authentication](authentication.md)
 - [Tenants](tenants.md)
 - [Email](email.md)
+- [Email templates](email-templates.md)
 - [AI gateway](ai-gateway.md)
 - [Services](services.md)
 - [Workflows](workflows.md)

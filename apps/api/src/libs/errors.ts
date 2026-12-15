@@ -11,6 +11,7 @@ export enum ErrorCode {
   QUEUE_ERROR = "QUEUE_ERROR",
   SMTP_ERROR = "SMTP_ERROR",
   CONFLICT = "CONFLICT",
+  UNPROCESSABLE = "UNPROCESSABLE",
 }
 
 export interface StandardErrorResponse {
@@ -20,6 +21,8 @@ export interface StandardErrorResponse {
   timestamp: string;
   path?: string;
   requestId?: string;
+  /** Required template variables that were missing (422 UNPROCESSABLE). */
+  missing?: string[];
 }
 
 export class AppError extends Error {
@@ -27,6 +30,8 @@ export class AppError extends Error {
     public code: ErrorCode,
     public statusCode: number,
     message: string,
+    /** Extra fields for the response body. */
+    public details?: { missing?: string[] },
   ) {
     super(message);
     this.name = "AppError";
@@ -67,6 +72,7 @@ export const createErrorResponse = (
       timestamp,
       path,
       ...(requestId ? { requestId } : {}),
+      ...(error.details?.missing ? { missing: error.details.missing } : {}),
     };
   }
 
@@ -111,6 +117,10 @@ export const ErrorResponses = {
       400,
       details || "Validation failed",
     ),
+
+  /** 422: the request is well formed but cannot be processed, e.g. required template variables are missing. */
+  unprocessable: (message: string, missing?: string[]) =>
+    new AppError(ErrorCode.UNPROCESSABLE, 422, message, missing ? { missing } : undefined),
 
   queueError: (details?: string) =>
     new AppError(
@@ -171,6 +181,11 @@ export const ErrorModel = {
   internal: ErrorResponseSchema.extend({
     code: z.literal(ErrorCode.INTERNAL_ERROR),
     error: z.literal(ErrorCode.INTERNAL_ERROR),
+  }),
+  unprocessable: ErrorResponseSchema.extend({
+    code: z.literal(ErrorCode.UNPROCESSABLE),
+    error: z.literal(ErrorCode.UNPROCESSABLE),
+    missing: z.array(z.string()).optional(),
   }),
   serviceUnavailable: ErrorResponseSchema.extend({
     code: z.literal(ErrorCode.SERVICE_UNAVAILABLE),

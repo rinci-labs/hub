@@ -12,7 +12,8 @@
 
 const EXPRESSION = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const WHOLE_EXPRESSION = /^\{\{\s*([^{}]+?)\s*\}\}$/;
-const PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[\d+\])*$/;
+/** A property path: `name`, `user.first_name`, `items[0].title`. Shared with modules/templates. */
+export const PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[\d+\])*$/;
 
 export const TEMPLATE_ROOTS = ["input", "steps", "run"] as const;
 
@@ -45,7 +46,16 @@ export function assertPath(path: string): void {
 
 export function lookup(scope: TemplateScope, path: string): unknown {
   assertPath(path);
-  let current: unknown = scope;
+  return readPath(scope, path);
+}
+
+/**
+ * Read `path` from `root` through own properties and array indexes only, so
+ * `constructor`, `__proto__` and other inherited members are never reached.
+ * Callers check the path against PATH first.
+ */
+export function readPath(root: unknown, path: string): unknown {
+  let current: unknown = root;
   for (const part of segments(path)) {
     if (current === null || current === undefined) return undefined;
     if (typeof part === "number") {
@@ -59,7 +69,8 @@ export function lookup(scope: TemplateScope, path: string): unknown {
   return current;
 }
 
-function stringify(value: unknown): string {
+/** Text for a value: empty for null/undefined, JSON for objects and arrays. */
+export function stringify(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);

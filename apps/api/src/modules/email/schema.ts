@@ -1,4 +1,5 @@
 ﻿import { z } from "zod";
+import { TemplateRefSchema } from "../templates/schema";
 
 const EmailAddressSchema = z.email();
 const EmailAddressWithDisplayNameSchema = z.string().refine((value) => {
@@ -51,26 +52,64 @@ export const EmailModel = {
       "Ad-hoc SMTP credentials (overrides pre-configured accounts)",
     ),
   }),
+  /** POST /api/emails/send: `subject` and `body`, or a `template`. */
+  sendRequestBody: z
+    .object({
+      to: z.string().email(),
+      subject: z.string().optional(),
+      body: z.string().optional(),
+      template: TemplateRefSchema.optional(),
+      from: FromSchema,
+      by: FromSchema,
+      account: z.string().optional(),
+      smtp: SmtpCredentialSchema.describe(
+        "Ad-hoc SMTP credentials (overrides pre-configured accounts)",
+      ),
+    })
+    .superRefine((value, ctx) => {
+      if (value.template) {
+        if (value.subject !== undefined || value.body !== undefined) {
+          ctx.addIssue({ code: "custom", message: "Send either template or subject and body, not both", path: ["template"] });
+        }
+        return;
+      }
+      if (value.subject === undefined) ctx.addIssue({ code: "custom", message: "subject is required", path: ["subject"] });
+      if (value.body === undefined) ctx.addIssue({ code: "custom", message: "body is required", path: ["body"] });
+    }),
   sendResponse: z.object({
     queued: z.literal(true),
   }),
+  /** POST /api/emails: the Resend shape, or `template` instead of subject, html and text. */
   resendSendBody: z
     .object({
       from: FromSchema,
       by: FromSchema,
       to: ResendRecipientsSchema,
-      subject: z.string().min(1).max(998),
+      subject: z.string().min(1).max(998).optional(),
       text: z.string().max(500_000).optional(),
       html: z.string().max(500_000).optional(),
+      template: TemplateRefSchema.optional(),
       reply_to: ResendRecipientsSchema.optional(),
       tags: z.array(z.object({
         name: z.string().min(1).max(64),
         value: z.string().min(1).max(256),
       })).max(10).optional(),
     })
-    .refine((value) => Boolean(value.text || value.html), {
-      message: "Either text or html is required",
-      path: ["text"],
+    .superRefine((value, ctx) => {
+      if (value.template) {
+        if (value.subject !== undefined || value.text !== undefined || value.html !== undefined) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Send either template or subject, html and text, not both",
+            path: ["template"],
+          });
+        }
+        return;
+      }
+      if (!value.subject) ctx.addIssue({ code: "custom", message: "subject is required", path: ["subject"] });
+      if (!value.text && !value.html) {
+        ctx.addIssue({ code: "custom", message: "Either text or html is required", path: ["text"] });
+      }
     }),
   resendSendResponse: z.object({
     id: z.string(),
@@ -106,6 +145,7 @@ export const EmailModel = {
 
 export type EmailModel = {
   sendBody: z.infer<typeof EmailModel.sendBody>;
+  sendRequestBody: z.infer<typeof EmailModel.sendRequestBody>;
   sendResponse: z.infer<typeof EmailModel.sendResponse>;
   resendSendBody: z.infer<typeof EmailModel.resendSendBody>;
   resendSendResponse: z.infer<typeof EmailModel.resendSendResponse>;

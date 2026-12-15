@@ -167,7 +167,7 @@ describe("Dashboard shell", () => {
     const manage = within(nav).getByRole("list", { name: "Manage" });
     const names = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => link.textContent?.trim());
     expect(names(monitor)).toEqual(["Overview", "Analytics", "Email events", "API usage", "Logs"]);
-    expect(names(build)).toEqual(["Email", "AI gateway", "Services", "API keys", "Workflows"]);
+    expect(names(build)).toEqual(["Email", "Email templates", "AI gateway", "Services", "API keys", "Workflows"]);
     expect(names(manage)).toEqual(["Users", "Tenant", "Settings"]);
 
     const active = within(nav).getByRole("link", { name: "Analytics" });
@@ -220,6 +220,7 @@ describe("Dashboard shell", () => {
       ["#/usage", "API usage"],
       ["#/logs", "Logs"],
       ["#/email", "Email"],
+      ["#/templates", "Email templates"],
       ["#/ai", "AI gateway"],
       ["#/services", "Services"],
       ["#/api-keys", "API keys"],

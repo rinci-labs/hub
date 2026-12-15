@@ -3,7 +3,9 @@ import { assertPublicUrl, BlockedDestinationError } from "../../libs/outbound";
 import { AiService } from "../ai/service";
 import type { ChatMessage } from "../ai/types";
 import type { AuthContext } from "../auth/types";
+import { AppError } from "../../libs/errors";
 import { EmailService } from "../email/service";
+import { TemplateService, type RenderedForSend } from "../templates/service";
 import { RetryableStepError, type StepExecutors } from "./engine";
 
 /** Largest HTTP response body a step reads. */
@@ -167,16 +169,36 @@ export function createStepExecutors(context: StepContext): StepExecutors {
 
     async email(step, config, runtime) {
       if (step.type !== "email") throw new Error("Wrong step type");
-      const html = typeof config.html === "string" && config.html ? config.html : undefined;
-      const text = typeof config.text === "string" ? config.text : "";
       // Same job id on every attempt, so a retried step never sends twice.
       const jobId = `wf_${runtime.run.id}_${step.id}`;
+      const to = asString(config.to, "to");
+      const from = typeof config.from === "string" && config.from ? config.from : undefined;
+      if (step.template !== undefined) {
+        const variables = config.variables && typeof config.variables === "object" && !Array.isArray(config.variables)
+          ? (config.variables as Record<string, unknown>)
+          : {};
+        let rendered: RenderedForSend;
+        try {
+          rendered = await TemplateService.renderForSend(context.tenant, asString(config.template, "template"), variables, to);
+        } catch (error) {
+          // A missing template or variable fails the same way on every attempt.
+          if (error instanceof AppError && error.statusCode < 500) throw new NonRetryableStepError(error.message);
+          throw error;
+        }
+        await EmailService.send(
+          { to, subject: rendered.subject, body: rendered.text, html: rendered.html, from },
+          { auth: runAuth(context), requestId: context.requestId ?? undefined, jobId },
+        );
+        return { queued: true, id: jobId, template: rendered.template };
+      }
+      const html = typeof config.html === "string" && config.html ? config.html : undefined;
+      const text = typeof config.text === "string" ? config.text : "";
       await EmailService.send(
         {
-          to: asString(config.to, "to"),
+          to,
           subject: asString(config.subject, "subject"),
           body: html ?? text,
-          from: typeof config.from === "string" && config.from ? config.from : undefined,
+          from,
         },
         { auth: runAuth(context), requestId: context.requestId ?? undefined, jobId },
       );

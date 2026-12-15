@@ -19,6 +19,11 @@ holding SMTP or Resend credentials itself.
 Both need the `emails:send` scope and a tenant. Both answer once the email is
 queued, not when it is delivered.
 
+Both also take `template: { id, variables }` instead of the subject and body,
+to send a stored [email template](email-templates.md). The template is
+rendered when the request arrives, so later edits to it do not change emails
+already queued.
+
 ## POST /api/emails/send
 
 ```bash
@@ -41,8 +46,9 @@ curl -X POST "$HUB_URL/api/emails/send" \
 | Field | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `to` | string (one email address) | yes | | The recipient. |
-| `subject` | string | yes | | Subject line. |
-| `body` | string | yes | | Text or HTML. See [HTML and text](#html-and-text). |
+| `subject` | string | yes, unless `template` | | Subject line. |
+| `body` | string | yes, unless `template` | | Text or HTML. See [HTML and text](#html-and-text). |
+| `template` | `{id, variables?}` | no | | A stored [email template](email-templates.md) (id or slug) and its values, instead of `subject` and `body`. |
 | `from` | string or `{name, email}` | no | The provider's sender | See [Sender address](#sender-address). |
 | `by` | same as `from` | no | | Used only when `from` is missing. |
 | `account` | string | no | The first platform SMTP account | A platform SMTP account id, for example `hello` or `ryu` (from `SMTP_DEFAULT_PASS` and `SMTP_RYU_PASS`). Only used when delivery goes through the platform SMTP provider. An unknown id fails delivery. |
@@ -77,11 +83,12 @@ curl -X POST "$HUB_URL/api/emails" \
 | `from` | string or `{name, email}` | no | The provider's sender | See [Sender address](#sender-address). |
 | `by` | same as `from` | no | | Used only when `from` is missing. |
 | `to` | string or array of 1 to 50 strings | yes | | Each entry is `user@example.com` or `Name <user@example.com>`. |
-| `subject` | string, 1 to 998 chars | yes | | Subject line. |
-| `text` | string, up to 500000 chars | one of `text`/`html` | | Plain-text body. Used only when `html` is absent. |
-| `html` | string, up to 500000 chars | one of `text`/`html` | | HTML body. When present it is the body, and the plain-text part is derived from it (`text` is then not sent). |
+| `subject` | string, 1 to 998 chars | yes, unless `template` | | Subject line. |
+| `text` | string, up to 500000 chars | one of `text`/`html`, unless `template` | | Plain-text body. Used only when `html` is absent. |
+| `html` | string, up to 500000 chars | one of `text`/`html`, unless `template` | | HTML body. When present it is the body, and the plain-text part is derived from it (`text` is then not sent). |
 | `reply_to` | string or array | no | | Accepted and validated, but not used: the email is sent without a Reply-To. |
 | `tags` | array of up to 10 `{name, value}` | no | | Stored with the email event (`metadata.tags`). Not sent to the provider. `name` 1 to 64 chars, `value` 1 to 256 chars. |
+| `template` | `{id, variables?}` | no | | A stored [email template](email-templates.md) (id or slug) and its values, instead of `subject`, `text` and `html`. The rendered HTML and text are both sent. |
 
 | Response field | Meaning |
 | --- | --- |
@@ -429,6 +436,8 @@ Tenants manage their own providers under
 | Status | `code` | `message` (example) | Why |
 | --- | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | (validation details) | Bad body, for example an invalid `to` or neither `text` nor `html`. |
+| 404 | `NOT_FOUND` | `Template "welcome" not found` | `template.id` is not a template of this tenant. |
+| 422 | `UNPROCESSABLE` | `Missing required template variables: name` | Required template variables are missing; the body lists them in `missing`. |
 | 401 | `UNAUTHORIZED` | `Missing or invalid authentication token` | |
 | 403 | `FORBIDDEN` | `Missing required scope: emails:send` | |
 | 403 | `FORBIDDEN` | `No tenant selected for sending` | |
@@ -459,6 +468,7 @@ even if delivery later fails.
 
 ## Related
 
+- [Email templates](email-templates.md)
 - [Tenants](tenants.md) (sender domains, tenant providers, settings)
 - [Workflows](workflows.md) (the `email` step)
 - [Usage and limits](usage-and-limits.md)
