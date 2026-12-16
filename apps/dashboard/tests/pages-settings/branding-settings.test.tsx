@@ -87,6 +87,18 @@ describe("BrandingSettings", () => {
   });
 });
 
+describe("BrandingSettings: accent", () => {
+  it("drops an accent override with Use default under the field", async () => {
+    const { user, saved } = renderBranding({ colors: { signal: "#0A54FF" } });
+    const accent = await screen.findByRole("textbox", { name: "Accent colour" });
+    expect((accent as HTMLInputElement).value).toBe("#0A54FF");
+    await user.click(screen.getByRole("button", { name: "Use default" }));
+    await user.click(saveButton());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({});
+  });
+});
+
 describe("branding settings helpers", () => {
   it("cleans and compares values field by field", () => {
     expect(cleanBranding({ name: "", tagline: "x", colors: { signal: undefined }, landing: { enabled: false } })).toEqual({
