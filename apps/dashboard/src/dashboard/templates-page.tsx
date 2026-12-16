@@ -28,13 +28,14 @@ import type {
   TenantProviderTestResult,
 } from "../api";
 import { defaultApiBase } from "../config";
-import { CodeBlock, FormField, FormModal, FormRow, ResourceTable, SectionCard, TableFilters, useConfirm } from "@/components/kit";
+import { ActionsMenu, CodeBlock, FormField, FormModal, FormRow, ResourceTable, SectionCard, TableFilters, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { RadioGroup } from "@/components/ui/radio";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -712,23 +713,13 @@ function NewTemplateModal({
         <ToggleGroupItem value="blank">Blank</ToggleGroupItem>
       </ToggleGroup>
       {start === "library" ? (
-        <div aria-label="Starter templates" className="grid gap-2" role="group">
+        <div className="grid gap-2">
           {library.isLoading ? <p className="text-sm text-dim">Loading starter templates...</p> : null}
-          {templates.map((item) => (
-            <button
-              aria-pressed={key === item.key}
-              className={cn(
-                "grid gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors",
-                key === item.key ? "border-signal bg-muted/40" : "border-line hover:bg-muted/30",
-              )}
-              key={item.key}
-              onClick={() => setKey(item.key)}
-              type="button"
-            >
-              <span className="text-sm font-medium text-paper">{item.name}</span>
-              <span className="text-xs text-dim">{item.description}</span>
-            </button>
-          ))}
+          <RadioGroup aria-label="Starter templates" onValueChange={setKey} value={key ?? ""}>
+            {templates.map((item) => (
+              <RadioGroup.Item description={item.description} key={item.key} label={item.name} value={item.key} />
+            ))}
+          </RadioGroup>
         </div>
       ) : (
         <p className="text-sm text-dim">A simple layout with one variable, name. Nothing is saved until you create it.</p>
@@ -1008,23 +999,23 @@ function FolderButton({
   onSelect: () => void;
 }) {
   return (
-    <button
-      aria-current={selected ? "true" : undefined}
+    <Button
+      aria-pressed={selected}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm whitespace-nowrap transition-colors",
-        "@3xl/tpl:border-transparent [&_svg]:size-4 [&_svg]:shrink-0",
+        "h-8 w-full min-w-0 justify-start gap-2 rounded-md border px-2.5 text-left text-[13px] font-normal whitespace-nowrap",
+        "@3xl/tpl:border-transparent [&_svg]:size-3.5 [&_svg]:shrink-0",
         selected
           ? "border-line bg-muted/60 font-medium text-paper"
-          : "border-line text-dim hover:bg-muted/30 hover:text-paper",
+          : "border-line text-dim data-[hovered]:bg-muted/30 data-[hovered]:text-paper",
       )}
-      onClick={onSelect}
-      title={label}
+      onPress={onSelect}
       type="button"
+      variant="ghost"
     >
       {icon}
       <span className="max-w-[12rem] truncate @3xl/tpl:max-w-none">{label}</span>
       <span className="ml-auto pl-1 text-xs text-faint tabular-nums">{count}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -1259,19 +1250,24 @@ export function TemplatesPage({
                   <span className="text-xs font-normal text-faint tabular-nums">{visible.length}</span>
                 </h3>
                 {currentFolder && canManage ? (
-                  <div className="ml-auto flex gap-1">
-                    <Button onPress={() => setFolderModal({ folder: currentFolder })} size="sm" type="button" variant="ghost">
-                      <PencilIcon className="size-4" /> Rename
-                    </Button>
-                    <Button
-                      loading={removeFolder.isPending}
-                      onPress={() => void confirmRemoveFolder(currentFolder)}
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <Trash2Icon className="size-4" /> Delete folder
-                    </Button>
+                  <div className="ml-auto">
+                    <ActionsMenu
+                      actions={[
+                        {
+                          label: "Rename folder",
+                          icon: <PencilIcon className="size-4" />,
+                          onSelect: () => setFolderModal({ folder: currentFolder }),
+                        },
+                        {
+                          label: "Delete folder",
+                          icon: <Trash2Icon className="size-4" />,
+                          destructive: true,
+                          disabled: removeFolder.isPending,
+                          onSelect: () => void confirmRemoveFolder(currentFolder),
+                        },
+                      ]}
+                      label={`folder ${currentFolder.name}`}
+                    />
                   </div>
                 ) : null}
               </div>

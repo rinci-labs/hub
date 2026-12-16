@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import { Meter } from "@rinci/ui/meter";
+
+import { Card } from "@/components/ui/card";
 
 import { cn } from "@/lib/utils";
 
@@ -16,7 +19,7 @@ export function StatTile({
   tone?: "default" | "bad";
 }) {
   return (
-    <div className="grid min-w-0 content-start gap-1 rounded-lg border border-line bg-card px-3.5 py-3" data-testid="stat-tile">
+    <Card className="grid min-w-0 content-start gap-1 px-3.5 py-3 shadow-none" data-testid="stat-tile">
       <span className="truncate text-xs text-dim">{label}</span>
       <span
         className={cn(
@@ -27,7 +30,7 @@ export function StatTile({
         {value}
       </span>
       {hint ? <span className="truncate text-xs text-faint">{hint}</span> : null}
-    </div>
+    </Card>
   );
 }
 
@@ -66,9 +69,7 @@ export function BarList({
             <span className="min-w-0 truncate text-paper">{item.label}</span>
             <span className="shrink-0 tabular-nums text-dim">{formatValue(item.value)}</span>
           </div>
-          <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted/40">
-            <div className="h-full rounded-full bg-dim/70" style={{ width: `${(item.value / max) * 100}%` }} />
-          </div>
+          <Meter aria-label={typeof item.label === "string" ? item.label : item.key} maxValue={max} size="sm" value={item.value} />
           {item.detail ? <div className="truncate text-xs text-faint">{item.detail}</div> : null}
         </li>
       ))}

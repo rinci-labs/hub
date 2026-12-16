@@ -6,6 +6,7 @@ import { FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm }
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
@@ -431,9 +432,10 @@ function PlaygroundCard({ client, cacheKey, canRun }: { client: ApiClient; cache
             placeholder={modelsQuery.data?.defaultModel ?? "Model, for example anthropic/claude-sonnet-5-5"}
             value={model}
           />
-          <label className="flex shrink-0 items-center gap-2 text-sm">
-            <input checked={json} onChange={(event) => setJson(event.target.checked)} type="checkbox" /> JSON output
-          </label>
+          <div className="flex shrink-0 items-center gap-2 text-sm">
+            <Checkbox aria-label="JSON output" checked={json} onCheckedChange={setJson} />
+            <span aria-hidden="true">JSON output</span>
+          </div>
         </div>
         <datalist id="ai-model-suggestions">
           {suggestions.map((item) => (

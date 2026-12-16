@@ -3,6 +3,7 @@ import { DropdownMenu } from "@rinci/ui/dropdown-menu";
 import { ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 export interface TableFilter {
@@ -49,33 +50,27 @@ export function TableFilters({
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2" data-slot="table-filters">
       {search ? (
-        <div className="relative w-full sm:w-64">
-          <SearchIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <input
+        <div className="w-full sm:w-64">
+          <Input
             aria-label={search.label ?? search.placeholder}
             autoCapitalize="off"
             autoCorrect="off"
-            className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent pr-8 pl-8 text-sm outline-none placeholder:text-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="h-8"
             enterKeyHint="search"
+            leftElement={<SearchIcon aria-hidden="true" className="size-3.5" />}
             onChange={(event) => search.onChange(event.target.value)}
             placeholder={search.placeholder}
+            rightElement={
+              search.value ? (
+                <Button aria-label="Clear search" className="size-6" onPress={() => search.onChange("")} size="icon-sm" type="button" variant="ghost">
+                  <XIcon aria-hidden="true" className="size-3.5" />
+                </Button>
+              ) : undefined
+            }
             spellCheck={false}
             type="search"
             value={search.value}
           />
-          {search.value ? (
-            <button
-              aria-label="Clear search"
-              className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
-              onClick={() => search.onChange("")}
-              type="button"
-            >
-              <XIcon aria-hidden="true" className="size-3.5" />
-            </button>
-          ) : null}
         </div>
       ) : null}
       {filters.map((filter) => {

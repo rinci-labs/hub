@@ -18,7 +18,6 @@ import {
   EyeIcon,
   EyeOffIcon,
   KeyRoundIcon,
-  LogOutIcon,
   MailIcon,
   PowerIcon,
   RefreshCwIcon,
@@ -1963,10 +1962,16 @@ function DashboardSidebar({
   session,
   manager,
   activePage,
+  client,
+  onSwitchTenant,
+  onLogout,
 }: {
   session: AuthSession;
   manager: boolean;
   activePage: DashboardPage;
+  client: ApiClient;
+  onSwitchTenant: (tenant: string) => Promise<void>;
+  onLogout: () => void;
 }) {
   const { setOpenMobile } = useSidebar();
   const collapsed = useSidebarCollapsed();
@@ -1992,6 +1997,12 @@ function DashboardSidebar({
             </span>
           )}
         </a>
+        {/* The workspace the whole dashboard shows; hidden on the icon rail. */}
+        {collapsed ? null : (
+          <div className="mt-1">
+            <TenantSwitcher className="w-full" client={client} onSwitch={onSwitchTenant} session={session} />
+          </div>
+        )}
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Dashboard">
@@ -2028,7 +2039,8 @@ function DashboardSidebar({
             </Avatar>
           }
           email={session.user.email}
-          href={dashboardPagePath("settings")}
+          onSignOut={onLogout}
+          settingsHref={dashboardPagePath("settings")}
           onNavigate={() => setOpenMobile(false)}
           role={roleLabel(session)}
         />
@@ -2446,15 +2458,18 @@ export function Dashboard({
       <SidebarProvider>
         <DashboardSidebar
           activePage={activePage}
+          client={client}
           manager={manager}
+          onLogout={onLogout}
+          onSwitchTenant={switchTenant}
           session={session}
         />
         <SidebarInset className="@container/page">
           <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-2.5 backdrop-blur-md sm:px-6 lg:px-8">
-            {/* Phones: title and the two icon buttons on one row, then the
-                tenant and scope controls across the full width below. */}
-            <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
-              <div className="order-1 flex min-w-0 flex-1 items-center gap-2.5">
+            {/* One row: the page, then its scope and the refresh. Tenant and
+                account live in the sidebar. */}
+            <div className="flex min-h-10 items-center gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <SidebarTrigger className="-ml-1 shrink-0" />
                 <div className="min-w-0">
                   <h1 className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]">
@@ -2466,10 +2481,7 @@ export function Dashboard({
                   </p>
                 </div>
               </div>
-              <div className="order-3 flex w-full min-w-0 items-center gap-2 sm:order-2 sm:w-auto">
-                <div className="min-w-0 flex-1 sm:flex-none">
-                  <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
-                </div>
+              <div className="flex shrink-0 items-center gap-1">
                 {activePageMeta.scoped ? (
                   <ScopeSwitch
                     scope={scope}
@@ -2477,8 +2489,6 @@ export function Dashboard({
                     onChange={updateScope}
                   />
                 ) : null}
-              </div>
-              <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3">
                 {realtimeStatus === "live" ? (
                   <span
                     aria-label="Live updates on"
@@ -2495,14 +2505,6 @@ export function Dashboard({
                   variant="ghost"
                 >
                   <RefreshCwIcon className={isFetching ? "animate-spin" : undefined} />
-                </Button>
-                <Button
-                  aria-label="Sign out"
-                  onClick={onLogout}
-                  size="icon"
-                  variant="ghost"
-                >
-                  <LogOutIcon />
                 </Button>
               </div>
             </div>

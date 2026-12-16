@@ -30,6 +30,7 @@ import { dashboardPagePath } from "./routes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
@@ -396,13 +397,14 @@ function EmailSignInForm({
             <Field data-invalid={field.state.meta.errors.length > 0}>
               <div className="flex items-center justify-between gap-2">
                 <FieldLabel htmlFor={field.name}>Password</FieldLabel>
-                <button
-                  className="text-xs text-dim underline-offset-4 hover:text-paper hover:underline"
-                  onClick={() => onForgot(form.state.values.email)}
+                <Button
+ variant="link"
+                  className="text-xs text-dim underline-offset-4 data-[hovered]:text-paper data-[hovered]:underline h-auto p-0 font-normal"
+                  onPress={() => onForgot(form.state.values.email)}
                   type="button"
                 >
                   Forgot password?
-                </button>
+                </Button>
               </div>
               <Input
                 aria-invalid={field.state.meta.errors.length > 0}
@@ -791,9 +793,10 @@ function TwoFactorForm({
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-dim">
           <form.Subscribe selector={(state) => state.values.backup}>
             {(backup) => (
-              <button
-                className="underline-offset-4 hover:text-paper hover:underline"
-                onClick={() => {
+              <Button
+ variant="link"
+                className="underline-offset-4 data-[hovered]:text-paper data-[hovered]:underline h-auto p-0 font-normal"
+                onPress={() => {
                   setError(null);
                   form.setFieldValue("code", "");
                   form.setFieldValue("backup", !backup);
@@ -801,16 +804,17 @@ function TwoFactorForm({
                 type="button"
               >
                 {backup ? "Use your authenticator app" : "Use a backup code"}
-              </button>
+              </Button>
             )}
           </form.Subscribe>
-          <button
-            className="underline-offset-4 hover:text-paper hover:underline"
-            onClick={onCancel}
+          <Button
+ variant="link"
+            className="underline-offset-4 data-[hovered]:text-paper data-[hovered]:underline h-auto p-0 font-normal"
+            onPress={onCancel}
             type="button"
           >
             Back to sign in
-          </button>
+          </Button>
         </div>
       </FieldGroup>
     </form>
@@ -880,7 +884,7 @@ function TokenSignInForm({ onLogin }: { onLogin: (session: AuthSession) => void 
 
 type AuthMode = "sign-in" | "sign-up" | "forgot" | "two-factor";
 
-const linkClass = "text-paper underline-offset-4 hover:text-signal hover:underline";
+const linkClass = "text-paper underline-offset-4 data-[hovered]:text-signal data-[hovered]:underline";
 
 /**
  * Sign-in, sign-up and forgot-password forms, social buttons, the two-factor
@@ -947,9 +951,10 @@ function AuthForms({
           signUpAllowed ? (
             <>
               New to {branding.name}?{" "}
-              <button className={linkClass} onClick={() => onModeChange("sign-up")} type="button">
+              <Button
+ variant="link" className={cn(linkClass, "h-auto p-0 font-normal")} onPress={() => onModeChange("sign-up")} type="button">
                 Create an account
-              </button>
+              </Button>
             </>
           ) : (
             signUpClosedText
@@ -957,9 +962,10 @@ function AuthForms({
         ) : (
           <>
             {mode === "sign-up" ? "Already have an account? " : "Remembered it? "}
-            <button className={linkClass} onClick={() => onModeChange("sign-in")} type="button">
+            <Button
+ variant="link" className={cn(linkClass, "h-auto p-0 font-normal")} onPress={() => onModeChange("sign-in")} type="button">
               Sign in
-            </button>
+            </Button>
           </>
         )}
       </p>
@@ -1499,13 +1505,14 @@ function InvitationDetails({
           >
             Go to dashboard
           </a>
-          <button
-            className="underline-offset-4 hover:text-paper hover:underline"
-            onClick={onSignOut}
+          <Button
+ variant="link"
+            className="underline-offset-4 data-[hovered]:text-paper data-[hovered]:underline h-auto p-0 font-normal"
+            onPress={onSignOut}
             type="button"
           >
             Use another account
-          </button>
+          </Button>
         </div>
       </div>
     </AuthShell>

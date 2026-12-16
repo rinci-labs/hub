@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { DropdownMenu } from "@rinci/ui/dropdown-menu";
 import { Empty } from "@rinci/ui/empty";
+import { Table } from "@rinci/ui/table";
 import { MoreHorizontalIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -72,6 +73,11 @@ export interface ResourceTableProps<T> {
   /** Readable name of a row for the actions menu's label, e.g. the domain. */
   rowLabel?: (row: T) => string;
   "aria-label": string;
+}
+
+/** The "..." menu of a row, or of anything else with a few actions. */
+export function ActionsMenu({ label, actions }: { label: string; actions: RowAction[] }) {
+  return <RowMenu actions={actions} label={label} />;
 }
 
 function RowMenu({ label, actions }: { label: string; actions: RowAction[] }) {
@@ -199,42 +205,35 @@ export function ResourceTable<T>({
   return (
     <div className="@container/rt min-w-0">
       {/* Table layout */}
-      <div className="hidden overflow-hidden rounded-lg border @2xl/rt:block">
-        <table aria-label={ariaLabel} className="w-full table-auto text-sm">
-          <thead>
-            <tr className="border-b">
+      <div className="hidden @2xl/rt:block">
+        <Table aria-label={ariaLabel} className="table-auto">
+          <Table.Header>
+            <Table.Row className="hover:bg-transparent">
               {tableColumns.map((column) => (
-                <th
-                  className={cn("h-9 px-3 text-xs font-medium text-dim", columnClass(column))}
-                  key={column.id}
-                  scope="col"
-                >
+                <Table.Head className={cn("text-dim", columnClass(column))} key={column.id} scope="col">
                   {column.header}
-                </th>
+                </Table.Head>
               ))}
               {hasActions ? (
-                <th className="w-px px-2" scope="col">
+                <Table.Head className="w-px px-2" scope="col">
                   <span className="sr-only">Actions</span>
-                </th>
+                </Table.Head>
               ) : null}
-            </tr>
-          </thead>
-          <tbody>
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
             {rows.map((row) => {
               const click = clickProps(row);
               return (
-                <tr
-                  className={cn("border-b transition-colors last:border-0 hover:bg-muted/20", click.className)}
+                <Table.Row
+                  className={cn("last:border-0 hover:bg-muted/20", click.className)}
                   key={rowKey(row)}
                   onClick={click.onClick}
                   onKeyDown={click.onKeyDown}
                   tabIndex={click.tabIndex}
                 >
                   {tableColumns.map((column, index) => (
-                    <td
-                      className={cn("px-3 py-2.5 align-middle", index === 0 && "font-medium", columnClass(column))}
-                      key={column.id}
-                    >
+                    <Table.Cell className={cn(index === 0 && "font-medium", columnClass(column))} key={column.id}>
                       {column.fit ? (
                         column.cell(row)
                       ) : (
@@ -246,14 +245,14 @@ export function ResourceTable<T>({
                           <div className="min-w-0 truncate">{column.cell(row)}</div>
                         </div>
                       )}
-                    </td>
+                    </Table.Cell>
                   ))}
-                  {hasActions ? <td className="w-px px-2 py-2 whitespace-nowrap">{rowControls(row)}</td> : null}
-                </tr>
+                  {hasActions ? <Table.Cell className="w-px px-2 py-2 whitespace-nowrap">{rowControls(row)}</Table.Cell> : null}
+                </Table.Row>
               );
             })}
-          </tbody>
-        </table>
+          </Table.Body>
+        </Table>
       </div>
 
       {/* Card layout */}

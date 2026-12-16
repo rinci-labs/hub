@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { branding } from "@/branding";
+import { Button } from "@/components/ui/button";
 
 /**
  * Cloudflare Turnstile, rendered explicitly. When the install sets a site key,
@@ -158,13 +159,14 @@ export function Turnstile({
     hint = (
       <>
         The security check failed.{" "}
-        <button
-          className="text-paper underline-offset-4 hover:text-signal hover:underline"
-          onClick={retry}
+        <Button
+ variant="link"
+          className="text-paper underline-offset-4 data-[hovered]:text-signal data-[hovered]:underline h-auto p-0 font-normal"
+          onPress={retry}
           type="button"
         >
           Try again
-        </button>
+        </Button>
       </>
     );
   } else if (!hasToken) {

@@ -291,7 +291,8 @@ describe("Dashboard shell", () => {
 
   it("calls onLogout from Sign out", async () => {
     const { user, onLogout } = renderDashboard({ hash: "#/settings" });
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(screen.getByRole("button", { name: /^Account menu for / }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 

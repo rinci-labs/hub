@@ -1641,10 +1641,11 @@ function TenantSummary({
         <ol className="grid gap-2 @2xl/steps:grid-cols-3">
           {steps.map((step) => (
             <li key={step.label}>
-              <button
-                className="flex h-full w-full items-start gap-3 rounded-lg border border-line p-3 text-left transition-colors hover:border-signal/60 focus-visible:border-signal"
-                onClick={() => openStep(step.target)}
+              <Button
+                className="h-full w-full items-start justify-start gap-3 p-3 text-left font-normal whitespace-normal data-[hovered]:border-signal/60"
+                onPress={() => openStep(step.target)}
                 type="button"
+                variant="outline"
               >
                 <span
                   aria-hidden="true"
@@ -1663,7 +1664,7 @@ function TenantSummary({
                     {loading ? "Checking..." : step.detail}
                   </span>
                 </span>
-              </button>
+              </Button>
             </li>
           ))}
         </ol>
@@ -1755,10 +1756,13 @@ export function TenantSwitcher({
   client,
   session,
   onSwitch,
+  className,
 }: {
   client: ApiClient;
   session: AuthSession;
   onSwitch: (tenant: string) => Promise<void>;
+  /** Width of the dropdown; the header default is 180px from sm up. */
+  className?: string;
 }) {
   const fixed = session.method === "api_key";
   const nameId = useId();
@@ -1781,7 +1785,7 @@ export function TenantSwitcher({
 
   if (fixed) {
     return session.tenant ? (
-      <Badge className="hidden sm:inline-flex" variant="secondary">
+      <Badge className="max-w-full truncate" variant="secondary">
         {session.tenant.name}
       </Badge>
     ) : null;
@@ -1797,7 +1801,7 @@ export function TenantSwitcher({
     <>
       <Select
         aria-label="Tenant"
-        className="w-full sm:w-[180px]"
+        className={className ?? "w-full sm:w-[180px]"}
         disabled={create.isPending}
         onValueChange={(value) => {
           if (value === NEW_TENANT) {
