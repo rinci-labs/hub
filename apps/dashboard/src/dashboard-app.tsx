@@ -23,7 +23,6 @@ import {
   PowerIcon,
   RefreshCwIcon,
   RepeatIcon,
-  SearchIcon,
   ShieldCheckIcon,
   UserPlusIcon,
   type LucideIcon,
@@ -124,6 +123,7 @@ import {
   SectionCard,
   StatGrid,
   StatTile,
+  TableFilters,
   useConfirm,
 } from "@/components/kit";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -898,11 +898,6 @@ function RegisterUserPanel({
 }
 
 /** Search on the left, filters on the right; wraps onto two lines on phones. */
-function TableToolbar({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
-  );
-}
 
 function UsersTable({ users }: { users: DashboardUser[] }) {
   const [query, setQuery] = useState("");
@@ -918,25 +913,17 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
       description={`${filtered.length} of ${users.length} accounts, with keys and recorded activity`}
       title="Users"
     >
-      <TableToolbar>
-        <TableSearch
-          onChange={setQuery}
-          placeholder="Search email, name, or role"
-          value={query}
-        />
-        <ToggleGroup
-          aria-label="User status filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="active">Active</ToggleGroupItem>
-          <ToggleGroupItem value="disabled">Disabled</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Status",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "disabled", label: "Disabled" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search email, name, or role" }}
+      />
       <ResourceTable
         aria-label="Users"
         columns={[
@@ -1166,26 +1153,17 @@ function ApiKeysTable({
       description="Key inventory for review. Full secrets are only shown once, at creation or renewal."
       title="API keys"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search owner, key name, prefix, ID, or scope"
-        />
-        <ToggleGroup
-          aria-label="API key filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="active">Active</ToggleGroupItem>
-          <ToggleGroupItem value="revoked">Revoked</ToggleGroupItem>
-          <ToggleGroupItem value="expired">Expired</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Key status",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "revoked", label: "Revoked" }, { value: "expired", label: "Expired" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search owner, key name, prefix, ID, or scope" }}
+      />
       <ResourceTable
         actions={(apiKey) => {
           const locked =
@@ -1381,28 +1359,6 @@ function MetadataBlock({ value }: { value: Record<string, unknown> }) {
   );
 }
 
-function TableSearch({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <div className="min-w-[min(100%,16rem)] flex-1">
-      <Input
-        aria-label={placeholder}
-        leftElement={<SearchIcon aria-hidden="true" />}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        type="search"
-        value={value}
-      />
-    </div>
-  );
-}
 
 function useLoadMoreSentinel(canLoadMore: boolean, onLoadMore: () => void) {
   const markerRef = useRef<HTMLDivElement | null>(null);
@@ -1673,26 +1629,17 @@ function UsageTable({
       }
       title="API usage"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search route, request, API key, or user"
-        />
-        <ToggleGroup
-          aria-label="Usage filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="errors">Errors</ToggleGroupItem>
-          <ToggleGroupItem value="success">OK</ToggleGroupItem>
-          <ToggleGroupItem value="api_key">API key</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Requests",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "errors", label: "Errors" }, { value: "success", label: "OK" }, { value: "api_key", label: "API key" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search route, request, API key, or user" }}
+      />
       <ResourceTable
         aria-label="API usage"
         columns={[
@@ -1810,27 +1757,17 @@ function ActivityTable({
       }
       title="Email events"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search recipient, subject, error, API key, or user"
-        />
-        <ToggleGroup
-          aria-label="Email event filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="failed">Failed</ToggleGroupItem>
-          <ToggleGroupItem value="processing">Processing</ToggleGroupItem>
-          <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
-          <ToggleGroupItem value="sent">Sent</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Status",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "failed", label: "Failed" }, { value: "processing", label: "Processing" }, { value: "queued", label: "Queued" }, { value: "sent", label: "Sent" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search recipient, subject, error, API key, or user" }}
+      />
       <ResourceTable
         aria-label="Email events"
         columns={[
@@ -1947,27 +1884,17 @@ function LogsPanel({
       }
       title="System logs"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search message, path, request, user, or metadata"
-        />
-        <ToggleGroup
-          aria-label="Log level filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="error">Error</ToggleGroupItem>
-          <ToggleGroupItem value="warn">Warn</ToggleGroupItem>
-          <ToggleGroupItem value="info">Info</ToggleGroupItem>
-          <ToggleGroupItem value="debug">Debug</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Level",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "error", label: "Error" }, { value: "warn", label: "Warn" }, { value: "info", label: "Info" }, { value: "debug", label: "Debug" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search message, path, request, user, or metadata" }}
+      />
       <ResourceTable
         aria-label="System logs"
         columns={[

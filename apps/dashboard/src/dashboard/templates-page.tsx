@@ -10,7 +10,6 @@ import {
   InboxIcon,
   LayersIcon,
   PencilIcon,
-  SearchIcon,
   PlusIcon,
   SendIcon,
   Trash2Icon,
@@ -29,7 +28,7 @@ import type {
   TenantProviderTestResult,
 } from "../api";
 import { defaultApiBase } from "../config";
-import { CodeBlock, FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm } from "@/components/kit";
+import { CodeBlock, FormField, FormModal, FormRow, ResourceTable, SectionCard, TableFilters, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1276,17 +1275,9 @@ export function TemplatesPage({
                   </div>
                 ) : null}
               </div>
-              <div className="relative">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" />
-                <Input
-                  aria-label="Search templates"
-                  className="pl-8"
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search by name, slug or description"
-                  type="search"
-                  value={search}
-                />
-              </div>
+              <TableFilters
+                search={{ value: search, onChange: setSearch, placeholder: "Search by name, slug or description", label: "Search templates" }}
+              />
               <ResourceTable
                 actions={(template) => [
                   canManage

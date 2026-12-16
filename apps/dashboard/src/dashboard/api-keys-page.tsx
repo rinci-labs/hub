@@ -4,7 +4,6 @@ import {
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
-  SearchIcon,
   Trash2Icon,
 } from "lucide-react";
 
@@ -24,14 +23,13 @@ import {
   type ApiKeySummary,
   type UpdateApiKeyInput,
 } from "../keys-api";
-import { CodeBlock, FormField, FormModal, ResourceTable, SectionCard, useConfirm, type RowAction } from "@/components/kit";
+import { CodeBlock, FormField, FormModal, ResourceTable, SectionCard, TableFilters, useConfirm, type RowAction } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 // ----------------------------------------------------------------- helpers
 
@@ -591,42 +589,37 @@ export function ApiKeysPage({
             </AlertDescription>
           </Alert>
         ) : null}
-        <div className="@container/filters min-w-0">
-          <div className="flex flex-col gap-2 @xl/filters:flex-row @xl/filters:flex-wrap @xl/filters:items-center">
-            {admin ? (
-              <ToggleGroup
-                aria-label="Whose keys"
-                onValueChange={(value) => {
-                  if (value === "mine" || value === "everyone") setView(value);
-                }}
-                value={view}
-              >
-                <ToggleGroupItem value="mine">Mine</ToggleGroupItem>
-                <ToggleGroupItem value="everyone">Everyone</ToggleGroupItem>
-              </ToggleGroup>
-            ) : null}
-            <ToggleGroup
-              aria-label="Key status"
-              onValueChange={(value) => setStatus(value as StatusFilter)}
-              value={status}
-            >
-              <ToggleGroupItem value="all">All</ToggleGroupItem>
-              <ToggleGroupItem value="active">Active</ToggleGroupItem>
-              <ToggleGroupItem value="revoked">Revoked</ToggleGroupItem>
-              <ToggleGroupItem value="expired">Expired</ToggleGroupItem>
-            </ToggleGroup>
-            <div className="min-w-0 @xl/filters:ml-auto @xl/filters:w-64">
-              <Input
-                aria-label="Search keys"
-                leftElement={<SearchIcon className="size-4" />}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search name, prefix or owner"
-                type="search"
-                value={search}
-              />
-            </div>
-          </div>
-        </div>
+        <TableFilters
+          filters={[
+            ...(admin
+              ? [
+                  {
+                    label: "Owner",
+                    value: view,
+                    onChange: (value: string) => {
+                      if (value === "mine" || value === "everyone") setView(value);
+                    },
+                    options: [
+                      { value: "mine", label: "Mine" },
+                      { value: "everyone", label: "Everyone" },
+                    ],
+                  },
+                ]
+              : []),
+            {
+              label: "Status",
+              value: status,
+              onChange: (value: string) => setStatus(value as StatusFilter),
+              options: [
+                { value: "all", label: "All" },
+                { value: "active", label: "Active" },
+                { value: "revoked", label: "Revoked" },
+                { value: "expired", label: "Expired" },
+              ],
+            },
+          ]}
+          search={{ value: search, onChange: setSearch, placeholder: "Search name, prefix or owner", label: "Search keys" }}
+        />
         <ErrorLine error={keysQuery.error ?? renew.error ?? revoke.error} />
         <ResourceTable
           actions={readOnly ? undefined : actions}

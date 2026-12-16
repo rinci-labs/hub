@@ -25,6 +25,7 @@ import {
   json,
   renderPage,
   stubFetch,
+  pickFilter,
 } from "./helpers";
 
 const memberSession = (overrides: Partial<AuthSession> = {}) =>
@@ -455,11 +456,11 @@ describe("Users page", () => {
     expect(within(table).getByText("bob@acme.dev")).toBeTruthy();
 
     await user.clear(screen.getByRole("searchbox", { name: "Search email, name, or role" }));
-    await user.click(within(screen.getByRole("radiogroup", { name: "User status filter" })).getByRole("radio", { name: "Active" }));
+    await pickFilter(user, "Status", "Active");
     expect(screen.getByText("1 of 2 accounts, with keys and recorded activity")).toBeTruthy();
     expect(within(screen.getByRole("table", { name: "Users" })).getByText("ada@acme.dev")).toBeTruthy();
 
-    await user.click(within(screen.getByRole("radiogroup", { name: "User status filter" })).getByRole("radio", { name: "Disabled" }));
+    await pickFilter(user, "Status", "Disabled");
     expect(within(screen.getByRole("table", { name: "Users" })).getByText("bob@acme.dev")).toBeTruthy();
 
     await user.type(screen.getByRole("searchbox", { name: "Search email, name, or role" }), "nobody");
@@ -554,7 +555,7 @@ describe("Users page", () => {
     await user.click(within(table).getAllByRole("button", { name: "Show key prefix" })[1]!);
     expect(within(table).getByText("hub_live9999")).toBeTruthy();
 
-    await user.click(within(screen.getByRole("radiogroup", { name: "API key filter" })).getByRole("radio", { name: "Revoked" }));
+    await pickFilter(user, "Key status", "Revoked");
     expect(count(within(screen.getByRole("table", { name: "API keys" })).queryByText("live-key"))).toBe(0);
     expect(within(screen.getByRole("table", { name: "API keys" })).getByText("ci-key")).toBeTruthy();
   });
@@ -842,11 +843,11 @@ describe("Email events page", () => {
   it("filters and searches emails", async () => {
     const { user } = renderDashboard({ hash: "#/emails", api: { emailEvents: async () => ({ emailEvents: events }) } });
     expect(await screen.findByText("2 of 2 loaded emails")).toBeTruthy();
-    await user.click(within(screen.getByRole("radiogroup", { name: "Email event filter" })).getByRole("radio", { name: "Failed" }));
+    await pickFilter(user, "Status", "Failed");
     expect(screen.getByText("1 of 2 loaded emails")).toBeTruthy();
     expect(count(screen.queryAllByText("Welcome aboard"))).toBe(0);
 
-    await user.click(within(screen.getByRole("radiogroup", { name: "Email event filter" })).getByRole("radio", { name: "All" }));
+    await pickFilter(user, "Status", "All");
     await user.type(screen.getByRole("searchbox"), "welcome");
     expect(screen.getByText("1 of 2 loaded emails")).toBeTruthy();
     expect(count(screen.queryAllByText("Password reset"))).toBe(0);
@@ -862,10 +863,9 @@ describe("Email events page", () => {
     expect(within(table).queryByText("queued")).toBeNull();
     expect(within(table).getByText("resend")).toBeTruthy();
 
-    const filter = screen.getByRole("radiogroup", { name: "Email event filter" });
-    await user.click(within(filter).getByRole("radio", { name: "Queued" }));
+    await pickFilter(user, "Status", "Queued");
     expect(screen.getByText("0 of 1 loaded emails")).toBeTruthy();
-    await user.click(within(filter).getByRole("radio", { name: "Sent" }));
+    await pickFilter(user, "Status", "Sent");
     expect(screen.getByText("1 of 1 loaded emails")).toBeTruthy();
   });
 
@@ -947,14 +947,13 @@ describe("API usage page", () => {
     expect(await screen.findByText("2 of 2 loaded request records")).toBeTruthy();
     expect(fake.usage).toHaveBeenCalledWith("all", 50);
 
-    const filter = screen.getByRole("radiogroup", { name: "Usage filter" });
-    await user.click(within(filter).getByRole("radio", { name: "Errors" }));
+    await pickFilter(user, "Requests", "Errors");
     expect(screen.getByText("1 of 2 loaded request records")).toBeTruthy();
-    await user.click(within(filter).getByRole("radio", { name: "API key" }));
+    await pickFilter(user, "Requests", "API key");
     expect(within(screen.getByRole("table")).getByText("/api/emails")).toBeTruthy();
-    await user.click(within(filter).getByRole("radio", { name: "OK" }));
+    await pickFilter(user, "Requests", "OK");
     expect(screen.getByText("1 of 2 loaded request records")).toBeTruthy();
-    await user.click(within(filter).getByRole("radio", { name: "All" }));
+    await pickFilter(user, "Requests", "All");
 
     await user.type(screen.getByRole("searchbox"), "req-b");
     expect(screen.getByText("1 of 2 loaded request records")).toBeTruthy();
@@ -1000,11 +999,11 @@ describe("Logs page", () => {
   it("filters by level, searches metadata and opens a log", async () => {
     const { user } = renderDashboard({ hash: "#/logs", api: { logs: async () => ({ logs }) } });
     expect(await screen.findByText("2 of 2 loaded operational signals")).toBeTruthy();
-    await user.click(within(screen.getByRole("radiogroup", { name: "Log level filter" })).getByRole("radio", { name: "Error" }));
+    await pickFilter(user, "Level", "Error");
     expect(screen.getByText("1 of 2 loaded operational signals")).toBeTruthy();
-    await user.click(within(screen.getByRole("radiogroup", { name: "Log level filter" })).getByRole("radio", { name: "Debug" }));
+    await pickFilter(user, "Level", "Debug");
     expect(screen.getAllByText("No logs match this filter.").length).toBeGreaterThan(0);
-    await user.click(within(screen.getByRole("radiogroup", { name: "Log level filter" })).getByRole("radio", { name: "All" }));
+    await pickFilter(user, "Level", "All");
 
     await user.type(screen.getByRole("searchbox"), "attempt");
     expect(screen.getByText("1 of 2 loaded operational signals")).toBeTruthy();

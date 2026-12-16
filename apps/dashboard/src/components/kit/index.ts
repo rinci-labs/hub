@@ -5,3 +5,4 @@ export { ResourceTable, type ResourceColumn, type ResourceTableProps, type RowAc
 export { SectionCard } from "./section-card";
 export { CodeBlock, CopyButton } from "./code-block";
 export { BarList, StatGrid, StatTile } from "./stats";
+export { TableFilters, type TableFilter } from "./table-filters";

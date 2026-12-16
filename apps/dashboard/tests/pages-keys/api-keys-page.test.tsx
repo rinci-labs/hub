@@ -22,6 +22,7 @@ import {
   table,
   waitForNoDialog,
 } from "../pages-build/render-page";
+import { pickFilter } from "../pages-core/helpers";
 
 /**
  * ApiKeysPage against a real ApiClient whose fetch is stubbed, so the tests
@@ -115,7 +116,7 @@ describe("ApiKeysPage: list", () => {
     expect(requests("GET", "/api/auth/api-keys")).toHaveLength(1);
     expect(pathOf(stub.calls[0]!)).toBe("/api/auth/api-keys");
     // Members have no Mine / Everyone switch and no owner column.
-    expectAbsent(screen.queryByRole("radiogroup", { name: "Whose keys" }));
+    expectAbsent(screen.queryByRole("button", { name: /^Owner/ }));
     expectAbsent(within(table(TABLE)).queryByText("Owner"));
   });
 
@@ -143,24 +144,23 @@ describe("ApiKeysPage: list", () => {
     await findTable(TABLE);
     expect(rowTexts(TABLE)).toHaveLength(3);
 
-    const status = screen.getByRole("radiogroup", { name: "Key status" });
-    await user.click(within(status).getByRole("radio", { name: "Revoked" }));
+    await pickFilter(user, "Status", "Revoked");
     await waitFor(() => expect(rowTexts(TABLE)).toHaveLength(1));
     expect(rowTexts(TABLE)[0]).toContain("beta");
 
-    await user.click(within(status).getByRole("radio", { name: "All" }));
+    await pickFilter(user, "Status", "All");
     await user.type(screen.getByRole("searchbox", { name: "Search keys" }), "zzzz");
     await waitFor(() => expect(rowTexts(TABLE)).toHaveLength(1));
     expect(rowTexts(TABLE)[0]).toContain("gamma");
 
-    await user.click(within(status).getByRole("radio", { name: "Expired" }));
+    await pickFilter(user, "Status", "Expired");
     expect(await screen.findByText("No keys match")).toBeTruthy();
   });
 
   it("lets admins switch to everyone's keys with the owner shown", async () => {
     const { user } = renderKeys(adminSession());
     await findTable(TABLE);
-    await user.click(within(screen.getByRole("radiogroup", { name: "Whose keys" })).getByRole("radio", { name: "Everyone" }));
+    await pickFilter(user, "Owner", "Everyone");
     await waitFor(() => expect(rowTexts(TABLE)).toHaveLength(2));
     expect(requests("GET", "/api/auth/api-keys?all=true")).toHaveLength(1);
     expect(within(table(TABLE)).getByText("Owner")).toBeTruthy();

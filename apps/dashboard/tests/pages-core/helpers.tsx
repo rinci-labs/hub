@@ -3,7 +3,7 @@
  * the app's providers (fresh QueryClient without retries), a typed fake
  * ApiClient whose methods are bun mocks, sessions, and a fetch stub.
  */
-import { mock, type Mock } from "bun:test";
+import { expect, mock, type Mock } from "bun:test";
 import { render, screen, waitFor, within, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -488,4 +488,16 @@ export function stubFetch(handler: FetchHandler) {
       if (settings) settings.interceptor = previousInterceptor;
     },
   };
+}
+
+/**
+ * Pick a value in a list's filter menu (TableFilters): open the dashed button
+ * named `label` and choose `option`.
+ */
+export async function pickFilter(user: User, label: string, option: string): Promise<void> {
+  const trigger = screen.getByRole("button", { name: new RegExp(`^${label}(: .*)?$`) });
+  await user.click(trigger);
+  const item = await screen.findByRole("menuitemradio", { name: option });
+  await user.click(item);
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
