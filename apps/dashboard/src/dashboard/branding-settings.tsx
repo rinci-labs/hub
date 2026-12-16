@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, ImageUpIcon, RotateCcwIcon } from "lucide-react";
+import { CheckIcon, ImageUpIcon } from "lucide-react";
 
 import type { ApiClient, BrandingOverrides } from "@/api";
 import { brandingFileSource, mergeBrandingSources, parseBranding, type Branding } from "@/branding";
@@ -73,6 +73,36 @@ export function sameBranding(a: BrandingOverrides, b: BrandingOverrides): boolea
   return canonical(cleanBranding(a)) === canonical(cleanBranding(b));
 }
 
+/** A field's hint, with "Use default" after it while the field is overridden. */
+function HintWithReset({
+  hint,
+  overridden,
+  disabled,
+  onReset,
+}: {
+  hint: ReactNode;
+  overridden: boolean;
+  disabled: boolean;
+  onReset: () => void;
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2">
+      <span>{hint}</span>
+      {overridden ? (
+        <Button
+          className="h-auto p-0 text-xs font-normal text-dim data-[hovered]:text-paper"
+          isDisabled={disabled}
+          onPress={onReset}
+          type="button"
+          variant="link"
+        >
+          Use default
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
 function ImageField({
   label,
   hint,
@@ -97,20 +127,12 @@ function ImageField({
   return (
     <FormField
       hint={
-        <span className="flex flex-wrap items-center gap-x-2">
-          <span>{hint}</span>
-          {value !== undefined ? (
-            <Button
-              className="h-auto p-0 text-xs font-normal text-dim data-[hovered]:text-paper"
-              isDisabled={disabled}
-              onPress={() => onChange(undefined)}
-              type="button"
-              variant="link"
-            >
-              Use default
-            </Button>
-          ) : null}
-        </span>
+        <HintWithReset
+          disabled={disabled}
+          hint={hint}
+          onReset={() => onChange(undefined)}
+          overridden={value !== undefined}
+        />
       }
       label={label}
     >
@@ -343,25 +365,24 @@ export function BrandingSettings({
           ) : null}
           <FormRow>
             <FormField
-              hint={accent ? "Buttons, links and highlights." : "Buttons, links and highlights. Default shown."}
+              hint={
+                <HintWithReset
+                  disabled={pending}
+                  hint={accent ? "Buttons, links and highlights." : "Buttons, links and highlights. Default shown."}
+                  onReset={() => setColor(undefined)}
+                  overridden={Boolean(accent)}
+                />
+              }
               label="Accent colour"
             >
-              <div className="flex items-center gap-2">
-                <InputColor
-                  aria-label="Accent colour"
-                  className="min-w-0 flex-1"
-                  disabled={pending}
-                  format="hex"
-                  onChange={(value) => setColor(value)}
-                  showAlpha={false}
-                  value={accent ?? inherited.colors.signal ?? currentAccent()}
-                />
-                {accent ? (
-                  <Button isDisabled={pending} onPress={() => setColor(undefined)} size="sm" type="button" variant="ghost">
-                    <RotateCcwIcon className="size-4" /> Use default
-                  </Button>
-                ) : null}
-              </div>
+              <InputColor
+                aria-label="Accent colour"
+                disabled={pending}
+                format="hex"
+                onChange={(value) => setColor(value)}
+                showAlpha={false}
+                value={accent ?? inherited.colors.signal ?? currentAccent()}
+              />
             </FormField>
             <FormField label="Landing page">
               <Select
