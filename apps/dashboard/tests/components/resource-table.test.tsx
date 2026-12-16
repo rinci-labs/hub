@@ -334,9 +334,10 @@ describe("ResourceTable", () => {
     expect(onRowClick.mock.calls[0]![0]).toBe(rows[0]!);
   });
 
-  it("keeps the header quiet, without a background", () => {
+  it("renders the table with the Rinci UI table primitives", () => {
     renderTable();
-    const head = table().querySelector("thead")!;
-    expect(head.className).not.toContain("bg-");
+    // Rinci UI's Table root wraps the table in its bordered, scrollable frame.
+    expect(table().parentElement?.className).toContain("overflow-auto");
+    expect(table().querySelector("thead")).toBeTruthy();
   });
 });

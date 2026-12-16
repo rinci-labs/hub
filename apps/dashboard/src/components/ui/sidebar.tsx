@@ -1,7 +1,9 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@rinci/ui/button";
 import { Sidebar as RinciSidebar, useSidebar } from "@rinci/ui/sidebar";
+import { DropdownMenu } from "@rinci/ui/dropdown-menu";
 import { Tooltip } from "@rinci/ui/tooltip";
+import { ChevronsUpDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -37,11 +39,11 @@ function SidebarInset({ className, ...props }: ComponentProps<"div">) {
 function SidebarGroup({ label, children }: { label: string; children: ReactNode }) {
   const collapsed = useSidebarCollapsed();
   return (
-    <div className="px-2 py-2">
+    <div className="px-2 py-1.5">
       {collapsed ? (
         <div aria-hidden="true" className="mx-2 mb-2 h-px bg-sidebar-border" />
       ) : (
-        <p className="px-2.5 pb-1.5 text-[11.5px] font-medium text-faint">{label}</p>
+        <p className="px-2.5 pb-1 text-[11px] font-medium text-faint">{label}</p>
       )}
       <ul aria-label={label} className="grid gap-0.5">
         {children}
@@ -72,7 +74,7 @@ function SidebarNavLink({
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? label : undefined}
       className={cn(
-        "h-9 w-full justify-start gap-2.5 rounded-md px-2.5 text-sm font-normal shadow-none transition-colors [&_svg]:size-4",
+        "h-8 w-full justify-start gap-2.5 rounded-md px-2.5 text-[13px] font-normal shadow-none transition-colors [&_svg]:size-4",
         collapsed && "justify-center px-0",
         active
           ? "bg-sidebar-accent text-sidebar-foreground ring-1 ring-line ring-inset data-[hovered]:bg-sidebar-accent data-[hovered]:text-sidebar-foreground [&_svg]:text-sidebar-foreground"
@@ -109,47 +111,56 @@ function SidebarUser({
   avatar,
   email,
   role,
-  href,
+  settingsHref,
   onNavigate,
+  onSignOut,
 }: {
   avatar: ReactNode;
   email: string;
   role: string;
-  href: string;
+  /** The account settings page. */
+  settingsHref: string;
   onNavigate?: () => void;
+  onSignOut: () => void;
 }) {
   const collapsed = useSidebarCollapsed();
-  const link = (
-    <Button
-      aria-label={collapsed ? `${email}, ${role}` : undefined}
-      className={cn(
-        "h-auto w-full justify-start gap-3 rounded-lg px-2 py-2 text-left font-normal shadow-none data-[hovered]:bg-sidebar-accent/40",
-        collapsed ? "justify-center px-0" : "border border-sidebar-border",
-      )}
-      href={href}
-      variant="ghost"
-      {...(onNavigate ? { onPress: onNavigate } : {})}
-    >
-      {avatar}
-      {collapsed ? null : (
-        <span className="grid min-w-0 gap-0.5 leading-tight">
-          <span className="truncate text-sm font-medium text-sidebar-foreground">{email}</span>
-          <span className="truncate text-xs text-faint">{role}</span>
-        </span>
-      )}
-    </Button>
-  );
-  if (!collapsed) return link;
   return (
-    <Tooltip>
-      <Tooltip.Trigger asChild>{link}</Tooltip.Trigger>
-      <Tooltip.Content side="right">
-        <span className="grid text-left">
-          <span>{email}</span>
-          <span className="text-faint">{role}</span>
-        </span>
-      </Tooltip.Content>
-    </Tooltip>
+    <DropdownMenu>
+      <DropdownMenu.Trigger asChild>
+        <Button
+          aria-label={`Account menu for ${email}`}
+          className={cn(
+            "h-auto w-full justify-start gap-3 rounded-lg px-2 py-2 text-left font-normal shadow-none data-[hovered]:bg-sidebar-accent/40",
+            collapsed ? "justify-center px-0" : "border border-sidebar-border",
+          )}
+          variant="ghost"
+        >
+          {avatar}
+          {collapsed ? null : (
+            <>
+              <span className="grid min-w-0 flex-1 gap-0.5 leading-tight">
+                <span className="truncate text-sm font-medium text-sidebar-foreground">{email}</span>
+                <span className="truncate text-xs text-faint">{role}</span>
+              </span>
+              <ChevronsUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-faint" />
+            </>
+          )}
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="start" className="min-w-[14rem]" side={collapsed ? "right" : "top"}>
+        <DropdownMenu.Label className="grid gap-0.5 font-normal">
+          <span className="truncate text-sm text-paper">{email}</span>
+          <span className="truncate text-xs text-faint">{role}</span>
+        </DropdownMenu.Label>
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item href={settingsHref} onAction={onNavigate} textValue="Settings">
+          <SettingsIcon className="size-4" /> Settings
+        </DropdownMenu.Item>
+        <DropdownMenu.Item onAction={onSignOut} textValue="Sign out">
+          <LogOutIcon className="size-4" /> Sign out
+        </DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu>
   );
 }
 

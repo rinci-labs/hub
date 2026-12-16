@@ -1,10 +1,10 @@
 import type React from "react";
-import { useId, useRef, useState } from "react";
 import { ScrambleText } from "@rinci/brand/react";
 import { branding, isDefaultBrand } from "./branding";
 import { BrandAscii, BrandMark } from "./components/brand";
 import { defaultApiBase } from "./config";
 import { docsPath, signInPath } from "./paths";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 
 
 const API_ORIGIN = defaultApiBase.replace(/\/$/, "");
@@ -138,71 +138,34 @@ function CodeLines({ lines, tone }: { lines: readonly string[]; tone: "request" 
   );
 }
 
-/** The three APIs as tabs over one request and its answer. */
+/** The three APIs as tabs over one request and its answer (Rinci UI tabs). */
 function ApiExamples() {
-  const [active, setActive] = useState(0);
-  const baseId = useId();
-  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
-  const current = apis[active] ?? apis[0];
-
-  function onKeyDown(event: React.KeyboardEvent) {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-    event.preventDefault();
-    const next = (active + (event.key === "ArrowRight" ? 1 : apis.length - 1)) % apis.length;
-    setActive(next);
-    tabs.current[next]?.focus();
-  }
-
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-ink/95 shadow-[0_24px_80px_-32px_rgb(0_0_0/0.9)]">
-      <div
-        aria-label="API examples"
-        className="flex overflow-x-auto border-b border-line"
-        onKeyDown={onKeyDown}
-        role="tablist"
-      >
-        {apis.map((api, index) => {
-          const selected = index === active;
-          return (
-            <button
-              aria-controls={`${baseId}-panel`}
-              aria-selected={selected}
-              className={`-mb-px border-b-2 px-5 py-3.5 text-[14px] font-medium whitespace-nowrap transition-colors duration-150 ${
-                selected
-                  ? "border-signal text-paper"
-                  : "border-transparent text-dim hover:text-paper"
-              }`}
-              id={`${baseId}-tab-${api.id}`}
+      <Tabs defaultValue={apis[0]?.id}>
+        <TabsList aria-label="API examples" className="border-line">
+          {apis.map((api) => (
+            <TabsTrigger
+              className="px-5 py-3.5 text-[14px] font-medium data-[selected]:border-signal"
               key={api.id}
-              onClick={() => setActive(index)}
-              ref={(element) => {
-                tabs.current[index] = element;
-              }}
-              role="tab"
-              tabIndex={selected ? 0 : -1}
-              type="button"
+              value={api.id}
             >
               {api.label}
-            </button>
-          );
-        })}
-      </div>
-      <div
-        aria-labelledby={`${baseId}-tab-${current.id}`}
-        id={`${baseId}-panel`}
-        role="tabpanel"
-        tabIndex={0}
-      >
-        <p className="border-b border-line px-5 py-4 text-[14px] leading-relaxed text-dim">
-          {current.summary}
-        </p>
-        <div className="min-w-0">
-          <CodeLines lines={current.request} tone="request" />
-        </div>
-        <div className="min-w-0 border-t border-line bg-ink-2">
-          <CodeLines lines={current.response} tone="response" />
-        </div>
-      </div>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {apis.map((api) => (
+          <TabsContent className="pt-0" key={api.id} value={api.id}>
+            <p className="border-b border-line px-5 py-4 text-[14px] leading-relaxed text-dim">{api.summary}</p>
+            <div className="min-w-0">
+              <CodeLines lines={api.request} tone="request" />
+            </div>
+            <div className="min-w-0 border-t border-line bg-ink-2">
+              <CodeLines lines={api.response} tone="response" />
+            </div>
+          </TabsContent>
+        ))}
+      </Tabs>
     </div>
   );
 }

@@ -105,11 +105,17 @@ describe("SidebarNavLink (collapsed)", () => {
 });
 
 describe("SidebarUser", () => {
-  function User({ open }: { open: boolean }) {
+  function User({ open, onSignOut = () => {} }: { open: boolean; onSignOut?: () => void }) {
     return (
       <TooltipProvider delay={0}>
         <SidebarProvider open={open}>
-          <SidebarUser avatar={<span>ME</span>} email="me@acme.dev" href="#/settings" role="Owner, Acme" />
+          <SidebarUser
+            avatar={<span>ME</span>}
+            email="me@acme.dev"
+            onSignOut={onSignOut}
+            role="Owner, Acme"
+            settingsHref="#/settings"
+          />
           <SidebarInset>
             <main>page</main>
           </SidebarInset>
@@ -118,24 +124,23 @@ describe("SidebarUser", () => {
     );
   }
 
-  it("shows the email with the role under it when expanded, linking to settings", () => {
-    render(<User open />);
-    const link = screen.getByRole("link", { name: /me@acme.dev/ });
-    expect(link.getAttribute("href")).toBe("#/settings");
-    expect(within(link).getByText("me@acme.dev")).toBeTruthy();
-    expect(within(link).getByText("Owner, Acme")).toBeTruthy();
+  it("shows the email and role, and opens a menu with Settings and Sign out", async () => {
+    const user = userEvent.setup();
+    let signedOut = 0;
+    render(<User onSignOut={() => (signedOut += 1)} open />);
+    const trigger = screen.getByRole("button", { name: "Account menu for me@acme.dev" });
+    expect(within(trigger).getByText("me@acme.dev")).toBeTruthy();
+    expect(within(trigger).getByText("Owner, Acme")).toBeTruthy();
+    await user.click(trigger);
+    expect((await screen.findByRole("menuitem", { name: "Settings" })).getAttribute("href")).toBe("#/settings");
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(signedOut).toBe(1);
   });
 
-  it("keeps only the avatar when collapsed and names the person in a tooltip", async () => {
-    const user = userEvent.setup();
+  it("keeps only the avatar when collapsed", () => {
     render(<User open={false} />);
     expect(screen.queryByText("me@acme.dev")).toBeNull();
-    const avatar = screen.getByRole("link", { name: "me@acme.dev, Owner, Acme" });
-    await user.tab();
-    expect(document.activeElement).toBe(avatar);
-    const tooltip = await screen.findByRole("tooltip");
-    expect(tooltip.textContent).toContain("me@acme.dev");
-    expect(tooltip.textContent).toContain("Owner, Acme");
+    expect(screen.getByRole("button", { name: "Account menu for me@acme.dev" })).toBeTruthy();
   });
 });
 

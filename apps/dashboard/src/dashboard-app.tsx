@@ -18,15 +18,12 @@ import {
   EyeIcon,
   EyeOffIcon,
   KeyRoundIcon,
-  LogOutIcon,
   MailIcon,
   PowerIcon,
   RefreshCwIcon,
   RepeatIcon,
-  SearchIcon,
   ShieldCheckIcon,
   UserPlusIcon,
-  UsersIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -123,8 +120,12 @@ import {
   FormRow,
   ResourceTable,
   SectionCard,
+  StatGrid,
+  StatTile,
+  TableFilters,
   useConfirm,
 } from "@/components/kit";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { groupEmailEvents, type EmailThread } from "@/lib/email-threads";
 
@@ -385,50 +386,85 @@ function TopRoutesCard({
   );
 }
 
-function AnalyticsPanel({ analytics }: { analytics: DashboardAnalytics }) {
+// Charts pull in recharts: these panels load only when their tab is opened.
+const AiStatsPanel = lazy(() => import("./dashboard/ai-stats"));
+const ChannelUsagePanel = lazy(() => import("./dashboard/usage-charts"));
+
+function PanelFallback() {
+  return (
+    <div aria-busy="true" className="grid gap-2">
+      <Skeleton className="h-20" />
+      <Skeleton className="h-56" />
+    </div>
+  );
+}
+
+function TrafficPanel({ analytics }: { analytics: DashboardAnalytics }) {
   return (
     <div className="grid gap-4">
-      <section className="grid grid-cols-2 gap-3 @2xl/page:gap-4 @5xl/page:grid-cols-4">
-        <MetricCard
-          label="24h requests"
+      <StatGrid>
+        <StatTile
+          hint={`${formatCount(analytics.totals.errors)} errors`}
+          label="Requests, 24h"
           value={formatCount(analytics.totals.requests)}
-          hint={`${formatCount(analytics.totals.errors)} errors recorded`}
-          icon={ActivityIcon}
         />
-        <MetricCard
+        <StatTile
+          hint="HTTP 4xx and 5xx"
           label="Failure rate"
+          tone={analytics.totals.failureRate > 0.05 ? "bad" : "default"}
           value={formatPercent(analytics.totals.failureRate)}
-          hint="HTTP 4xx/5xx over total requests"
-          icon={AlertTriangleIcon}
         />
-        <MetricCard
-          label="Average latency"
-          value={`${formatCount(analytics.totals.averageDurationMs)}ms`}
-          hint="Mean protected route duration"
-          icon={Clock3Icon}
+        <StatTile hint="Authenticated routes" label="Avg latency" value={`${formatCount(analytics.totals.averageDurationMs)}ms`} />
+        <StatTile hint="With API traffic" label="Active users" value={formatCount(analytics.totals.activeUsers)} />
+        <StatTile
+          hint={`${formatCount(analytics.totals.failedEmails)} failed`}
+          label="Emails, 24h"
+          tone={analytics.totals.failedEmails > 0 ? "bad" : "default"}
+          value={formatCount(analytics.totals.emails)}
         />
-        <MetricCard
-          label="Active users"
-          value={formatCount(analytics.totals.activeUsers)}
-          hint="Distinct users with API traffic"
-          icon={UsersIcon}
-        />
-      </section>
+      </StatGrid>
 
       <section className="grid gap-4 @5xl/page:grid-cols-3">
-        <BucketList
-          title="Requests by status"
-          items={analytics.requestsByStatus}
-        />
+        <BucketList title="Requests by status" items={analytics.requestsByStatus} />
         <BucketList title="Emails by status" items={analytics.emailsByStatus} />
-        <BucketList
-          title="Emails by provider"
-          items={analytics.emailsByProvider}
-        />
+        <BucketList title="Emails by provider" items={analytics.emailsByProvider} />
       </section>
 
       <TopRoutesCard routes={analytics.topRoutes} />
     </div>
+  );
+}
+
+function AnalyticsPanel({
+  analytics,
+  client,
+  cacheKey,
+}: {
+  analytics: DashboardAnalytics;
+  client: ApiClient;
+  cacheKey: string;
+}) {
+  return (
+    <Tabs defaultValue="traffic">
+      <TabsList aria-label="Analytics">
+        <TabsTrigger value="traffic">Traffic</TabsTrigger>
+        <TabsTrigger value="ai">AI models</TabsTrigger>
+        <TabsTrigger value="usage">Usage</TabsTrigger>
+      </TabsList>
+      <TabsContent value="traffic">
+        <TrafficPanel analytics={analytics} />
+      </TabsContent>
+      <TabsContent value="ai">
+        <Suspense fallback={<PanelFallback />}>
+          <AiStatsPanel cacheKey={cacheKey} client={client} />
+        </Suspense>
+      </TabsContent>
+      <TabsContent value="usage">
+        <Suspense fallback={<PanelFallback />}>
+          <ChannelUsagePanel cacheKey={cacheKey} client={client} />
+        </Suspense>
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -861,11 +897,6 @@ function RegisterUserPanel({
 }
 
 /** Search on the left, filters on the right; wraps onto two lines on phones. */
-function TableToolbar({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
-  );
-}
 
 function UsersTable({ users }: { users: DashboardUser[] }) {
   const [query, setQuery] = useState("");
@@ -881,25 +912,17 @@ function UsersTable({ users }: { users: DashboardUser[] }) {
       description={`${filtered.length} of ${users.length} accounts, with keys and recorded activity`}
       title="Users"
     >
-      <TableToolbar>
-        <TableSearch
-          onChange={setQuery}
-          placeholder="Search email, name, or role"
-          value={query}
-        />
-        <ToggleGroup
-          aria-label="User status filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="active">Active</ToggleGroupItem>
-          <ToggleGroupItem value="disabled">Disabled</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Status",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "disabled", label: "Disabled" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search email, name, or role" }}
+      />
       <ResourceTable
         aria-label="Users"
         columns={[
@@ -1129,26 +1152,17 @@ function ApiKeysTable({
       description="Key inventory for review. Full secrets are only shown once, at creation or renewal."
       title="API keys"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search owner, key name, prefix, ID, or scope"
-        />
-        <ToggleGroup
-          aria-label="API key filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="active">Active</ToggleGroupItem>
-          <ToggleGroupItem value="revoked">Revoked</ToggleGroupItem>
-          <ToggleGroupItem value="expired">Expired</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Key status",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "revoked", label: "Revoked" }, { value: "expired", label: "Expired" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search owner, key name, prefix, ID, or scope" }}
+      />
       <ResourceTable
         actions={(apiKey) => {
           const locked =
@@ -1344,28 +1358,6 @@ function MetadataBlock({ value }: { value: Record<string, unknown> }) {
   );
 }
 
-function TableSearch({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <div className="min-w-[min(100%,16rem)] flex-1">
-      <Input
-        aria-label={placeholder}
-        leftElement={<SearchIcon aria-hidden="true" />}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        type="search"
-        value={value}
-      />
-    </div>
-  );
-}
 
 function useLoadMoreSentinel(canLoadMore: boolean, onLoadMore: () => void) {
   const markerRef = useRef<HTMLDivElement | null>(null);
@@ -1636,26 +1628,17 @@ function UsageTable({
       }
       title="API usage"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search route, request, API key, or user"
-        />
-        <ToggleGroup
-          aria-label="Usage filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="errors">Errors</ToggleGroupItem>
-          <ToggleGroupItem value="success">OK</ToggleGroupItem>
-          <ToggleGroupItem value="api_key">API key</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Requests",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "errors", label: "Errors" }, { value: "success", label: "OK" }, { value: "api_key", label: "API key" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search route, request, API key, or user" }}
+      />
       <ResourceTable
         aria-label="API usage"
         columns={[
@@ -1773,27 +1756,17 @@ function ActivityTable({
       }
       title="Email events"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search recipient, subject, error, API key, or user"
-        />
-        <ToggleGroup
-          aria-label="Email event filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="failed">Failed</ToggleGroupItem>
-          <ToggleGroupItem value="processing">Processing</ToggleGroupItem>
-          <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
-          <ToggleGroupItem value="sent">Sent</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Status",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "failed", label: "Failed" }, { value: "processing", label: "Processing" }, { value: "queued", label: "Queued" }, { value: "sent", label: "Sent" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search recipient, subject, error, API key, or user" }}
+      />
       <ResourceTable
         aria-label="Email events"
         columns={[
@@ -1910,27 +1883,17 @@ function LogsPanel({
       }
       title="System logs"
     >
-      <TableToolbar>
-        <TableSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search message, path, request, user, or metadata"
-        />
-        <ToggleGroup
-          aria-label="Log level filter"
-          className="max-w-full overflow-x-auto"
-          onValueChange={(value) => {
-            if (value) setFilter(value as typeof filter);
-          }}
-          value={filter}
-        >
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="error">Error</ToggleGroupItem>
-          <ToggleGroupItem value="warn">Warn</ToggleGroupItem>
-          <ToggleGroupItem value="info">Info</ToggleGroupItem>
-          <ToggleGroupItem value="debug">Debug</ToggleGroupItem>
-        </ToggleGroup>
-      </TableToolbar>
+      <TableFilters
+        filters={[
+          {
+            label: "Level",
+            value: filter,
+            onChange: (value) => setFilter(value as typeof filter),
+            options: [{ value: "all", label: "All" }, { value: "error", label: "Error" }, { value: "warn", label: "Warn" }, { value: "info", label: "Info" }, { value: "debug", label: "Debug" }],
+          },
+        ]}
+        search={{ value: query, onChange: setQuery, placeholder: "Search message, path, request, user, or metadata" }}
+      />
       <ResourceTable
         aria-label="System logs"
         columns={[
@@ -1999,10 +1962,16 @@ function DashboardSidebar({
   session,
   manager,
   activePage,
+  client,
+  onSwitchTenant,
+  onLogout,
 }: {
   session: AuthSession;
   manager: boolean;
   activePage: DashboardPage;
+  client: ApiClient;
+  onSwitchTenant: (tenant: string) => Promise<void>;
+  onLogout: () => void;
 }) {
   const { setOpenMobile } = useSidebar();
   const collapsed = useSidebarCollapsed();
@@ -2028,6 +1997,12 @@ function DashboardSidebar({
             </span>
           )}
         </a>
+        {/* The workspace the whole dashboard shows; hidden on the icon rail. */}
+        {collapsed ? null : (
+          <div className="mt-1">
+            <TenantSwitcher className="w-full" client={client} onSwitch={onSwitchTenant} session={session} />
+          </div>
+        )}
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Dashboard">
@@ -2064,7 +2039,8 @@ function DashboardSidebar({
             </Avatar>
           }
           email={session.user.email}
-          href={dashboardPagePath("settings")}
+          onSignOut={onLogout}
+          settingsHref={dashboardPagePath("settings")}
           onNavigate={() => setOpenMobile(false)}
           role={roleLabel(session)}
         />
@@ -2362,7 +2338,7 @@ export function Dashboard({
 
     if (activePage === "analytics") {
       if (analyticsQuery.isLoading) return <LoadingDashboard />;
-      return analytics ? <AnalyticsPanel analytics={analytics} /> : null;
+      return analytics ? <AnalyticsPanel analytics={analytics} cacheKey={cacheKey} client={client} /> : null;
     }
     if (activePage === "users") {
       if (usersQuery.isLoading || apiKeysQuery.isLoading)
@@ -2482,29 +2458,30 @@ export function Dashboard({
       <SidebarProvider>
         <DashboardSidebar
           activePage={activePage}
+          client={client}
           manager={manager}
+          onLogout={onLogout}
+          onSwitchTenant={switchTenant}
           session={session}
         />
         <SidebarInset className="@container/page">
           <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-2.5 backdrop-blur-md sm:px-6 lg:px-8">
-            {/* Phones: title and the two icon buttons on one row, then the
-                tenant and scope controls across the full width below. */}
-            <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2.5">
-              <div className="order-1 flex min-w-0 flex-1 items-center gap-2.5">
+            {/* One row: the page, then its scope and the refresh. Tenant and
+                account live in the sidebar. */}
+            <div className="flex min-h-10 items-center gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <SidebarTrigger className="-ml-1 shrink-0" />
                 <div className="min-w-0">
                   <h1 className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]">
                     {activePageMeta.label}
                   </h1>
-                  <p className="line-clamp-2 text-xs text-dim">
+                  {/* One line, and only where there is room: on phones the title says enough. */}
+                  <p className="hidden truncate text-xs text-dim sm:block">
                     {activePageMeta.description}
                   </p>
                 </div>
               </div>
-              <div className="order-3 flex w-full min-w-0 items-center gap-2 sm:order-2 sm:w-auto">
-                <div className="min-w-0 flex-1 sm:flex-none">
-                  <TenantSwitcher client={client} onSwitch={switchTenant} session={session} />
-                </div>
+              <div className="flex shrink-0 items-center gap-1">
                 {activePageMeta.scoped ? (
                   <ScopeSwitch
                     scope={scope}
@@ -2512,8 +2489,6 @@ export function Dashboard({
                     onChange={updateScope}
                   />
                 ) : null}
-              </div>
-              <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3">
                 {realtimeStatus === "live" ? (
                   <span
                     aria-label="Live updates on"
@@ -2530,14 +2505,6 @@ export function Dashboard({
                   variant="ghost"
                 >
                   <RefreshCwIcon className={isFetching ? "animate-spin" : undefined} />
-                </Button>
-                <Button
-                  aria-label="Sign out"
-                  onClick={onLogout}
-                  size="icon"
-                  variant="ghost"
-                >
-                  <LogOutIcon />
                 </Button>
               </div>
             </div>

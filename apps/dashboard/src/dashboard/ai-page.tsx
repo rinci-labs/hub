@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PencilIcon, PlusIcon, PowerIcon, SendIcon, Trash2Icon } from "lucide-react";
 import type { AiChatResult, AiProvider, AiProviderType, ApiClient, AuthSession } from "../api";
@@ -6,9 +6,15 @@ import { FormField, FormModal, FormRow, ResourceTable, SectionCard, useConfirm }
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+// Charts pull in recharts: load them only when the Overview tab is shown.
+const AiStatsPanel = lazy(() => import("./ai-stats"));
 
 export function ErrorLine({ error }: { error: unknown }) {
   if (!(error instanceof Error)) return null;
@@ -36,9 +42,6 @@ export function canUseScope(session: AuthSession, scope: string): boolean {
 
 const number = new Intl.NumberFormat();
 
-function Dim({ children }: { children: ReactNode }) {
-  return <span className="text-xs text-muted-foreground">{children}</span>;
-}
 
 // --------------------------------------------------------------- providers
 
@@ -429,9 +432,10 @@ function PlaygroundCard({ client, cacheKey, canRun }: { client: ApiClient; cache
             placeholder={modelsQuery.data?.defaultModel ?? "Model, for example anthropic/claude-sonnet-5-5"}
             value={model}
           />
-          <label className="flex shrink-0 items-center gap-2 text-sm">
-            <input checked={json} onChange={(event) => setJson(event.target.checked)} type="checkbox" /> JSON output
-          </label>
+          <div className="flex shrink-0 items-center gap-2 text-sm">
+            <Checkbox aria-label="JSON output" checked={json} onCheckedChange={setJson} />
+            <span aria-hidden="true">JSON output</span>
+          </div>
         </div>
         <datalist id="ai-model-suggestions">
           {suggestions.map((item) => (
@@ -481,60 +485,19 @@ function PlaygroundCard({ client, cacheKey, canRun }: { client: ApiClient; cache
 
 // ------------------------------------------------------------------- usage
 
-function UsageCard({ client, cacheKey }: { client: ApiClient; cacheKey: string }) {
-  const usageQuery = useQuery({ queryKey: ["usage", cacheKey], queryFn: () => client.usageReport(30) });
-  const usage = usageQuery.data;
-  return (
-    <SectionCard
-      description={
-        usage
-          ? usage.aiTokens.limit > 0
-            ? `AI tokens in the current 24h window: ${number.format(usage.aiTokens.used)} of ${number.format(usage.aiTokens.limit)}`
-            : `AI tokens in the current 24h window: ${number.format(usage.aiTokens.used)} (no cap)`
-          : "Emails, AI calls, tasks and workflow runs."
-      }
-      title="Usage, last 30 days"
-    >
-      <ErrorLine error={usageQuery.error} />
-      <ResourceTable
-        aria-label="Usage, last 30 days"
-        columns={[
-          { id: "provider", header: "Provider", cell: (row) => row.provider ?? <Dim>None</Dim> },
-          {
-            id: "model",
-            header: "Model",
-            className: "w-[24%]",
-            cell: (row) => (row.model ? <span className="text-xs">{row.model}</span> : <Dim>None</Dim>),
-          },
-          { id: "units", header: "Units", align: "end", cell: (row) => number.format(row.units) },
-          { id: "failures", header: "Failures", align: "end", cell: (row) => number.format(row.failures) },
-          {
-            id: "tokens",
-            header: "Tokens",
-            align: "end",
-            cell: (row) => number.format(row.inputTokens + row.outputTokens),
-          },
-          {
-            id: "cost",
-            header: "Cost",
-            align: "end",
-            cell: (row) => (row.costUsd ? `$${row.costUsd.toFixed(4)}` : <Dim>None</Dim>),
-          },
-        ]}
-        empty={{
-          title: "No usage recorded yet",
-          description: "Calls through the AI gateway show up here. Try a prompt above to make the first one.",
-        }}
-        loading={usageQuery.isLoading}
-        primary={{ id: "kind", header: "Kind", className: "w-28", cell: (row) => row.kind }}
-        rowKey={(row) => `${row.kind}-${row.provider}-${row.model}`}
-        rows={usage?.rows ?? []}
-      />
-    </SectionCard>
-  );
-}
+export type AiTab = "overview" | "providers" | "playground";
 
-export function AiPage({ client, session, cacheKey }: { client: ApiClient; session: AuthSession; cacheKey: string }) {
+export function AiPage({
+  client,
+  session,
+  cacheKey,
+  defaultTab = "overview",
+}: {
+  client: ApiClient;
+  session: AuthSession;
+  cacheKey: string;
+  defaultTab?: AiTab;
+}) {
   if (!session.tenant) {
     return (
       <Alert>
@@ -545,10 +508,32 @@ export function AiPage({ client, session, cacheKey }: { client: ApiClient; sessi
   const admin = isTenantAdmin(session);
   const canRun = canUseScope(session, "ai:invoke");
   return (
-    <div className="grid gap-4">
-      <PlaygroundCard cacheKey={cacheKey} canRun={canRun} client={client} />
-      <ProvidersCard cacheKey={cacheKey} canManage={admin} client={client} />
-      <UsageCard cacheKey={cacheKey} client={client} />
-    </div>
+    <Tabs defaultValue={defaultTab === "providers" && !admin ? "overview" : defaultTab}>
+      <TabsList aria-label="AI gateway">
+        <TabsTrigger value="overview">Overview</TabsTrigger>
+        {admin ? <TabsTrigger value="providers">Providers</TabsTrigger> : null}
+        <TabsTrigger value="playground">Playground</TabsTrigger>
+      </TabsList>
+      <TabsContent value="overview">
+        <Suspense
+          fallback={
+            <div aria-busy="true" className="grid gap-2">
+              <Skeleton className="h-20" />
+              <Skeleton className="h-56" />
+            </div>
+          }
+        >
+          <AiStatsPanel cacheKey={cacheKey} client={client} />
+        </Suspense>
+      </TabsContent>
+      {admin ? (
+        <TabsContent value="providers">
+          <ProvidersCard cacheKey={cacheKey} canManage={admin} client={client} />
+        </TabsContent>
+      ) : null}
+      <TabsContent value="playground">
+        <PlaygroundCard cacheKey={cacheKey} canRun={canRun} client={client} />
+      </TabsContent>
+    </Tabs>
   );
 }

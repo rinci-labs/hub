@@ -45,23 +45,31 @@ describe("BrandingSettings", () => {
     expect(saveButton().disabled).toBe(true);
     await user.type(name, "Mulfu");
     await user.type(screen.getByLabelText(/^Tagline/), "Mail for Mulfu");
-    await user.type(screen.getByLabelText(/^Accent colour/), "#22c55e");
+    const accent = screen.getByRole("textbox", { name: "Accent colour" });
+    await user.clear(accent);
+    // Pasted: Rinci UI's InputColor commits a 3-digit hex while typing
+    // ("#22c" becomes #2222CC), so typing a 6-digit value key by key fails.
+    await user.click(accent);
+    await user.paste("#22c55e");
     const preview = screen.getByTestId("branding-preview");
     expect(preview.textContent).toContain("Mulfu");
     expect(preview.textContent).toContain("Mail for Mulfu");
 
     await user.click(saveButton());
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toEqual({ name: "Mulfu", tagline: "Mail for Mulfu", colors: { signal: "#22c55e" } });
+    expect(saved[0]).toEqual({ name: "Mulfu", tagline: "Mail for Mulfu", colors: { signal: "#22C55E" } });
     expect(applied()).toBe(1);
   });
 
-  it("refuses an accent that is not a hex colour", async () => {
+  it("flags an accent that is not a colour and saves nothing", async () => {
     const { user } = renderBranding();
-    await user.type(await screen.findByLabelText(/^Accent colour/), "red");
-    expect(await screen.findByText("Use a hex colour such as #7aa2ff.")).toBeTruthy();
+    const accent = await screen.findByRole("textbox", { name: "Accent colour" });
+    await user.clear(accent);
+    await user.type(accent, "notacolour");
+    expect(accent.getAttribute("aria-invalid")).toBe("true");
     expect(saveButton().disabled).toBe(true);
   });
+
 
   it("puts a stored icon back to the default, and resets everything after confirming", async () => {
     const icon = "data:image/png;base64,AAAA";

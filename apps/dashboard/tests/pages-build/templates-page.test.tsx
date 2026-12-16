@@ -219,7 +219,7 @@ describe("TemplatesPage: folders", () => {
     expect(rowTexts(LIST)).toHaveLength(3);
 
     await user.click(within(nav()).getByRole("button", { name: /Onboarding/ }));
-    expect(within(nav()).getByRole("button", { name: /Onboarding/ }).getAttribute("aria-current")).toBe("true");
+    expect(within(nav()).getByRole("button", { name: /Onboarding/ }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("folder-heading").textContent).toBe("Onboarding1");
     expect(rowTexts(LIST).join()).toContain("Password reset");
     expect(rowTexts(LIST)).toHaveLength(1);
@@ -270,7 +270,8 @@ describe("TemplatesPage: folders", () => {
     const { user } = renderTemplates();
     await findTable(LIST);
     await user.click(await within(nav()).findByRole("button", { name: /Onboarding/ }));
-    await user.click(screen.getByRole("button", { name: "Rename" }));
+    await user.click(screen.getByRole("button", { name: "Actions for folder Onboarding" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename folder" }));
     const rename = await findDialog("Rename Onboarding");
     const name = within(rename).getByLabelText(/^Name/);
     await user.clear(name);
@@ -279,7 +280,8 @@ describe("TemplatesPage: folders", () => {
     await waitFor(() => expect(fake.mocks.renameTemplateFolder).toHaveBeenCalledWith("fld-1", "Welcome flow"));
     await waitForNoDialog();
 
-    await user.click(screen.getByRole("button", { name: "Delete folder" }));
+    await user.click(screen.getByRole("button", { name: "Actions for folder Onboarding" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete folder" }));
     const confirmDialog = await findDialog("Delete the folder Onboarding?");
     expect(within(confirmDialog).getByText(/Its template is kept and moved to No folder/)).toBeTruthy();
     await user.click(within(confirmDialog).getByRole("button", { name: "Delete folder" }));
@@ -295,7 +297,7 @@ describe("TemplatesPage: folders", () => {
     await user.click(await within(nav()).findByRole("button", { name: /Billing/ }));
     await user.click(screen.getByRole("button", { name: "New template" }));
     let dialog = await findDialog("New template");
-    await user.click(await within(dialog).findByRole("button", { name: /Receipt/ }));
+    await user.click(await within(dialog).findByRole("radio", { name: /Receipt/ }));
     await user.click(within(dialog).getByRole("button", { name: "Copy template" }));
     await waitFor(() => expect(fake.mocks.moveEmailTemplate).toHaveBeenCalledWith("tpl-9", "fld-2"));
     await screen.findByRole("heading", { name: "Edit Receipt" });
@@ -319,7 +321,7 @@ describe("TemplatesPage: folders", () => {
       .findByRole("button", { name: /Onboarding/ })
       .then((button) => button.click());
     await waitFor(() => expect(screen.getByTestId("folder-heading").textContent).toBe("Onboarding1"));
-    expectAbsent(screen.queryByRole("button", { name: "Rename" }));
+    expectAbsent(screen.queryByRole("button", { name: /^Actions for folder/ }));
   });
 });
 
@@ -334,7 +336,7 @@ describe("TemplatesPage: new template", () => {
     expect(await within(dialog).findByText("A payment receipt.")).toBeTruthy();
     const submit = within(dialog).getByRole("button", { name: "Copy template" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
-    await user.click(within(dialog).getByRole("button", { name: /Receipt/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Receipt/ }));
     await user.click(submit);
     await waitFor(() => expect(fake.mocks.copyLibraryTemplate).toHaveBeenCalledWith("receipt"));
     await waitForNoDialog();

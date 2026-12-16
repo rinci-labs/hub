@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ImageUpIcon, RotateCcwIcon } from "lucide-react";
 
@@ -8,7 +8,10 @@ import { FormField, FormRow, SectionCard, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FileUpload } from "@/components/ui/file-upload";
 import { Input } from "@/components/ui/input";
+import { InputColor } from "@/components/ui/input-color";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -18,7 +21,11 @@ import { cn } from "@/lib/utils";
 export const MAX_BRANDING_IMAGE_BYTES = 256 * 1024;
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"];
-const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+/** The accent in use before any override: branding.json's, else the brand default. */
+function currentAccent(fallback = "#6fbf95"): string {
+  if (typeof document === "undefined") return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue("--rinci-signal").trim() || fallback;
+}
 const DEFAULT = "default";
 
 /** Read an uploaded image as a data URL, refusing other types and large files. */
@@ -86,55 +93,60 @@ function ImageField({
   onChange: (value: string | undefined) => void;
   onError: (message: string | null) => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const shown = value === undefined ? inherited : value;
   return (
-    <FormField hint={hint} label={label}>
-      <div className="flex flex-wrap items-center gap-3">
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-muted/30",
-            wide ? "h-12 w-40 px-2" : "size-12",
-          )}
-        >
-          {shown ? (
-            <img alt="" className="max-h-full max-w-full object-contain" src={shown} />
-          ) : (
-            <span className="text-xs text-faint">None</span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            accept={IMAGE_TYPES.join(",")}
-            aria-label={`Upload ${label.toLowerCase()}`}
-            className="sr-only"
-            disabled={disabled}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (!file) return;
-              readBrandingImage(file).then(
-                (dataUrl) => {
-                  onError(null);
-                  onChange(dataUrl);
-                },
-                (error: Error) => onError(error.message),
-              );
-            }}
-            ref={input}
-            tabIndex={-1}
-            type="file"
-          />
-          <Button isDisabled={disabled} onPress={() => input.current?.click()} size="sm" type="button" variant="outline">
-            <ImageUpIcon className="size-4" /> Upload
-          </Button>
+    <FormField
+      hint={
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span>{hint}</span>
           {value !== undefined ? (
-            <Button isDisabled={disabled} onPress={() => onChange(undefined)} size="sm" type="button" variant="ghost">
-              <RotateCcwIcon className="size-4" /> Use default
+            <Button
+              className="h-auto p-0 text-xs font-normal text-dim data-[hovered]:text-paper"
+              isDisabled={disabled}
+              onPress={() => onChange(undefined)}
+              type="button"
+              variant="link"
+            >
+              Use default
             </Button>
           ) : null}
-        </div>
-      </div>
+        </span>
+      }
+      label={label}
+    >
+      {/* One row that is also the drop zone: preview, limits, button. */}
+      <FileUpload
+        acceptedFileTypes={IMAGE_TYPES}
+        aria-label={`Upload ${label.toLowerCase()}`}
+        buttonLabel={shown ? "Replace" : "Upload"}
+        className={cn(
+          "min-h-14 flex-row justify-start gap-3 px-2.5 py-2 text-left",
+          // The kit's round icon slot becomes the preview tile.
+          "[&>span:first-child]:shrink-0 [&>span:first-child]:overflow-hidden [&>span:first-child]:rounded-md",
+          wide ? "[&>span:first-child]:w-20" : "",
+          "[&_button]:mt-0 [&_button]:ml-auto [&_button]:shrink-0",
+        )}
+        icon={shown ? <img alt="" className="size-full object-contain p-0.5" src={shown} /> : <ImageUpIcon />}
+        isDisabled={disabled}
+        label={
+          <span className="grid min-w-0 gap-0.5">
+            <span className="truncate text-[13px] font-medium">{shown ? `Drop a new ${label.toLowerCase()} here` : `Drop ${label.toLowerCase()} here`}</span>
+            <span className="truncate text-xs font-normal text-faint">PNG, JPEG, WebP, GIF or SVG, up to 256 KB</span>
+          </span>
+        }
+        onFilesChange={(files) => {
+          const file = files[0];
+          if (!file) return;
+          readBrandingImage(file).then(
+            (dataUrl) => {
+              onError(null);
+              onChange(dataUrl);
+            },
+            (error: Error) => onError(error.message),
+          );
+        }}
+        size="sm"
+      />
     </FormField>
   );
 }
@@ -143,7 +155,7 @@ function Preview({ look }: { look: Branding }) {
   const accent = look.colors.signal;
   const radius = look.corners === "sharp" ? "0px" : look.corners === "round" ? "999px" : "8px";
   return (
-    <div className="grid gap-3 rounded-lg border border-line bg-muted/20 p-4" data-testid="branding-preview">
+    <Card className="grid gap-3 p-4 shadow-none" data-testid="branding-preview">
       <div className="text-xs text-faint">Preview</div>
       <div className="flex min-w-0 items-center gap-3">
         {look.markUrl ? (
@@ -171,7 +183,7 @@ function Preview({ look }: { look: Branding }) {
       >
         Primary button
       </span>
-    </div>
+    </Card>
   );
 }
 
@@ -273,8 +285,7 @@ export function BrandingSettings({
     if (ok) save.mutate({});
   }
 
-  const accent = draft.colors?.signal ?? "";
-  const accentValid = !accent || HEX.test(accent) || accent === stored.colors?.signal;
+  const accent = draft.colors?.signal;
   const landing = draft.landing?.enabled === undefined ? DEFAULT : draft.landing.enabled ? "show" : "hide";
 
   return shell(
@@ -303,9 +314,10 @@ export function BrandingSettings({
               />
             </FormField>
           </FormRow>
+          <FormRow>
           <ImageField
             disabled={pending}
-            hint="Square. Sidebar, header and browser tab. PNG, JPEG, WebP, GIF or SVG, up to 256 KB."
+            hint="Square. Sidebar, header and browser tab."
             inherited={inherited.markUrl}
             label="Icon"
             onChange={(markUrl) => update({ markUrl })}
@@ -315,7 +327,7 @@ export function BrandingSettings({
           />
           <ImageField
             disabled={pending}
-            hint="Wide. Shown on the sign-in page instead of the icon and name."
+            hint="Wide. Sign-in page."
             inherited={inherited.logoUrl}
             label="Logo"
             onChange={(logoUrl) => update({ logoUrl })}
@@ -323,6 +335,7 @@ export function BrandingSettings({
             value={draft.logoUrl}
             wide
           />
+          </FormRow>
           {imageError ? (
             <Alert variant="destructive">
               <AlertDescription>{imageError}</AlertDescription>
@@ -330,28 +343,24 @@ export function BrandingSettings({
           ) : null}
           <FormRow>
             <FormField
-              error={accentValid ? null : "Use a hex colour such as #7aa2ff."}
-              hint="Buttons, links and highlights."
-              htmlFor={`${id}-accent`}
+              hint={accent ? "Buttons, links and highlights." : "Buttons, links and highlights. Default shown."}
               label="Accent colour"
             >
               <div className="flex items-center gap-2">
-                <input
-                  aria-label="Pick the accent colour"
-                  className="h-9 w-11 shrink-0 cursor-pointer rounded-lg border border-line bg-transparent p-1"
+                <InputColor
+                  aria-label="Accent colour"
+                  className="min-w-0 flex-1"
                   disabled={pending}
-                  onChange={(event) => setColor(event.target.value)}
-                  type="color"
-                  value={HEX.test(accent) && accent.length === 7 ? accent : "#7aa2ff"}
+                  format="hex"
+                  onChange={(value) => setColor(value)}
+                  showAlpha={false}
+                  value={accent ?? inherited.colors.signal ?? currentAccent()}
                 />
-                <Input
-                  className="font-mono text-xs"
-                  disabled={pending}
-                  id={`${id}-accent`}
-                  onChange={(event) => setColor(event.target.value.trim() || undefined)}
-                  placeholder={inherited.colors.signal ?? "Default"}
-                  value={accent}
-                />
+                {accent ? (
+                  <Button isDisabled={pending} onPress={() => setColor(undefined)} size="sm" type="button" variant="ghost">
+                    <RotateCcwIcon className="size-4" /> Use default
+                  </Button>
+                ) : null}
               </div>
             </FormField>
             <FormField label="Landing page">
@@ -422,7 +431,7 @@ export function BrandingSettings({
           Discard
         </Button>
         <Button
-          isDisabled={!changed || !accentValid}
+          isDisabled={!changed}
           loading={pending}
           onPress={() => save.mutate(draft)}
           size="sm"

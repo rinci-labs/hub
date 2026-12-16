@@ -18,13 +18,19 @@ Each metered event is one usage record, owned by a tenant.
 | `service` | Call through the service gateway that got an answer, plus one failed record when no account could be reached | The service slug, for example `tavily` | The account name (empty for the "no account reached" record) | 1 unit; marked failed when the answer was `400` or higher |
 
 Records also carry the user, the request id, a duration and, for AI calls
-made by a workflow, the run id. Metering never fails the work it describes:
+made by a workflow, the run id. AI records also store `metadata.attempt`: 1
+for the first provider tried for a request, 2 or more for later ones, so a
+successful record with an attempt above 1 is a fallback. Errors of failed AI
+attempts are kept, cut to 500 characters. Metering never fails the work it describes:
 if a record cannot be written, it is logged and skipped.
 
 Separately, every authenticated API request is logged as an API usage event
 (method, path, status, duration, key, user). Those are what the dashboard's
-**API usage**, **Overview** and **Analytics** pages show (`/api/dashboard`,
-`/api/dashboard/usage`, `/api/dashboard/analytics`).
+**API usage**, **Overview** and **Analytics** (Traffic tab) pages show
+(`/api/dashboard`, `/api/dashboard/usage`, `/api/dashboard/analytics`). The
+Analytics page's **AI models** and **Usage** tabs, and the AI gateway's
+**Overview** tab, read the usage records through `GET /api/usage/ai` and
+`GET /api/usage`.
 
 ## GET /api/usage
 
@@ -73,6 +79,63 @@ curl "$HUB_URL/api/usage?days=7" -H "Authorization: Bearer $HUB_API_KEY"
 
 Day boundaries follow the database session's time zone [unverified: assumed
 UTC in a default Postgres setup].
+
+## GET /api/usage/ai
+
+Needs the `user` scope and a tenant. Statistics of the current tenant's AI
+gateway calls, the numbers behind the dashboard's AI charts.
+
+| Query | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `days` | integer 1 to 90 | `7` | How many days back (from now) to count. |
+
+```bash
+curl "$HUB_URL/api/usage/ai?days=7" -H "Authorization: Bearer $HUB_API_KEY"
+```
+
+```json
+{
+  "days": 7,
+  "bucket": "day",
+  "since": "2026-12-09T10:00:00.000Z",
+  "until": "2026-12-16T10:00:00.000Z",
+  "totals": {
+    "calls": 1204, "succeeded": 1191, "failed": 13, "fallbacks": 9, "streamed": 310, "fromWorkflows": 42,
+    "inputTokens": 912004, "outputTokens": 120588, "costUsd": 4.21,
+    "avgLatencyMs": 812, "p50LatencyMs": 640, "p95LatencyMs": 2140
+  },
+  "models": [
+    { "model": "claude-sonnet-5-5", "provider": "tenant:anthropic-main", "calls": 1002, "failed": 11, "inputTokens": 800120, "outputTokens": 100230, "costUsd": 3.9, "avgLatencyMs": 900, "p95LatencyMs": 2210, "lastUsedAt": "2026-12-16T09:58:12.000Z" }
+  ],
+  "providers": [
+    { "provider": "tenant:anthropic-main", "calls": 1002, "failed": 11, "fallbacks": 0, "costUsd": 3.9, "avgLatencyMs": 900 }
+  ],
+  "series": [
+    { "bucket": "2026-12-15T00:00:00Z", "model": "claude-sonnet-5-5", "calls": 160, "failed": 2, "tokens": 128000, "costUsd": 0.55 }
+  ],
+  "errors": [
+    { "error": "overloaded", "provider": "anthropic", "count": 7, "lastAt": "2026-12-15T14:02:00.000Z" }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `bucket` | `hour` when `days` is 1 or 2, `day` beyond. `series[].bucket` is the start of that hour or day, in UTC. |
+| `totals.calls` | Every provider attempt: a request that fell back counts once per provider tried. |
+| `totals.succeeded`, `totals.failed` | Attempts that got an answer, and those that did not. |
+| `totals.fallbacks` | Successful attempts after a failed one (`metadata.attempt` above 1). |
+| `totals.streamed`, `totals.fromWorkflows` | Attempts from `POST /api/ai/chat/stream`, and from workflow `llm` steps. |
+| `totals.costUsd` | Known costs; models without a price count as 0. |
+| `*.avgLatencyMs`, `p50LatencyMs`, `p95LatencyMs` | Over successful attempts, in milliseconds; `null` without any. |
+| `models[]` | Per model and provider, most calls first. |
+| `providers[]` | Per provider, most calls first. |
+| `series[]` | Per bucket and model, oldest first. Buckets without calls are left out. |
+| `errors[]` | The 10 most frequent failure messages (cut to 200 characters) per provider. |
+
+The dashboard shows these on **AI gateway > Overview** and **Analytics > AI
+models**: headline numbers, calls, tokens or cost by model over time (the five
+busiest models, the rest as "Other"), the models table, providers and errors.
 
 ## Rate limits and budgets
 

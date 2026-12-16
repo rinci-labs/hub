@@ -35,6 +35,7 @@ const { AuthManager } = await import("../src/modules/auth/service");
 const { EmailService } = await import("../src/modules/email/service");
 const { UsageMeter, costMicros } = await import("../src/modules/usage/meter");
 const { usageController } = await import("../src/modules/usage/controller");
+const { AiStats, aiBucketFor } = await import("../src/modules/usage/ai-stats");
 const { resetTenantEventsForTests } = await import("../src/libs/events");
 const { WorkflowRepository, postgresRunStore } = await import("../src/modules/workflows/repository");
 const { createFakePubSub, until } = await import("./support/fake-pubsub");
@@ -236,6 +237,97 @@ describe("UsageMeter.summary", () => {
   });
 });
 
+describe("AiStats.summary", () => {
+  /** Canned rows per query, told apart by what each one selects. */
+  function aiRows(query: string): unknown[][] {
+    if (query.includes("percentile_cont(0.5)")) {
+      return [[5, 4, 1, 1, 2, 1, "300", "120", "2500", "812.4", 640, 1490.2]];
+    }
+    if (query.includes("left(coalesce")) return [["overloaded", "anthropic", 1, new Date("2026-12-15T10:05:00Z")]];
+    if (query.includes("to_char")) {
+      return [
+        ["2026-12-15T10:00:00Z", "claude-x", 3, 1, "250", "2000"],
+        ["2026-12-15T11:00:00Z", "gpt-y", 2, 0, "170", "500"],
+      ];
+    }
+    if (query.includes("max(")) {
+      return [
+        ["claude-x", "anthropic", 3, 1, "200", "50", "2000", "900.5", 1500, new Date("2026-12-15T10:30:00Z")],
+        ["gpt-y", "openai", 2, 0, "100", "70", "500", null, null, new Date("2026-12-15T11:10:00Z")],
+      ];
+    }
+    return [["anthropic", 3, 1, 0, "2000", "900"], ["openai", 2, 0, 1, "500", "700"]];
+  }
+
+  it("returns empty stats without a database", async () => {
+    fakeDb = null;
+    const stats = await AiStats.summary("tenant-1", 7, new Date("2026-12-15T12:00:00Z"));
+    expect(stats).toMatchObject({ bucket: "day", models: [], series: [], errors: [], totals: { calls: 0, p95LatencyMs: null } });
+    expect(stats.since).toBe("2026-12-08T12:00:00.000Z");
+  });
+
+  it("buckets by hour up to two days and by day beyond", () => {
+    expect(aiBucketFor(1)).toBe("hour");
+    expect(aiBucketFor(2)).toBe("hour");
+    expect(aiBucketFor(3)).toBe("day");
+  });
+
+  it("runs five tenant-scoped queries over AI rows and turns bigints into numbers", async () => {
+    respond = aiRows;
+    const stats = await AiStats.summary("tenant-1", 1, new Date("2026-12-15T12:00:00Z"));
+
+    expect(stats.bucket).toBe("hour");
+    expect(stats.totals).toEqual({
+      calls: 5,
+      succeeded: 4,
+      failed: 1,
+      fallbacks: 1,
+      streamed: 2,
+      fromWorkflows: 1,
+      inputTokens: 300,
+      outputTokens: 120,
+      costMicros: 2500,
+      avgLatencyMs: 812,
+      p50LatencyMs: 640,
+      p95LatencyMs: 1490,
+    });
+    expect(stats.models[0]).toEqual({
+      model: "claude-x",
+      provider: "anthropic",
+      calls: 3,
+      failed: 1,
+      inputTokens: 200,
+      outputTokens: 50,
+      costMicros: 2000,
+      avgLatencyMs: 901,
+      p95LatencyMs: 1500,
+      lastUsedAt: "2026-12-15T10:30:00.000Z",
+    });
+    expect(stats.models[1]).toMatchObject({ avgLatencyMs: null, p95LatencyMs: null });
+    expect(stats.providers).toEqual([
+      { provider: "anthropic", calls: 3, failed: 1, fallbacks: 0, costMicros: 2000, avgLatencyMs: 900 },
+      { provider: "openai", calls: 2, failed: 0, fallbacks: 1, costMicros: 500, avgLatencyMs: 700 },
+    ]);
+    expect(stats.series).toEqual([
+      { bucket: "2026-12-15T10:00:00Z", model: "claude-x", calls: 3, failed: 1, tokens: 250, costMicros: 2000 },
+      { bucket: "2026-12-15T11:00:00Z", model: "gpt-y", calls: 2, failed: 0, tokens: 170, costMicros: 500 },
+    ]);
+    expect(stats.errors).toEqual([{ error: "overloaded", provider: "anthropic", count: 1, lastAt: "2026-12-15T10:05:00.000Z" }]);
+
+    expect(captured).toHaveLength(5);
+    for (const entry of captured) {
+      expect(entry.query).toContain('"usage_records"."tenant_id" = $');
+      expect(entry.query).toContain('"usage_records"."kind" = $');
+      expect(entry.params).toContain("tenant-1");
+      expect(entry.params).toContain("ai");
+    }
+    const series = captured.find((entry) => entry.query.includes("to_char"))!;
+    expect(series.params).toContain("hour");
+    const errors = captured.find((entry) => entry.query.includes("left(coalesce"))!;
+    expect(errors.query).toContain("limit");
+  });
+});
+
 describe("usage controller", () => {
   const originalAuthenticate = AuthManager.authenticate;
   const auth = (scopes: Array<"user" | "ai:invoke">, tenant = true) => ({
@@ -258,6 +350,40 @@ describe("usage controller", () => {
   });
   afterAll(() => {
     AuthManager.authenticate = originalAuthenticate;
+  });
+
+  it("answers /usage/ai with cost in USD and validates days", async () => {
+    respond = (query) =>
+      query.includes("percentile_cont(0.5)")
+        ? [[2, 2, 0, 0, 0, 0, "10", "5", "1500000", "100", 100, 100]]
+        : query.includes("left(coalesce") || query.includes("to_char")
+          ? []
+          : query.includes("max(")
+            ? [["claude-x", "anthropic", 2, 0, "10", "5", "1500000", "100", 100, new Date("2026-12-15T10:00:00Z")]]
+            : [["anthropic", 2, 0, 0, "1500000", "100"]];
+    const response = await get("/usage/ai?days=30");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      days: number;
+      bucket: string;
+      totals: { costUsd: number; costMicros?: number; calls: number };
+      models: Array<{ costUsd: number; costMicros?: number }>;
+      providers: Array<{ costUsd: number }>;
+    };
+    expect(body).toMatchObject({ days: 30, bucket: "day", totals: { calls: 2, costUsd: 1.5 } });
+    expect(body.totals.costMicros).toBeUndefined();
+    expect(body.models[0]).toMatchObject({ costUsd: 1.5 });
+    expect(body.models[0]!.costMicros).toBeUndefined();
+    expect(body.providers[0]).toMatchObject({ costUsd: 1.5 });
+    // This bare app has no global error handler: Elysia answers validation errors with 422.
+    expect((await get("/usage/ai?days=91")).status).toBe(422);
+    captured = [];
+    current = auth(["ai:invoke"]);
+    expect((await get("/usage/ai")).status).not.toBe(200);
+    current = auth(["user"], false);
+    expect((await get("/usage/ai")).status).not.toBe(200);
+    // No stats query ran for either.
+    expect(captured.filter((entry) => entry.query.includes("percentile_cont"))).toEqual([]);
   });
 
   it("returns every kind, including service, with cost in USD and the token window", async () => {

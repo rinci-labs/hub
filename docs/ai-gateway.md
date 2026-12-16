@@ -206,6 +206,10 @@ rounded to whole micro-dollars. The model key is the routed model id (as you
 asked for it, without the provider prefix). Platform providers have no
 prices, so their `costUsd` is always `null`.
 
+Every call, its tokens, cost, latency and any fallback are recorded; see
+[GET /api/usage/ai](usage-and-limits.md#get-apiusageai) for the statistics and
+the dashboard's AI gateway Overview tab for the charts.
+
 ## Tenant AI providers
 
 Tenant admins manage the tenant's providers. All routes need the `user`

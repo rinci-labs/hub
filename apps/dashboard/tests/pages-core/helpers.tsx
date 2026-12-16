@@ -3,7 +3,7 @@
  * the app's providers (fresh QueryClient without retries), a typed fake
  * ApiClient whose methods are bun mocks, sessions, and a fetch stub.
  */
-import { mock, type Mock } from "bun:test";
+import { expect, mock, type Mock } from "bun:test";
 import { render, screen, waitFor, within, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -291,6 +291,30 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
     aiChat: async () => {
       throw new Error("not stubbed");
     },
+    aiStats: async () => ({
+      days: 7,
+      bucket: "day" as const,
+      since: "2026-12-01T00:00:00.000Z",
+      until: "2026-12-08T00:00:00.000Z",
+      totals: {
+        calls: 0,
+        succeeded: 0,
+        failed: 0,
+        fallbacks: 0,
+        streamed: 0,
+        fromWorkflows: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        avgLatencyMs: null,
+        p50LatencyMs: null,
+        p95LatencyMs: null,
+      },
+      models: [],
+      providers: [],
+      series: [],
+      errors: [],
+    }),
     usageReport: async () => ({
       days: 30,
       rows: [],
@@ -464,4 +488,16 @@ export function stubFetch(handler: FetchHandler) {
       if (settings) settings.interceptor = previousInterceptor;
     },
   };
+}
+
+/**
+ * Pick a value in a list's filter menu (TableFilters): open the dashed button
+ * named `label` and choose `option`.
+ */
+export async function pickFilter(user: User, label: string, option: string): Promise<void> {
+  const trigger = screen.getByRole("button", { name: new RegExp(`^${label}(: .*)?$`) });
+  await user.click(trigger);
+  const item = await screen.findByRole("menuitemradio", { name: option });
+  await user.click(item);
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }

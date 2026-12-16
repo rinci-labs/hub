@@ -536,6 +536,52 @@ export type WorkflowInput = {
   schedule?: WorkflowSchedule | null;
 };
 
+/** GET /api/usage/ai: AI gateway statistics. Every provider attempt counts as a call. */
+export type AiStatsReport = {
+  days: number;
+  /** Series points are hours up to 2 days, days beyond. */
+  bucket: "hour" | "day";
+  since: string;
+  until: string;
+  totals: {
+    calls: number;
+    succeeded: number;
+    failed: number;
+    /** Successful attempts after a failed one. */
+    fallbacks: number;
+    streamed: number;
+    fromWorkflows: number;
+    inputTokens: number;
+    outputTokens: number;
+    costUsd: number;
+    avgLatencyMs: number | null;
+    p50LatencyMs: number | null;
+    p95LatencyMs: number | null;
+  };
+  models: Array<{
+    model: string;
+    provider: string;
+    calls: number;
+    failed: number;
+    inputTokens: number;
+    outputTokens: number;
+    costUsd: number;
+    avgLatencyMs: number | null;
+    p95LatencyMs: number | null;
+    lastUsedAt: string;
+  }>;
+  providers: Array<{
+    provider: string;
+    calls: number;
+    failed: number;
+    fallbacks: number;
+    costUsd: number;
+    avgLatencyMs: number | null;
+  }>;
+  series: Array<{ bucket: string; model: string; calls: number; failed: number; tokens: number; costUsd: number }>;
+  errors: Array<{ error: string; provider: string; count: number; lastAt: string }>;
+};
+
 export type UsageReport = {
   days: number;
   rows: Array<{
@@ -965,6 +1011,10 @@ export class ApiClient {
 
   usageReport(days = 30) {
     return this.json<UsageReport>(this.client.get("usage", { searchParams: { days } }));
+  }
+
+  aiStats(days = 7) {
+    return this.json<AiStatsReport>(this.client.get("usage/ai", { searchParams: { days } }));
   }
 
   // -------------------------------------------------------- service gateway

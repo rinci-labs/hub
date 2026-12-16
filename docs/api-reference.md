@@ -27,6 +27,7 @@ return a fixed maximum:
 | `GET /api/workflows/runs`, `GET /api/workflows/:id/runs` | `limit` | 1 to 200 | 50 |
 | `GET /api/dashboard`, `/usage`, `/logs`, `/email-events`, `/analytics`, `/users`, `/api-keys` | `limit` | 1 to 200 | 50 |
 | `GET /api/usage` | `days` | 1 to 90 | 30 |
+| `GET /api/usage/ai` | `days` | 1 to 90 | 7 |
 | `GET /api/tenants?all=true` | | at most 500 | |
 | `GET /api/tenants/current/members` | | at most 500 | |
 
@@ -340,6 +341,7 @@ OpenAPI reference.
 | Method | Path | Auth | Summary | Details |
 | --- | --- | --- | --- | --- |
 | GET | `/api/usage` | `user` | Metered usage and the AI token window. | [Usage and limits](usage-and-limits.md#get-apiusage) |
+| GET | `/api/usage/ai` | `user` | AI gateway statistics: calls, failures, fallbacks, tokens, cost and latency per model and provider, over time, and the top errors. | [Usage and limits](usage-and-limits.md#get-apiusageai) |
 
 ### Dashboard data
 

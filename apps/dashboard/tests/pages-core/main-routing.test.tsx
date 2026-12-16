@@ -188,7 +188,8 @@ describe("main.tsx routing", () => {
   it("signs out to the sign-in page", async () => {
     const { user, calls } = renderApp("#/settings", { signedIn: true });
     await screen.findByRole("navigation", { name: "Dashboard" });
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(screen.getByRole("button", { name: /^Account menu for / }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByRole("region", { name: "Sign in" })).toBeTruthy();
     expect(window.location.hash).toBe("#/sign-in");
     expect(sessionStorage.getItem(tokenKey)).toBeNull();

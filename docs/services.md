@@ -25,7 +25,7 @@ comes back as it is, with three headers added:
 
 ## Accounts
 
-Add accounts in the dashboard (Build > Services) or with the API. A service
+Add accounts in the dashboard (AI & automation > Services) or with the API. A service
 can have as many accounts as you like.
 
 ```bash
