@@ -17,7 +17,7 @@ curl -X POST "$HUB_URL/api/emails" \
 
 Templates belong to a tenant. Every tenant has its own set, and a template of
 another tenant is never found. Manage them in the dashboard under
-**Build > Email templates**, or with the [routes below](#routes).
+**Email > Email templates**, or with the [routes below](#routes).
 
 ## Syntax
 

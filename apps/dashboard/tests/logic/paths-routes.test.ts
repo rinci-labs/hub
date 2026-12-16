@@ -97,16 +97,19 @@ describe("dashboard routes", () => {
   });
 
   it("puts every page in a known group and every group has pages", () => {
-    expect(dashboardGroups).toEqual(["Monitor", "Build", "Manage"]);
+    expect(dashboardGroups).toEqual(["Overview", "Email", "AI & automation", "Developers", "Admin"]);
     for (const page of dashboardPages) expect(dashboardGroups).toContain(page.group);
     for (const group of dashboardGroups) {
       expect(dashboardPages.some((page) => page.group === group)).toBe(true);
     }
   });
 
-  it("puts the services page in the Build group next to AI and workflows", () => {
-    const build = dashboardPages.filter((page) => page.group === "Build").map((page) => page.id);
-    expect(build).toEqual(["email", "templates", "ai", "services", "api-keys", "workflows"]);
+  it("groups pages by what they are for", () => {
+    const ids = (group: string) => dashboardPages.filter((page) => page.group === group).map((page) => page.id);
+    expect(ids("Overview")).toEqual(["overview", "analytics"]);
+    expect(ids("Email")).toEqual(["email", "templates", "emails"]);
+    expect(ids("AI & automation")).toEqual(["ai", "workflows", "services"]);
+    expect(ids("Developers")).toEqual(["api-keys", "usage", "logs"]);
     const services = dashboardPages.find((page) => page.id === "services");
     expect(services?.label).toBe("Services");
     expect(services?.managerOnly).toBeFalsy();
@@ -116,9 +119,9 @@ describe("dashboard routes", () => {
     expect(dashboardPages.filter((page) => page.managerOnly).map((page) => page.id).sort()).toEqual(["tenant", "users"]);
   });
 
-  it("marks Cloudflare as platform-admin only, last in Manage", () => {
+  it("marks Cloudflare as platform-admin only, last in Admin", () => {
     expect(dashboardPages.filter((page) => page.platformAdminOnly).map((page) => page.id)).toEqual(["cloudflare"]);
-    const manage = dashboardPages.filter((page) => page.group === "Manage").map((page) => page.id);
+    const manage = dashboardPages.filter((page) => page.group === "Admin").map((page) => page.id);
     expect(manage).toEqual(["users", "tenant", "settings", "cloudflare"]);
   });
 
@@ -136,10 +139,14 @@ describe("dashboard routes", () => {
     }
   });
 
-  it("marks the Monitor pages as scoped (Mine / All)", () => {
-    for (const page of dashboardPages) {
-      expect(Boolean(page.scoped)).toBe(page.group === "Monitor");
-    }
+  it("marks the pages that read request data as scoped (Mine / All)", () => {
+    expect(dashboardPages.filter((page) => page.scoped).map((page) => page.id)).toEqual([
+      "overview",
+      "analytics",
+      "emails",
+      "usage",
+      "logs",
+    ]);
   });
 
   describe("dashboardPageFromPath", () => {

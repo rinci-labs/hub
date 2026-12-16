@@ -389,6 +389,7 @@ const cases: Case[] = [
     path: "settings/branding",
     body: { name: "Mulfu" },
   },
+  { name: "aiStats", call: (c) => c.aiStats(30), method: "GET", path: "usage/ai?days=30" },
   { name: "copyLibraryTemplate", call: (c) => c.copyLibraryTemplate("receipt"), method: "POST", path: "templates/library/receipt" },
   { name: "moveEmailTemplate", call: (c) => c.moveEmailTemplate("tpl_1", null), method: "PATCH", path: "templates/tpl_1", body: { folderId: null } },
   { name: "templateFolders", call: (c) => c.templateFolders(), method: "GET", path: "template-folders" },

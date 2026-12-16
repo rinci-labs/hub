@@ -118,7 +118,7 @@ async function meter(
   tenant: TenantRef,
   route: AiRoute,
   meta: CallMeta,
-  outcome: { result?: ChatResult; error?: string; durationMs: number; stream: boolean },
+  outcome: { result?: ChatResult; error?: string; durationMs: number; stream: boolean; attempt: number },
 ): Promise<void> {
   const usage = outcome.result?.usage ?? { inputTokens: 0, outputTokens: 0 };
   await Promise.all([
@@ -136,7 +136,13 @@ async function meter(
       refId: meta.refId ?? null,
       userId: meta.userId ?? null,
       requestId: meta.requestId ?? null,
-      metadata: { source: route.source, stream: outcome.stream, ...(outcome.error ? { error: outcome.error } : {}) },
+      // attempt: 1 for the first route tried; a success with attempt > 1 is a fallback.
+      metadata: {
+        source: route.source,
+        stream: outcome.stream,
+        attempt: outcome.attempt,
+        ...(outcome.error ? { error: outcome.error.slice(0, 500) } : {}),
+      },
     }),
     TenantQuota.addAiTokens(tenant, usage.inputTokens + usage.outputTokens),
   ]);
@@ -173,7 +179,7 @@ export const AiService = {
     const attempts: ChatOutcome["attempts"] = [];
     let lastError: unknown;
 
-    for (const route of routes) {
+    for (const [index, route] of routes.entries()) {
       const startedAt = performance.now();
       try {
         await assertRouteAllowed(tenant.id, route);
@@ -183,7 +189,7 @@ export const AiService = {
           meta.signal,
         );
         const latencyMs = Math.round(performance.now() - startedAt);
-        await meter(tenant, route, meta, { result, durationMs: latencyMs, stream: false });
+        await meter(tenant, route, meta, { result, durationMs: latencyMs, stream: false, attempt: index + 1 });
         logger.info(
           {
             provider: routeLabel(route),
@@ -204,6 +210,7 @@ export const AiService = {
           error: message,
           durationMs: performance.now() - startedAt,
           stream: false,
+          attempt: index + 1,
         });
         logger.warn({ provider: routeLabel(route), model: route.model, err: error }, "AI provider call failed");
         if (!shouldFallBack(error)) break;
@@ -245,7 +252,7 @@ export const AiService = {
       async start(controller) {
         const attempts: ChatOutcome["attempts"] = [];
         let lastError: unknown;
-        for (const route of routes) {
+        for (const [index, route] of routes.entries()) {
           const startedAt = performance.now();
           let started = false;
           try {
@@ -262,7 +269,7 @@ export const AiService = {
                 continue;
               }
               const latencyMs = Math.round(performance.now() - startedAt);
-              await meter(tenant, route, meta, { result: event.result, durationMs: latencyMs, stream: true });
+              await meter(tenant, route, meta, { result: event.result, durationMs: latencyMs, stream: true, attempt: index + 1 });
               send(controller, "done", toChatResponse({ result: event.result, route, latencyMs, attempts }, input.json));
               controller.close();
               return;
@@ -276,7 +283,7 @@ export const AiService = {
             lastError = error;
             const message = error instanceof Error ? error.message : String(error);
             attempts.push({ provider: routeLabel(route), model: route.model, error: message });
-            await meter(tenant, route, meta, { error: message, durationMs: performance.now() - startedAt, stream: true });
+            await meter(tenant, route, meta, { error: message, durationMs: performance.now() - startedAt, stream: true, attempt: index + 1 });
             logger.warn({ provider: routeLabel(route), model: route.model, err: error }, "AI stream failed");
             if (started || !shouldFallBack(error)) break;
           }

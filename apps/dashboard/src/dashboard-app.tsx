@@ -26,7 +26,6 @@ import {
   SearchIcon,
   ShieldCheckIcon,
   UserPlusIcon,
-  UsersIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -123,8 +122,11 @@ import {
   FormRow,
   ResourceTable,
   SectionCard,
+  StatGrid,
+  StatTile,
   useConfirm,
 } from "@/components/kit";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { groupEmailEvents, type EmailThread } from "@/lib/email-threads";
 
@@ -385,50 +387,85 @@ function TopRoutesCard({
   );
 }
 
-function AnalyticsPanel({ analytics }: { analytics: DashboardAnalytics }) {
+// Charts pull in recharts: these panels load only when their tab is opened.
+const AiStatsPanel = lazy(() => import("./dashboard/ai-stats"));
+const ChannelUsagePanel = lazy(() => import("./dashboard/usage-charts"));
+
+function PanelFallback() {
+  return (
+    <div aria-busy="true" className="grid gap-2">
+      <Skeleton className="h-20" />
+      <Skeleton className="h-56" />
+    </div>
+  );
+}
+
+function TrafficPanel({ analytics }: { analytics: DashboardAnalytics }) {
   return (
     <div className="grid gap-4">
-      <section className="grid grid-cols-2 gap-3 @2xl/page:gap-4 @5xl/page:grid-cols-4">
-        <MetricCard
-          label="24h requests"
+      <StatGrid>
+        <StatTile
+          hint={`${formatCount(analytics.totals.errors)} errors`}
+          label="Requests, 24h"
           value={formatCount(analytics.totals.requests)}
-          hint={`${formatCount(analytics.totals.errors)} errors recorded`}
-          icon={ActivityIcon}
         />
-        <MetricCard
+        <StatTile
+          hint="HTTP 4xx and 5xx"
           label="Failure rate"
+          tone={analytics.totals.failureRate > 0.05 ? "bad" : "default"}
           value={formatPercent(analytics.totals.failureRate)}
-          hint="HTTP 4xx/5xx over total requests"
-          icon={AlertTriangleIcon}
         />
-        <MetricCard
-          label="Average latency"
-          value={`${formatCount(analytics.totals.averageDurationMs)}ms`}
-          hint="Mean protected route duration"
-          icon={Clock3Icon}
+        <StatTile hint="Authenticated routes" label="Avg latency" value={`${formatCount(analytics.totals.averageDurationMs)}ms`} />
+        <StatTile hint="With API traffic" label="Active users" value={formatCount(analytics.totals.activeUsers)} />
+        <StatTile
+          hint={`${formatCount(analytics.totals.failedEmails)} failed`}
+          label="Emails, 24h"
+          tone={analytics.totals.failedEmails > 0 ? "bad" : "default"}
+          value={formatCount(analytics.totals.emails)}
         />
-        <MetricCard
-          label="Active users"
-          value={formatCount(analytics.totals.activeUsers)}
-          hint="Distinct users with API traffic"
-          icon={UsersIcon}
-        />
-      </section>
+      </StatGrid>
 
       <section className="grid gap-4 @5xl/page:grid-cols-3">
-        <BucketList
-          title="Requests by status"
-          items={analytics.requestsByStatus}
-        />
+        <BucketList title="Requests by status" items={analytics.requestsByStatus} />
         <BucketList title="Emails by status" items={analytics.emailsByStatus} />
-        <BucketList
-          title="Emails by provider"
-          items={analytics.emailsByProvider}
-        />
+        <BucketList title="Emails by provider" items={analytics.emailsByProvider} />
       </section>
 
       <TopRoutesCard routes={analytics.topRoutes} />
     </div>
+  );
+}
+
+function AnalyticsPanel({
+  analytics,
+  client,
+  cacheKey,
+}: {
+  analytics: DashboardAnalytics;
+  client: ApiClient;
+  cacheKey: string;
+}) {
+  return (
+    <Tabs defaultValue="traffic">
+      <TabsList aria-label="Analytics">
+        <TabsTrigger value="traffic">Traffic</TabsTrigger>
+        <TabsTrigger value="ai">AI models</TabsTrigger>
+        <TabsTrigger value="usage">Usage</TabsTrigger>
+      </TabsList>
+      <TabsContent value="traffic">
+        <TrafficPanel analytics={analytics} />
+      </TabsContent>
+      <TabsContent value="ai">
+        <Suspense fallback={<PanelFallback />}>
+          <AiStatsPanel cacheKey={cacheKey} client={client} />
+        </Suspense>
+      </TabsContent>
+      <TabsContent value="usage">
+        <Suspense fallback={<PanelFallback />}>
+          <ChannelUsagePanel cacheKey={cacheKey} client={client} />
+        </Suspense>
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -2362,7 +2399,7 @@ export function Dashboard({
 
     if (activePage === "analytics") {
       if (analyticsQuery.isLoading) return <LoadingDashboard />;
-      return analytics ? <AnalyticsPanel analytics={analytics} /> : null;
+      return analytics ? <AnalyticsPanel analytics={analytics} cacheKey={cacheKey} client={client} /> : null;
     }
     if (activePage === "users") {
       if (usersQuery.isLoading || apiKeysQuery.isLoading)

@@ -208,7 +208,7 @@ tunnelled connections].
 ## Cloudflare setup (optional)
 
 If your domain uses Cloudflare DNS, the dashboard's Cloudflare wizard can
-set up public access for you. Platform admins find it under Manage >
+set up public access for you. Platform admins find it under Admin >
 Cloudflare. It needs a Cloudflare API token that you create. With it, the
 wizard can:
 
@@ -264,7 +264,7 @@ it again. Delete or roll the token in Cloudflare when you no longer need it.
    seconds within two minutes [unverified: Docker's maximum delay]. This is
    expected and writes two log lines per try.
 2. Open `http://<server>:8080`, create the admin account, and open
-   Manage > Cloudflare.
+   Admin > Cloudflare.
 3. Paste the API token. Pick the account, the zone and the hostname.
 4. Choose one of the two paths below.
 5. Update `.env` as the wizard tells you and restart (see each path).

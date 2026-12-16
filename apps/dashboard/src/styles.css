@@ -54,6 +54,18 @@
   --chart-3: var(--rinci-dim);
   --chart-4: var(--rinci-faint);
   --chart-5: var(--rinci-line);
+  /* Categorical series colours, in this fixed order (identity, never rank).
+     Dark steps validated with the dataviz palette validator on the card
+     surface #101210: CVD and normal-vision separation and 3:1 contrast pass. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --series-other: var(--rinci-faint);
   --sidebar: var(--rinci-ink);
   --sidebar-foreground: var(--rinci-paper);
   --sidebar-primary: var(--rinci-signal);
@@ -252,4 +264,16 @@ textarea:-webkit-autofill {
   -webkit-text-fill-color: var(--foreground);
   box-shadow: 0 0 0 1000px var(--background) inset;
   transition: background-color 0s 600000s;
+}
+
+/* Light branding scheme: the same eight hues stepped for a light surface. */
+:root[data-scheme="light"] {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
 }

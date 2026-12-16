@@ -153,7 +153,9 @@ describe("AiService.complete", () => {
     ]);
     expect(metered).toHaveLength(2);
     expect(metered[0]).toMatchObject({ kind: "ai", provider: "anthropic", model: "claude-a", units: 0, success: false, costMicros: null, requestId: "req-1" });
-    expect(metered[0]!.metadata).toMatchObject({ source: "platform", stream: false, error: "overloaded" });
+    expect(metered[0]!.metadata).toMatchObject({ source: "platform", stream: false, error: "overloaded", attempt: 1 });
+    // The success after a failed attempt is recorded as attempt 2: a fallback.
+    expect(metered[1]!.metadata).toMatchObject({ attempt: 2 });
     expect(metered[1]).toMatchObject({ provider: "openai", model: "gpt-b", units: 1, success: true, inputTokens: 10, outputTokens: 5, userId: "user-1" });
   });
 

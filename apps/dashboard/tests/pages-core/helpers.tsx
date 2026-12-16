@@ -291,6 +291,30 @@ export function fakeApi(overrides: Partial<{ [K in keyof ApiMethods]: ApiMethods
     aiChat: async () => {
       throw new Error("not stubbed");
     },
+    aiStats: async () => ({
+      days: 7,
+      bucket: "day" as const,
+      since: "2026-12-01T00:00:00.000Z",
+      until: "2026-12-08T00:00:00.000Z",
+      totals: {
+        calls: 0,
+        succeeded: 0,
+        failed: 0,
+        fallbacks: 0,
+        streamed: 0,
+        fromWorkflows: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        avgLatencyMs: null,
+        p50LatencyMs: null,
+        p95LatencyMs: null,
+      },
+      models: [],
+      providers: [],
+      series: [],
+      errors: [],
+    }),
     usageReport: async () => ({
       days: 30,
       rows: [],

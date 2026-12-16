@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { screen, waitFor, within } from "@testing-library/react";
 
-import type { AiChatResult, AiModels, AiProvider, UsageReport } from "@/api";
-import { AiPage, canUseScope, isTenantAdmin } from "@/dashboard/ai-page";
+import type { AiChatResult, AiModels, AiProvider, AiStatsReport } from "@/api";
+import { AiPage, canUseScope, isTenantAdmin, type AiTab } from "@/dashboard/ai-page";
 import {
   adminSession,
   apiKeySession,
@@ -49,18 +49,8 @@ const MODELS: AiModels = {
   ],
 };
 
-const USAGE: UsageReport = {
-  days: 30,
-  rows: [
-    { kind: "ai", provider: "claude-main", model: "claude-sonnet", units: 1200, failures: 3, inputTokens: 1000, outputTokens: 500, costUsd: 0.12345 },
-    { kind: "email", provider: null, model: null, units: 7, failures: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
-  ],
-  daily: [],
-  aiTokens: { used: 1500, limit: 100000, resetAt: "2026-12-12T00:00:00Z" },
-};
 
 const PROVIDERS = "AI providers";
-const USAGE_TABLE = "Usage, last 30 days";
 
 let fake: FakeClient;
 
@@ -68,11 +58,10 @@ beforeEach(() => {
   fake = fakeClient();
   fake.mocks.aiProviders.mockResolvedValue({ providers: [provider()] });
   fake.mocks.aiModels.mockResolvedValue(MODELS);
-  fake.mocks.usageReport.mockResolvedValue(USAGE);
 });
 
-function renderAi(session = adminSession()) {
-  return renderPage(<AiPage cacheKey="test" client={fake.client} session={session} />);
+function renderAi(session = adminSession(), tab: AiTab = "providers") {
+  return renderPage(<AiPage cacheKey="test" client={fake.client} defaultTab={tab} session={session} />);
 }
 
 describe("session helpers", () => {
@@ -96,9 +85,8 @@ describe("AiPage: providers", () => {
   it("shows a loading skeleton, then the providers", async () => {
     const pending = deferred<{ providers: AiProvider[] }>();
     fake.mocks.aiProviders.mockReturnValue(pending.promise);
-    fake.mocks.usageReport.mockReturnValue(new Promise(() => {}));
     const { container } = renderAi();
-    await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]').length).toBe(2));
+    await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]').length).toBe(1));
     pending.resolve({
       providers: [
         provider({
@@ -142,7 +130,9 @@ describe("AiPage: providers", () => {
 
   it("hides the providers from a member and never loads them", async () => {
     renderAi(memberSession());
-    await findTable(USAGE_TABLE);
+    await screen.findByRole("tab", { name: "Overview" });
+    // Members get no Providers tab: there is nothing for them to manage.
+    expectAbsent(screen.queryByRole("tab", { name: "Providers" }));
     expectAbsent(screen.queryByText("AI providers"));
     expectAbsent(screen.queryByRole("button", { name: "Add provider" }));
     expectAbsent(screen.queryByRole("button", { name: /Actions for/ }));
@@ -186,8 +176,10 @@ describe("AiPage: providers", () => {
     });
     await waitForNoDialog();
     await waitFor(() => expect(fake.mocks.aiProviders).toHaveBeenCalledTimes(2));
-    expect(fake.mocks.aiModels).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(rowTexts(PROVIDERS).some((row) => row.includes("router"))).toBe(true));
+    // The playground's model list is loaded when its tab opens, so it includes the new provider.
+    await user.click(screen.getByRole("tab", { name: "Playground" }));
+    await waitFor(() => expect(fake.mocks.aiModels).toHaveBeenCalledTimes(1));
   });
 
   it("keeps the add modal open and shows the server error", async () => {
@@ -331,7 +323,7 @@ describe("AiPage: playground", () => {
   };
 
   it("lists available providers and model suggestions", async () => {
-    const { container } = renderAi();
+    const { container } = renderAi(adminSession(), "playground");
     expect(await screen.findByText("Available: claude-main (tenant), platform-openai (platform)")).toBeTruthy();
     const options = [...container.querySelectorAll("#ai-model-suggestions option")].map((option) => option.getAttribute("value"));
     expect(options).toEqual(["anthropic/claude-sonnet", "claude-main/claude-sonnet", "claude-main/claude-haiku"]);
@@ -340,7 +332,7 @@ describe("AiPage: playground", () => {
 
   it("runs a prompt with the exact input and shows the result", async () => {
     fake.mocks.aiChat.mockResolvedValue(result);
-    const { user } = renderAi();
+    const { user } = renderAi(adminSession(), "playground");
     const run = screen.getByRole("button", { name: "Run prompt" }) as HTMLButtonElement;
     expect(run.disabled).toBe(true); // no prompt yet
 
@@ -366,7 +358,7 @@ describe("AiPage: playground", () => {
 
   it("omits an empty model and system prompt and asks for JSON when ticked", async () => {
     fake.mocks.aiChat.mockResolvedValue({ ...result, json: { ok: true }, costUsd: null, attempts: [] });
-    const { user } = renderAi();
+    const { user } = renderAi(adminSession(), "playground");
     await user.type(screen.getByLabelText("Prompt"), "Give JSON");
     await user.click(screen.getByRole("checkbox", { name: "JSON output" }));
     await user.click(screen.getByRole("button", { name: "Run prompt" }));
@@ -380,14 +372,14 @@ describe("AiPage: playground", () => {
 
   it("shows a failed run as an error", async () => {
     fake.mocks.aiChat.mockRejectedValue(new Error("Token limit reached"));
-    const { user } = renderAi();
+    const { user } = renderAi(adminSession(), "playground");
     await user.type(screen.getByLabelText("Prompt"), "Hi");
     await user.click(screen.getByRole("button", { name: "Run prompt" }));
     expect(await screen.findByText("Token limit reached")).toBeTruthy();
   });
 
   it("blocks a member without the ai:invoke scope", async () => {
-    const { user } = renderAi(memberSession());
+    const { user } = renderAi(memberSession(), "playground");
     expect(screen.getByText(/This session can't call the AI gateway/)).toBeTruthy();
     await user.type(screen.getByLabelText("Prompt"), "Hi");
     expect((screen.getByRole("button", { name: "Run prompt" }) as HTMLButtonElement).disabled).toBe(true);
@@ -395,13 +387,13 @@ describe("AiPage: playground", () => {
   });
 
   it("blocks a tenant-admin API key without the scope", () => {
-    renderAi(apiKeySession(["services:invoke"], "admin"));
+    renderAi(apiKeySession(["services:invoke"], "admin"), "playground");
     expect(screen.getByText(/This session can't call the AI gateway/)).toBeTruthy();
   });
 
   it("lets an API key with ai:invoke run prompts but not manage providers", async () => {
     fake.mocks.aiChat.mockResolvedValue(result);
-    const { user } = renderAi(apiKeySession(["ai:invoke"]));
+    const { user } = renderAi(apiKeySession(["ai:invoke"]), "playground");
     expectAbsent(screen.queryByText(/This session can't call the AI gateway/));
     expectAbsent(screen.queryByRole("button", { name: "Add provider" }));
     await user.type(screen.getByLabelText("Prompt"), "Hi");
@@ -411,46 +403,96 @@ describe("AiPage: playground", () => {
 
   it("shows a models error", async () => {
     fake.mocks.aiModels.mockRejectedValue(new Error("Models unavailable"));
-    renderAi();
+    renderAi(adminSession(), "playground");
     expect(await screen.findByText("Models unavailable")).toBeTruthy();
     expect(screen.getByText("No AI providers are available to this tenant yet.")).toBeTruthy();
   });
 });
 
-describe("AiPage: usage", () => {
-  it("lists usage rows with totals and the token window", async () => {
-    renderAi(memberSession());
-    await findTable(USAGE_TABLE);
-    const [ai, email] = rowTexts(USAGE_TABLE);
-    expect(ai).toContain("ai");
-    expect(ai).toContain("claude-main");
-    expect(ai).toContain("claude-sonnet");
-    expect(ai).toContain((1200).toLocaleString());
-    expect(ai).toContain((1500).toLocaleString());
-    expect(ai).toContain("$0.1235");
-    expect(email).toContain("email");
-    expect(email).toContain("None");
-    expect(
-      screen.getByText(`AI tokens in the current 24h window: ${(1500).toLocaleString()} of ${(100000).toLocaleString()}`),
-    ).toBeTruthy();
-    expect(fake.mocks.usageReport).toHaveBeenCalledWith(30);
+describe("AiPage: overview", () => {
+  const STATS: AiStatsReport = {
+    days: 7,
+    bucket: "day",
+    since: "2026-12-08T12:00:00.000Z",
+    until: "2026-12-15T12:00:00.000Z",
+    totals: {
+      calls: 1200,
+      succeeded: 1188,
+      failed: 12,
+      fallbacks: 4,
+      streamed: 300,
+      fromWorkflows: 25,
+      inputTokens: 900_000,
+      outputTokens: 120_000,
+      costUsd: 3.21,
+      avgLatencyMs: 820,
+      p50LatencyMs: 640,
+      p95LatencyMs: 2100,
+    },
+    models: [
+      {
+        model: "claude-sonnet",
+        provider: "claude-main",
+        calls: 1000,
+        failed: 10,
+        inputTokens: 800_000,
+        outputTokens: 100_000,
+        costUsd: 3,
+        avgLatencyMs: 900,
+        p95LatencyMs: 2200,
+        lastUsedAt: "2026-12-15T11:00:00.000Z",
+      },
+      {
+        model: "gpt-mini",
+        provider: "platform-openai",
+        calls: 200,
+        failed: 2,
+        inputTokens: 100_000,
+        outputTokens: 20_000,
+        costUsd: 0.21,
+        avgLatencyMs: 400,
+        p95LatencyMs: 800,
+        lastUsedAt: "2026-12-14T11:00:00.000Z",
+      },
+    ],
+    providers: [{ provider: "claude-main", calls: 1000, failed: 10, fallbacks: 0, costUsd: 3, avgLatencyMs: 900 }],
+    series: [{ bucket: "2026-12-14T00:00:00Z", model: "claude-sonnet", calls: 10, failed: 0, tokens: 100, costUsd: 0.1 }],
+    errors: [{ error: "overloaded", provider: "claude-main", count: 7, lastAt: "2026-12-15T10:00:00.000Z" }],
+  };
+
+  it("shows headline numbers, every model, providers and errors for the last 7 days", async () => {
+    fake.mocks.aiStats.mockResolvedValue(STATS);
+    const { user } = renderAi(memberSession(), "overview");
+    await findTable("AI models");
+    const tiles = screen.getAllByTestId("stat-tile").map((tile) => tile.textContent);
+    expect(tiles).toContain("Calls1,200300 streamed, 25 from workflows");
+    expect(tiles).toContain("Success rate99.0%12 failed");
+    expect(tiles).toContain("Tokens1M900K in, 120K out");
+    expect(tiles).toContain("Latency p952,100msp50 640ms, avg 820ms");
+    expect(tiles).toContain("Fallbacks4Answered by a later provider");
+    const [sonnet, mini] = rowTexts("AI models");
+    expect(sonnet).toContain("claude-sonnet");
+    expect(sonnet).toContain("claude-main");
+    expect(sonnet).toContain("1.0%");
+    expect(sonnet).toContain("$3.00");
+    expect(mini).toContain("gpt-mini");
+    expect(screen.getByRole("list", { name: "Calls by provider" }).textContent).toContain("claude-main");
+    expect(screen.getByRole("list", { name: "Most frequent AI errors" }).textContent).toContain("overloaded");
+    expect(fake.mocks.aiStats).toHaveBeenCalledWith(7);
+
+    await user.click(screen.getByRole("radio", { name: "30d" }));
+    await waitFor(() => expect(fake.mocks.aiStats).toHaveBeenCalledWith(30));
   });
 
-  it("says when there is no token cap", async () => {
-    fake.mocks.usageReport.mockResolvedValue({ ...USAGE, aiTokens: { used: 5, limit: 0, resetAt: "" } });
-    renderAi();
-    expect(await screen.findByText("AI tokens in the current 24h window: 5 (no cap)")).toBeTruthy();
+  it("says when there were no calls", async () => {
+    fake.mocks.aiStats.mockResolvedValue({ ...STATS, totals: { ...STATS.totals, calls: 0, succeeded: 0, failed: 0 }, models: [] });
+    renderAi(adminSession(), "overview");
+    expect(await screen.findByText(/No AI calls in this range/)).toBeTruthy();
   });
 
-  it("shows the empty state", async () => {
-    fake.mocks.usageReport.mockResolvedValue({ ...USAGE, rows: [] });
-    renderAi();
-    expect(await screen.findByText("No usage recorded yet")).toBeTruthy();
-  });
-
-  it("shows an error alert when the usage query fails", async () => {
-    fake.mocks.usageReport.mockRejectedValue(new Error("Usage down"));
-    renderAi();
-    expect(await screen.findByText("Usage down")).toBeTruthy();
+  it("shows an error when the statistics fail to load", async () => {
+    fake.mocks.aiStats.mockRejectedValue(new Error("Stats down"));
+    renderAi(adminSession(), "overview");
+    expect(await screen.findByText("Stats down")).toBeTruthy();
   });
 });

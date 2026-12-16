@@ -37,11 +37,11 @@ function SidebarInset({ className, ...props }: ComponentProps<"div">) {
 function SidebarGroup({ label, children }: { label: string; children: ReactNode }) {
   const collapsed = useSidebarCollapsed();
   return (
-    <div className="px-2 py-2">
+    <div className="px-2 py-1.5">
       {collapsed ? (
         <div aria-hidden="true" className="mx-2 mb-2 h-px bg-sidebar-border" />
       ) : (
-        <p className="px-2.5 pb-1.5 text-[11.5px] font-medium text-faint">{label}</p>
+        <p className="px-2.5 pb-1 text-[11px] font-medium text-faint">{label}</p>
       )}
       <ul aria-label={label} className="grid gap-0.5">
         {children}
@@ -72,7 +72,7 @@ function SidebarNavLink({
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? label : undefined}
       className={cn(
-        "h-9 w-full justify-start gap-2.5 rounded-md px-2.5 text-sm font-normal shadow-none transition-colors [&_svg]:size-4",
+        "h-8 w-full justify-start gap-2.5 rounded-md px-2.5 text-[13px] font-normal shadow-none transition-colors [&_svg]:size-4",
         collapsed && "justify-center px-0",
         active
           ? "bg-sidebar-accent text-sidebar-foreground ring-1 ring-line ring-inset data-[hovered]:bg-sidebar-accent data-[hovered]:text-sidebar-foreground [&_svg]:text-sidebar-foreground"

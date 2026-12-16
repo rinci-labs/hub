@@ -162,13 +162,15 @@ describe("Dashboard shell", () => {
   it("groups the sidebar and marks the active page", async () => {
     renderDashboard({ hash: "#/analytics" });
     const nav = screen.getByRole("navigation", { name: "Dashboard" });
-    const monitor = within(nav).getByRole("list", { name: "Monitor" });
-    const build = within(nav).getByRole("list", { name: "Build" });
-    const manage = within(nav).getByRole("list", { name: "Manage" });
-    const names = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => link.textContent?.trim());
-    expect(names(monitor)).toEqual(["Overview", "Analytics", "Email events", "API usage", "Logs"]);
-    expect(names(build)).toEqual(["Email", "Email templates", "AI gateway", "Services", "API keys", "Workflows"]);
-    expect(names(manage)).toEqual(["Users", "Tenant", "Settings"]);
+    const names = (group: string) =>
+      within(within(nav).getByRole("list", { name: group }))
+        .getAllByRole("link")
+        .map((link) => link.textContent?.trim());
+    expect(names("Overview")).toEqual(["Overview", "Analytics"]);
+    expect(names("Email")).toEqual(["Email", "Email templates", "Email events"]);
+    expect(names("AI & automation")).toEqual(["AI gateway", "Workflows", "Services"]);
+    expect(names("Developers")).toEqual(["API keys", "API usage", "Logs"]);
+    expect(names("Admin")).toEqual(["Users", "Tenant", "Settings"]);
 
     const active = within(nav).getByRole("link", { name: "Analytics" });
     expect(active.getAttribute("aria-current")).toBe("page");
@@ -185,7 +187,7 @@ describe("Dashboard shell", () => {
 
   it("lists Cloudflare only for platform admins", async () => {
     renderDashboard({ session: makeSession({ platformAdmin: true }), hash: "#/overview" });
-    const manage = within(screen.getByRole("navigation", { name: "Dashboard" })).getByRole("list", { name: "Manage" });
+    const manage = within(screen.getByRole("navigation", { name: "Dashboard" })).getByRole("list", { name: "Admin" });
     expect(within(manage).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
       "Users",
       "Tenant",
@@ -202,7 +204,7 @@ describe("Dashboard shell", () => {
 
   it("hides manager-only pages from members", () => {
     renderDashboard({ session: memberSession(), hash: "#/settings" });
-    const manage = within(screen.getByRole("navigation", { name: "Dashboard" })).getByRole("list", { name: "Manage" });
+    const manage = within(screen.getByRole("navigation", { name: "Dashboard" })).getByRole("list", { name: "Admin" });
     expect(within(manage).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual(["Settings"]);
   });
 
@@ -413,6 +415,18 @@ describe("Analytics page", () => {
     expect(within(table).getByText("1,500")).toBeTruthy();
     expect(within(table).getByText("87ms")).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Requests" }).className).toContain("w-px");
+  });
+
+  it("has Traffic, AI models and Usage tabs, loading each panel when opened", async () => {
+    const { user, fake } = renderDashboard({ hash: "#/analytics" });
+    await screen.findByRole("tab", { name: "Traffic" });
+    expect(fake.aiStats).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("tab", { name: "AI models" }));
+    expect(await screen.findByText(/No AI calls in this range/)).toBeTruthy();
+    expect(fake.aiStats).toHaveBeenCalledWith(7);
+    await user.click(screen.getByRole("tab", { name: "Usage" }));
+    expect(await screen.findByRole("heading", { name: "Usage by channel" })).toBeTruthy();
+    expect(fake.usageReport).toHaveBeenCalledWith(30);
   });
 
   it("says when there are no routes", async () => {

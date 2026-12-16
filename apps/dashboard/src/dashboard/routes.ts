@@ -21,8 +21,8 @@ import { dashboardPagePath, type DashboardPage } from "../paths";
 
 export { dashboardPagePath, type DashboardPage };
 
-export type DashboardGroup = "Monitor" | "Build" | "Manage";
-export const dashboardGroups: DashboardGroup[] = ["Monitor", "Build", "Manage"];
+export type DashboardGroup = "Overview" | "Email" | "AI & automation" | "Developers" | "Admin";
+export const dashboardGroups: DashboardGroup[] = ["Overview", "Email", "AI & automation", "Developers", "Admin"];
 
 /**
  * Every dashboard page. The sidebar lists them by group, in this order.
@@ -44,7 +44,7 @@ export const dashboardPages: Array<{
 }> = [
   {
     id: "overview",
-    group: "Monitor",
+    group: "Overview",
     scoped: true,
     label: "Overview",
     description: "Requests, email delivery and failures in the last 24 hours.",
@@ -52,23 +52,65 @@ export const dashboardPages: Array<{
   },
   {
     id: "analytics",
-    group: "Monitor",
+    group: "Overview",
     scoped: true,
     label: "Analytics",
-    description: "Requests, failures and deliveries over the last 24 hours, broken down.",
+    description: "API traffic, AI models and usage by channel, with charts.",
     icon: BarChart3Icon,
   },
   {
+    id: "email",
+    group: "Email",
+    label: "Email",
+    description: "Send email: sender domains, providers and a test send.",
+    icon: MailIcon,
+  },
+  {
+    id: "templates",
+    group: "Email",
+    label: "Email templates",
+    description: "Reusable emails with variables. Send one by its slug and the values.",
+    icon: LayoutTemplateIcon,
+  },
+  {
     id: "emails",
-    group: "Monitor",
+    group: "Email",
     scoped: true,
     label: "Email events",
     description: "Every queued, sent and failed email. Open one to see why, or resend it.",
     icon: InboxIcon,
   },
   {
+    id: "ai",
+    group: "AI & automation",
+    label: "AI gateway",
+    description: "Calls, tokens, cost and latency by model; providers and a playground.",
+    icon: BotIcon,
+  },
+  {
+    id: "workflows",
+    group: "AI & automation",
+    label: "Workflows",
+    description: "Chain AI, HTTP and email steps and run them on demand or on a schedule.",
+    icon: WorkflowIcon,
+  },
+  {
+    id: "services",
+    group: "AI & automation",
+    label: "Services",
+    description: "Call outside APIs through your accounts, with failover.",
+    icon: PlugZapIcon,
+  },
+  {
+    id: "api-keys",
+    group: "Developers",
+    label: "API keys",
+    description: "Keys your apps use to call the API.",
+    icon: KeyRoundIcon,
+  },
+  {
     id: "usage",
-    group: "Monitor",
+    group: "Developers",
     scoped: true,
     label: "API usage",
     description: "Each request made to the API with a key or a session.",
@@ -76,57 +118,15 @@ export const dashboardPages: Array<{
   },
   {
     id: "logs",
-    group: "Monitor",
+    group: "Developers",
     scoped: true,
     label: "Logs",
     description: "Recent errors and warnings from the API and the worker.",
     icon: FileTextIcon,
   },
   {
-    id: "email",
-    group: "Build",
-    label: "Email",
-    description: "Send email: sender domains, providers and a test send.",
-    icon: MailIcon,
-  },
-  {
-    id: "templates",
-    group: "Build",
-    label: "Email templates",
-    description: "Reusable emails with variables. Send one by its slug and the values.",
-    icon: LayoutTemplateIcon,
-  },
-  {
-    id: "ai",
-    group: "Build",
-    label: "AI gateway",
-    description: "Connect AI providers, try a prompt and see what it cost.",
-    icon: BotIcon,
-  },
-  {
-    id: "services",
-    group: "Build",
-    label: "Services",
-    description: "Call outside APIs through your accounts, with failover.",
-    icon: PlugZapIcon,
-  },
-  {
-    id: "api-keys",
-    group: "Build",
-    label: "API keys",
-    description: "Keys your apps use to call the API.",
-    icon: KeyRoundIcon,
-  },
-  {
-    id: "workflows",
-    group: "Build",
-    label: "Workflows",
-    description: "Chain AI, HTTP and email steps and run them on demand or on a schedule.",
-    icon: WorkflowIcon,
-  },
-  {
     id: "users",
-    group: "Manage",
+    group: "Admin",
     label: "Users",
     description: "Accounts, their API keys and their recorded activity.",
     icon: UsersIcon,
@@ -134,7 +134,7 @@ export const dashboardPages: Array<{
   },
   {
     id: "tenant",
-    group: "Manage",
+    group: "Admin",
     label: "Tenant",
     description: "Your workspace: setup steps, members, invitations and limits.",
     icon: Building2Icon,
@@ -142,14 +142,14 @@ export const dashboardPages: Array<{
   },
   {
     id: "settings",
-    group: "Manage",
+    group: "Admin",
     label: "Settings",
     description: "Your account, sign-in, platform email providers and new users.",
     icon: SlidersHorizontalIcon,
   },
   {
     id: "cloudflare",
-    group: "Manage",
+    group: "Admin",
     label: "Cloudflare",
     description: "Put this install on your domain with a Cloudflare tunnel, DNS and Turnstile.",
     icon: CloudIcon,

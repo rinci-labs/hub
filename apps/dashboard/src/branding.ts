@@ -192,6 +192,8 @@ export function applyBranding(next: Branding, root: HTMLElement = document.docum
     root.style.setProperty(`--rinci-radius-${size}`, value);
   }
   root.style.colorScheme = next.scheme;
+  // Chart series colours have a light and a dark set (styles.css).
+  root.dataset.scheme = next.scheme;
   document.title = next.name;
   if (next.markUrl) {
     for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]')) {

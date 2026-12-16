@@ -4,3 +4,4 @@ export { FormModal, type FormModalProps } from "./form-modal";
 export { ResourceTable, type ResourceColumn, type ResourceTableProps, type RowAction } from "./resource-table";
 export { SectionCard } from "./section-card";
 export { CodeBlock, CopyButton } from "./code-block";
+export { BarList, StatGrid, StatTile } from "./stats";
