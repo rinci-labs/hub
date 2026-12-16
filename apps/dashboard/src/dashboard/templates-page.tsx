@@ -15,7 +15,6 @@ import {
   SendIcon,
   Trash2Icon,
   WandSparklesIcon,
-  XIcon,
 } from "lucide-react";
 
 import type {
@@ -206,7 +205,7 @@ function VariablesEditor({
       ) : null}
       {variables.map((variable, index) => (
         <div
-          className="grid gap-2 rounded-lg border border-line p-2 @2xl/vars:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto_auto] @2xl/vars:items-center @2xl/vars:border-0 @2xl/vars:p-0"
+          className="grid gap-2 rounded-lg border border-line p-2 @2xl/vars:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] @2xl/vars:items-center @2xl/vars:border-0 @2xl/vars:p-0"
           // Rows have no stable id; the index is the identity while editing.
           key={index}
         >
@@ -232,26 +231,32 @@ function VariablesEditor({
             placeholder="Description (optional)"
             value={variable.description ?? ""}
           />
-          <div className="flex items-center gap-2 text-sm">
-            <Checkbox
-              aria-label={`Variable ${index + 1} required`}
-              checked={variable.required}
-              disabled={readOnly}
-              onCheckedChange={(required) => update(index, { required })}
-            />
-            <span>Required</span>
+          {/* Required and Remove share one row: under the fields on narrow
+              screens, the last two columns on wide ones. */}
+          <div className="flex items-center justify-between gap-3 @2xl/vars:justify-start">
+            <div className="flex items-center gap-2 text-sm">
+              <Checkbox
+                aria-label={`Variable ${index + 1} required`}
+                checked={variable.required}
+                disabled={readOnly}
+                onCheckedChange={(required) => update(index, { required })}
+              />
+              <span>Required</span>
+            </div>
+            {readOnly ? null : (
+              <Button
+                aria-label={`Remove variable ${index + 1}`}
+                className="text-faint data-[hovered]:text-destructive"
+                onPress={() => onChange(variables.filter((_, i) => i !== index))}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <Trash2Icon className="size-4" />
+                <span className="@2xl/vars:sr-only">Remove</span>
+              </Button>
+            )}
           </div>
-          {readOnly ? null : (
-            <Button
-              aria-label={`Remove variable ${index + 1}`}
-              onPress={() => onChange(variables.filter((_, i) => i !== index))}
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <XIcon />
-            </Button>
-          )}
         </div>
       ))}
       {readOnly ? null : (
