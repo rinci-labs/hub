@@ -2526,14 +2526,15 @@ export function Dashboard({
           <header className="sticky top-0 z-10 border-b border-line bg-ink/85 px-3 py-2.5 backdrop-blur-md sm:px-6 lg:px-8">
             {/* Phones: title and the two icon buttons on one row, then the
                 tenant and scope controls across the full width below. */}
-            <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2.5">
+            <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
               <div className="order-1 flex min-w-0 flex-1 items-center gap-2.5">
                 <SidebarTrigger className="-ml-1 shrink-0" />
                 <div className="min-w-0">
                   <h1 className="pixel-type block truncate text-[13px] leading-6 sm:text-[15px]">
                     {activePageMeta.label}
                   </h1>
-                  <p className="line-clamp-2 text-xs text-dim">
+                  {/* One line, and only where there is room: on phones the title says enough. */}
+                  <p className="hidden truncate text-xs text-dim sm:block">
                     {activePageMeta.description}
                   </p>
                 </div>

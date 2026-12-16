@@ -49,7 +49,10 @@ export function StackedBarChart({
               dataKey={key}
               fill={seriesColor(index, key)}
               key={key}
+              maxBarSize={32}
               name={key}
+              // One bar, not a pile of tiles: only the top of the stack is rounded.
+              radius={index === keys.length - 1 ? [4, 4, 0, 0] : 0}
               stackId="stack"
               stacked={keys.length > 1}
             />
