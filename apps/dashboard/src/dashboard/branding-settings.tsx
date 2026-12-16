@@ -95,49 +95,58 @@ function ImageField({
 }) {
   const shown = value === undefined ? inherited : value;
   return (
-    <FormField hint={hint} label={label}>
-      <div className="flex flex-wrap items-center gap-3">
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-muted/30",
-            wide ? "h-12 w-40 px-2" : "size-12",
-          )}
-        >
-          {shown ? (
-            <img alt="" className="max-h-full max-w-full object-contain" src={shown} />
-          ) : (
-            <span className="text-xs text-faint">None</span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <FileUpload
-            acceptedFileTypes={IMAGE_TYPES}
-            aria-label={`Upload ${label.toLowerCase()}`}
-            buttonLabel="Upload"
-            className="min-w-0 flex-1 px-3 py-2"
-            icon={<ImageUpIcon />}
-            isDisabled={disabled}
-            label={`Drop ${label.toLowerCase()} here`}
-            onFilesChange={(files) => {
-              const file = files[0];
-              if (!file) return;
-              readBrandingImage(file).then(
-                (dataUrl) => {
-                  onError(null);
-                  onChange(dataUrl);
-                },
-                (error: Error) => onError(error.message),
-              );
-            }}
-            size="sm"
-          />
+    <FormField
+      hint={
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span>{hint}</span>
           {value !== undefined ? (
-            <Button isDisabled={disabled} onPress={() => onChange(undefined)} size="sm" type="button" variant="ghost">
-              <RotateCcwIcon className="size-4" /> Use default
+            <Button
+              className="h-auto p-0 text-xs font-normal text-dim data-[hovered]:text-paper"
+              isDisabled={disabled}
+              onPress={() => onChange(undefined)}
+              type="button"
+              variant="link"
+            >
+              Use default
             </Button>
           ) : null}
-        </div>
-      </div>
+        </span>
+      }
+      label={label}
+    >
+      {/* One row that is also the drop zone: preview, limits, button. */}
+      <FileUpload
+        acceptedFileTypes={IMAGE_TYPES}
+        aria-label={`Upload ${label.toLowerCase()}`}
+        buttonLabel={shown ? "Replace" : "Upload"}
+        className={cn(
+          "min-h-14 flex-row justify-start gap-3 px-2.5 py-2 text-left",
+          // The kit's round icon slot becomes the preview tile.
+          "[&>span:first-child]:shrink-0 [&>span:first-child]:overflow-hidden [&>span:first-child]:rounded-md",
+          wide ? "[&>span:first-child]:w-20" : "",
+          "[&_button]:mt-0 [&_button]:ml-auto [&_button]:shrink-0",
+        )}
+        icon={shown ? <img alt="" className="size-full object-contain p-0.5" src={shown} /> : <ImageUpIcon />}
+        isDisabled={disabled}
+        label={
+          <span className="grid min-w-0 gap-0.5">
+            <span className="truncate text-[13px] font-medium">{shown ? `Drop a new ${label.toLowerCase()} here` : `Drop ${label.toLowerCase()} here`}</span>
+            <span className="truncate text-xs font-normal text-faint">PNG, JPEG, WebP, GIF or SVG, up to 256 KB</span>
+          </span>
+        }
+        onFilesChange={(files) => {
+          const file = files[0];
+          if (!file) return;
+          readBrandingImage(file).then(
+            (dataUrl) => {
+              onError(null);
+              onChange(dataUrl);
+            },
+            (error: Error) => onError(error.message),
+          );
+        }}
+        size="sm"
+      />
     </FormField>
   );
 }
@@ -305,9 +314,10 @@ export function BrandingSettings({
               />
             </FormField>
           </FormRow>
+          <FormRow>
           <ImageField
             disabled={pending}
-            hint="Square. Sidebar, header and browser tab. PNG, JPEG, WebP, GIF or SVG, up to 256 KB."
+            hint="Square. Sidebar, header and browser tab."
             inherited={inherited.markUrl}
             label="Icon"
             onChange={(markUrl) => update({ markUrl })}
@@ -317,7 +327,7 @@ export function BrandingSettings({
           />
           <ImageField
             disabled={pending}
-            hint="Wide. Shown on the sign-in page instead of the icon and name."
+            hint="Wide. Sign-in page."
             inherited={inherited.logoUrl}
             label="Logo"
             onChange={(logoUrl) => update({ logoUrl })}
@@ -325,6 +335,7 @@ export function BrandingSettings({
             value={draft.logoUrl}
             wide
           />
+          </FormRow>
           {imageError ? (
             <Alert variant="destructive">
               <AlertDescription>{imageError}</AlertDescription>
