@@ -63,12 +63,13 @@ export function readCallbackParam(name: string): string | null {
   return search.get(name) ?? hashQuery.get(name);
 }
 
-/** Drop Better Auth callback params (`token`, `error`) from the address bar. */
+/** Drop Better Auth callback params (`token`, `error`, `error_description`) from the address bar. */
 export function clearCallbackParams(): void {
   const search = new URLSearchParams(window.location.search);
   if (!search.has("token") && !search.has("error")) return;
   search.delete("token");
   search.delete("error");
+  search.delete("error_description");
   const rest = search.toString();
   window.history.replaceState(
     null,

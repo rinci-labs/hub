@@ -516,6 +516,8 @@ describe("assertAccountMayBeCreated", () => {
     expect(error).toBeInstanceOf(APIError);
     expect(error.statusCode).toBe(403);
     expect(error.message).toContain("Sign-up is closed");
+    // Without a code, a social sign-in ends on bare JSON instead of the sign-in page.
+    expect(error.body?.code).toBe("SIGN_UP_CLOSED");
   });
 });
 

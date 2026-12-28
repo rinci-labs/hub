@@ -148,6 +148,14 @@ describe("SignInPage", () => {
     expect(window.location.hash).toBe("#/sign-in");
   });
 
+  it("explains a refused social sign-in and leaves nothing in the address bar", () => {
+    useFetch(() => undefined);
+    window.history.replaceState(null, "", "/?error=SIGN_UP_CLOSED&error_description=closed#/sign-in");
+    renderSignIn();
+    expect(screen.getByText("No account here uses this email address. Ask an admin for an invitation.")).toBeTruthy();
+    expect(window.location.search).toBe("");
+  });
+
   it("shows a social sign-in error", async () => {
     useFetch((call) =>
       path(call).endsWith("/sign-in/social") ? json({ message: "Google is not configured" }, 400) : undefined,
