@@ -31,6 +31,7 @@ import { dashboardPagePath } from "./routes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { GitHubLogo, GoogleLogo } from "@/components/provider-logos";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -73,6 +74,17 @@ function callbackErrorText(code: string): string {
       return "No account matches this link.";
     case "INVALID_USER":
       return "This link belongs to another account. Sign out and try again.";
+    // Refusals of assertAccountMayBeCreated (apps/api/src/libs/auth.ts).
+    case "SIGN_UP_CLOSED":
+      return "No account here uses this email address. Ask an admin for an invitation.";
+    case "EMAIL_DOMAIN_NOT_ALLOWED":
+      return "Accounts for this email domain are not allowed here.";
+    case "PROVIDER_EMAIL_NOT_VERIFIED":
+      return "Verify your email address with Google or GitHub first, then try again.";
+    case "EMAIL_RESERVED":
+      return "This email address is reserved.";
+    case "SIGN_UP_UNAVAILABLE":
+      return "Sign-in is not ready yet. Try again shortly.";
     default:
       return `Sign-in failed (${code.toLowerCase().replace(/_/g, " ")}).`;
   }
@@ -289,6 +301,7 @@ function SocialButtons({
           type="button"
           variant="outline"
         >
+          <GoogleLogo />
           {pending === "google" ? "Redirecting..." : "Continue with Google"}
         </Button>
       ) : null}
@@ -300,6 +313,7 @@ function SocialButtons({
           type="button"
           variant="outline"
         >
+          <GitHubLogo />
           {pending === "github" ? "Redirecting..." : "Continue with GitHub"}
         </Button>
       ) : null}

@@ -208,7 +208,7 @@ describe("AuthSettingsService.publicConfig", () => {
       requireEmailVerification: true,
       allowedEmailDomains: ["acme.com"],
       twoFactor: true,
-      keySignIn: true,
+      keySignIn: false,
       turnstileSiteKey: null,
     });
   });
@@ -449,7 +449,7 @@ describe("GET /api/auth/config", () => {
       requireEmailVerification: true,
       allowedEmailDomains: [],
       twoFactor: true,
-      keySignIn: true,
+      keySignIn: false,
       turnstileSiteKey: "turnstile-site-key",
     });
     expect(JSON.stringify(body)).not.toMatch(/secret-value/);

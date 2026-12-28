@@ -120,7 +120,7 @@ the first save, the stored settings win over all of these variables. See
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | No | empty (any domain) | Comma-separated domains, e.g. `acme.com,acme.dev` | Only addresses at these domains, or their subdomains, may create accounts. Applies to every method. Existing accounts are not affected. Values are lower-cased. | api |
 | `AUTH_BLOCK_LEAKED_PASSWORDS` | No | `false` | Boolean | Refuse passwords found in known data breaches (HaveIBeenPwned). Only the first characters of a hash of the password leave the server. Needs outbound HTTPS to `api.pwnedpasswords.com`. | api |
 | `AUTH_ALLOW_TWO_FACTOR` | No | `true` | Boolean | Users may turn on two-factor sign-in with an authenticator app. `false` stops new enrolments; people who already use it keep it. | api |
-| `AUTH_KEY_SIGN_IN` | No | `true` | Boolean | The dashboard sign-in page offers "Use an API key or service key". `false` hides that form. It does not turn keys off: they keep working against the API. | api |
+| `AUTH_KEY_SIGN_IN` | No | `false` | Boolean | `true` makes the dashboard sign-in page offer "Use an API key or service key". `false` hides that form. It does not turn keys off: they keep working against the API. | api |
 
 There is no variable for the Turnstile setting. It starts on when both
 Turnstile keys are set.

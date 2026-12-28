@@ -114,8 +114,8 @@ sign-up is closed. Create yours right after the first deploy:
    ```
 
 If someone else was first, their account is not an admin and cannot sign in
-before its email is verified. Sign in with the service key ("Use an API key or
-service key"), or set `AUTH_DISABLE_SIGNUP=false` until you have an account.
+before its email is verified. Set `AUTH_DISABLE_SIGNUP=false` until you have an
+account of your own.
 
 ## Email with Amazon SES
 

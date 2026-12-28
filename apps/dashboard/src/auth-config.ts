@@ -38,7 +38,7 @@ export const fallbackAuthConfig: AuthConfig = {
   requireEmailVerification: true,
   allowedEmailDomains: [],
   twoFactor: false,
-  keySignIn: true,
+  keySignIn: false,
   turnstileSiteKey: null,
 };
 

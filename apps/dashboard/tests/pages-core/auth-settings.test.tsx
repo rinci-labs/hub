@@ -115,7 +115,7 @@ describe("SignInPage with install settings", () => {
     expect(count(within(region).queryByLabelText("Email"))).toBe(0);
     expect(count(within(region).queryByLabelText("Password"))).toBe(0);
     expect(count(within(region).queryByText("or with email"))).toBe(0);
-    // The API key sign-in is always there.
+    // The API key sign-in does not depend on the email form.
     expect(within(region).getByRole("button", { name: /Use an API key or service key/ })).toBeTruthy();
   });
 

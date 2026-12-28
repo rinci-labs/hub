@@ -105,7 +105,9 @@ async function hasPendingInvitation(email: string): Promise<boolean> {
 
 /**
  * Runs before Better Auth creates any account (email sign-up or a first
- * social sign-in), so the same rules hold for every way in.
+ * social sign-in), so the same rules hold for every way in. Each refusal needs
+ * a code: without one, Better Auth answers a social sign-in with bare JSON
+ * instead of going back to the sign-in page.
  */
 export async function assertAccountMayBeCreated(
   email: string,
@@ -115,26 +117,32 @@ export async function assertAccountMayBeCreated(
   // Until the stored settings are known, refuse rather than fall back to the
   // env defaults (which may be more open than what the admin chose).
   if (!AuthSettingsStore.isLoaded()) {
-    throw new APIError("SERVICE_UNAVAILABLE", { message: "Sign-up is not available yet. Try again shortly." });
+    throw new APIError("SERVICE_UNAVAILABLE", { code: "SIGN_UP_UNAVAILABLE", message: "Sign-up is not available yet. Try again shortly." });
   }
   // The service key's system user is looked up by this address.
   if (email.trim().toLowerCase() === env.AUTH_SYSTEM_EMAIL.toLowerCase()) {
-    throw new APIError("FORBIDDEN", { message: "This email address is reserved" });
+    throw new APIError("FORBIDDEN", { code: "EMAIL_RESERVED", message: "This email address is reserved" });
   }
   // A Google or GitHub address the provider has not verified proves nothing,
   // so it may not pass a domain allowlist or an invitation.
   const restricted = settings.allowedEmailDomains.length > 0 || !settings.signUp;
   if (options.emailVerifiedByProvider === false && restricted) {
-    throw new APIError("FORBIDDEN", { message: "Verify this email address with your sign-in provider first" });
+    throw new APIError("FORBIDDEN", {
+      code: "PROVIDER_EMAIL_NOT_VERIFIED",
+      message: "Verify this email address with your sign-in provider first",
+    });
   }
   if (!emailDomainAllowed(email, settings.allowedEmailDomains)) {
-    throw new APIError("FORBIDDEN", { message: "Accounts for this email domain are not allowed here" });
+    throw new APIError("FORBIDDEN", {
+      code: "EMAIL_DOMAIN_NOT_ALLOWED",
+      message: "Accounts for this email domain are not allowed here",
+    });
   }
   if (settings.signUp) return;
   // The very first account is always allowed, so a fresh install can be set up.
   if ((await countHumanUsers()) === 0) return;
   if (await hasPendingInvitation(email)) return;
-  throw new APIError("FORBIDDEN", { message: "Sign-up is closed. Ask an admin for an invitation." });
+  throw new APIError("FORBIDDEN", { code: "SIGN_UP_CLOSED", message: "Sign-up is closed. Ask an admin for an invitation." });
 }
 
 async function isEmailVerified(userId: string): Promise<boolean> {
