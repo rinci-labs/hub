@@ -33,20 +33,37 @@ import {
   dashboardPages,
   type DashboardPage,
 } from "./dashboard/routes";
-import { TenantPage, TenantSwitcher } from "./dashboard/tenant-page";
-import { AiPage } from "./dashboard/ai-page";
-import { ServicesPage } from "./dashboard/services-page";
-import { TemplatesPage } from "./dashboard/templates-page";
-import { WorkflowsPage } from "./dashboard/workflows-page";
-import { EmailPage } from "./dashboard/email-page";
-import { SignInSettings } from "./dashboard/signin-settings";
-import { BrandingSettings } from "./dashboard/branding-settings";
-import { AccountSecurity } from "./dashboard/account-security";
+import { TenantSwitcher } from "./dashboard/tenant-switcher";
+import { ApiUnreachableBanner, useApiStatus } from "./dashboard/api-status";
+import { ApiUnreachableError } from "./api-error";
 import { loadSession, rememberTenant } from "./session";
 import { emailPollInterval } from "./realtime";
 import { RealtimeStatusProvider, useRealtime } from "./use-realtime";
 
-// Pages built separately; loaded on first visit.
+// Pages and settings cards built separately; loaded on first visit.
+const TenantPage = lazy(() =>
+  import("./dashboard/tenant-page").then((module) => ({ default: module.TenantPage })),
+);
+const AiPage = lazy(() => import("./dashboard/ai-page").then((module) => ({ default: module.AiPage })));
+const ServicesPage = lazy(() =>
+  import("./dashboard/services-page").then((module) => ({ default: module.ServicesPage })),
+);
+const TemplatesPage = lazy(() =>
+  import("./dashboard/templates-page").then((module) => ({ default: module.TemplatesPage })),
+);
+const WorkflowsPage = lazy(() =>
+  import("./dashboard/workflows-page").then((module) => ({ default: module.WorkflowsPage })),
+);
+const EmailPage = lazy(() => import("./dashboard/email-page").then((module) => ({ default: module.EmailPage })));
+const SignInSettings = lazy(() =>
+  import("./dashboard/signin-settings").then((module) => ({ default: module.SignInSettings })),
+);
+const BrandingSettings = lazy(() =>
+  import("./dashboard/branding-settings").then((module) => ({ default: module.BrandingSettings })),
+);
+const AccountSecurity = lazy(() =>
+  import("./dashboard/account-security").then((module) => ({ default: module.AccountSecurity })),
+);
 const ApiKeysPage = lazy(() =>
   import("./dashboard/api-keys-page").then((module) => ({ default: module.ApiKeysPage })),
 );
@@ -2076,6 +2093,7 @@ export function Dashboard({
     onSessionChange(next);
   }
   const queryClient = useQueryClient();
+  const apiStatus = useApiStatus();
   const manager = canManage(session);
   const [scope, setScope] = useState<DashboardScope>(manager ? "all" : "mine");
   const [usageLimit, setUsageLimit] = useState(tablePageSize);
@@ -2210,21 +2228,29 @@ export function Dashboard({
     logsQuery.isFetching ||
     usersQuery.isFetching ||
     apiKeysQuery.isFetching;
+  // Only this page's queries: an error left on another page is not refetched
+  // from here, so it would stay on screen.
+  const pageQueries: Partial<Record<DashboardPage, Array<{ error: Error | null }>>> = {
+    overview: [summaryQuery, analyticsQuery],
+    analytics: [analyticsQuery],
+    settings: [providersQuery],
+    usage: [usageQuery],
+    emails: [emailEventsQuery],
+    logs: [logsQuery],
+    users: [usersQuery, apiKeysQuery],
+  };
   const dashboardError = [
-    summaryQuery.error,
-    analyticsQuery.error,
-    providersQuery.error,
-    usageQuery.error,
-    emailEventsQuery.error,
-    logsQuery.error,
-    usersQuery.error,
-    apiKeysQuery.error,
+    ...(pageQueries[activePage] ?? []).map((query) => query.error),
     resendMutation.error,
     providersMutation.error,
     revokeApiKeyMutation.error,
     renewApiKeyMutation.error,
   ].find((queryError) => queryError instanceof Error);
-  const error = dashboardError instanceof Error ? dashboardError.message : null;
+  // The banner already says so when the API is unreachable.
+  const error =
+    dashboardError instanceof Error && !(apiStatus !== "ok" && dashboardError instanceof ApiUnreachableError)
+      ? dashboardError.message
+      : null;
 
   function updateScope(nextScope: DashboardScope) {
     if (nextScope === "all" && !manager) return;
@@ -2243,18 +2269,10 @@ export function Dashboard({
       return <EmailPage cacheKey={cacheKey} client={client} scope={scope} session={session} />;
     }
     if (activePage === "api-keys") {
-      return (
-        <Suspense fallback={<LoadingDashboard />}>
-          <ApiKeysPage cacheKey={cacheKey} client={client} session={session} />
-        </Suspense>
-      );
+      return <ApiKeysPage cacheKey={cacheKey} client={client} session={session} />;
     }
     if (activePage === "cloudflare") {
-      return (
-        <Suspense fallback={<LoadingDashboard />}>
-          <CloudflareSetupPage cacheKey={cacheKey} client={client} session={session} />
-        </Suspense>
-      );
+      return <CloudflareSetupPage cacheKey={cacheKey} client={client} session={session} />;
     }
     if (activePage === "tenant") {
       return <TenantPage cacheKey={cacheKey} client={client} session={session} />;
@@ -2343,6 +2361,7 @@ export function Dashboard({
     if (activePage === "users") {
       if (usersQuery.isLoading || apiKeysQuery.isLoading)
         return <LoadingDashboard />;
+      if (!usersQuery.data || !apiKeysQuery.data) return null;
       return (
         <div className="grid gap-4">
           <UsersTable users={users} />
@@ -2362,6 +2381,7 @@ export function Dashboard({
     }
     if (activePage === "emails") {
       if (emailEventsQuery.isLoading) return <LoadingDashboard />;
+      if (!emailEventsQuery.data) return null;
       return (
         <ActivityTable
           emailEvents={emailEvents}
@@ -2376,6 +2396,7 @@ export function Dashboard({
     }
     if (activePage === "usage") {
       if (usageQuery.isLoading) return <LoadingDashboard />;
+      if (!usageQuery.data) return null;
       return (
         <UsageTable
           usage={usage}
@@ -2388,6 +2409,7 @@ export function Dashboard({
     }
     if (activePage === "logs") {
       if (logsQuery.isLoading) return <LoadingDashboard />;
+      if (!logsQuery.data) return null;
       return (
         <LogsPanel
           logs={logs}
@@ -2513,13 +2535,18 @@ export function Dashboard({
           <section
             className="flex min-w-0 flex-col gap-4 p-3 sm:gap-5 sm:p-6 lg:p-8"
           >
+            {apiStatus === "ok" ? null : <ApiUnreachableBanner status={apiStatus} />}
             {error ? (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
 
-            {renderPage()}
+            {/* Hidden, not unmounted: a page without its data would show empty
+                lists as if there were nothing, but must keep its queries. */}
+            <div className={apiStatus === "missing" ? "hidden" : "contents"}>
+              <Suspense fallback={<LoadingDashboard />}>{renderPage()}</Suspense>
+            </div>
           </section>
         </SidebarInset>
       </SidebarProvider>

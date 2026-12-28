@@ -1,20 +1,21 @@
 name: Deploy API
 
-# Rolls the hosted cluster onto an image that "Release images" already built,
-# pushed and attested; this workflow builds nothing itself.
-#   - automatically after a successful release run on main (tag sha-<short sha>)
-#   - by hand from the Actions tab with any tag, e.g. to roll back
+# Asks Coolify to deploy the hosted API again: it pulls the images of the stack
+# and restarts what changed. Which version runs is decided there (HUB_VERSION),
+# so a pinned version stays as it is. Builds nothing itself.
+#   - automatically after a successful release run on main or a version tag
+#   - by hand from the Actions tab
+#
+# Needs two secrets on the repository or the "production" environment:
+#   COOLIFY_DEPLOY_WEBHOOK  the service's "Deploy Webhook" URL
+#   COOLIFY_TOKEN           an API token with only the "deploy" permission
+# Without the first, the job does nothing. Setup: docs/deployment-coolify.md
 
 on:
   workflow_run:
     workflows: ["Release images"]
     types: [completed]
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Image tag to deploy (e.g. sha-1a2b3c4, 1.2.3)"
-        required: true
 
 permissions: {}
 
@@ -22,130 +23,28 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
-env:
-  GHCR_USERNAME: rafaalrazzak
-  IMAGE: ghcr.io/rinci-labs/hub-api
-  NAMESPACE: hub
-  DEPLOYMENT_SERVER: api
-  DEPLOYMENT_WORKER: api-worker
-
 jobs:
   deploy:
-    name: Deploy to Cluster
+    name: Deploy with Coolify
     runs-on: ubuntu-latest
-    # Only releases built from a push to main, never from a pull request.
+    # "Release images" pushes images only for main and version tags; its pull
+    # request runs publish nothing.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     environment: production
-    permissions:
-      contents: read
-      packages: read
-      attestations: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-          # The manifests at the commit that was released.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-
-      - name: Pick image tag
-        id: image
+      - name: Call the deploy webhook
         env:
-          INPUT_TAG: ${{ inputs.tag }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
+          TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: |
-          if [ -n "$INPUT_TAG" ]; then tag="$INPUT_TAG"; else tag="sha-${HEAD_SHA::7}"; fi
-          case "$tag" in *[!A-Za-z0-9._-]*|"") echo "Invalid tag: $tag"; exit 1;; esac
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Check the image was built by this repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh attestation verify "oci://${{ env.IMAGE }}:${{ steps.image.outputs.tag }}" --repo "${{ github.repository }}"
-
-      - name: Check kubeconfig secret
-        id: kubeconfig
-        env:
-          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
-        run: |
-          if [ -z "$KUBECONFIG_B64" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "KUBECONFIG secret is not configured; skipping cluster deploy."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$WEBHOOK" ]; then
+            echo "COOLIFY_DEPLOY_WEBHOOK is not set; nothing to deploy."
+            exit 0
           fi
-
-      - name: Write kubeconfig
-        if: steps.kubeconfig.outputs.configured == 'true'
-        env:
-          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
-        run: |
-          mkdir -p ~/.kube
-          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
-          chmod 600 ~/.kube/config
-          # Keep the cluster address out of the (public) logs: kubectl prints
-          # it in connection errors.
-          for server in $(grep -E '^\s*server:' ~/.kube/config | awk '{print $2}'); do
-            host=$(printf '%s' "$server" | sed -E 's#^[a-z]+://##; s#[:/].*$##')
-            echo "::add-mask::$server"
-            [ -n "$host" ] && echo "::add-mask::$host"
-          done
-
-      - name: Verify deploy access
-        if: steps.kubeconfig.outputs.configured == 'true'
-        run: |
-          kubectl auth can-i patch deployment/${{ env.DEPLOYMENT_SERVER }} -n ${{ env.NAMESPACE }}
-          kubectl auth can-i patch deployment/${{ env.DEPLOYMENT_WORKER }} -n ${{ env.NAMESPACE }}
-
-      - name: Apply manifests
-        if: steps.kubeconfig.outputs.configured == 'true'
-        run: |
-          kubectl apply \
-            -f infra/kubernetes/hub/api-configmap.yaml \
-            -f infra/kubernetes/hub/api.yaml \
-            -f infra/kubernetes/hub/api-route.yaml \
-            -f infra/kubernetes/hub/api-netpol.yaml
-
-      - name: Update GHCR pull secret
-        if: steps.kubeconfig.outputs.configured == 'true'
-        env:
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-        run: |
-          if [ -z "$GHCR_TOKEN" ]; then
-            echo "GHCR_TOKEN secret is required to update ghcr-pull-secret."
-            exit 1
-          fi
-          kubectl create secret docker-registry ghcr-pull-secret \
-            --docker-server=ghcr.io \
-            --docker-username=${{ env.GHCR_USERNAME }} \
-            --docker-password="$GHCR_TOKEN" \
-            -n ${{ env.NAMESPACE }} \
-            --dry-run=client -o yaml | kubectl apply -f -
-
-      - name: Update image tag
-        if: steps.kubeconfig.outputs.configured == 'true'
-        run: |
-          TAG=${{ steps.image.outputs.tag }}
-          kubectl set image deployment/${{ env.DEPLOYMENT_SERVER }} \
-            api=${{ env.IMAGE }}:${TAG} \
-            migrate=${{ env.IMAGE }}:${TAG} \
-            -n ${{ env.NAMESPACE }}
-          kubectl set image deployment/${{ env.DEPLOYMENT_WORKER }} \
-            worker=${{ env.IMAGE }}:${TAG} \
-            migrate=${{ env.IMAGE }}:${TAG} \
-            -n ${{ env.NAMESPACE }}
-
-      - name: Wait for rollout
-        if: steps.kubeconfig.outputs.configured == 'true'
-        run: |
-          kubectl rollout status deployment/${{ env.DEPLOYMENT_SERVER }} \
-            -n ${{ env.NAMESPACE }} --timeout=120s
-          kubectl rollout status deployment/${{ env.DEPLOYMENT_WORKER }} \
-            -n ${{ env.NAMESPACE }} --timeout=120s
+          # These logs are public: print the status only, never the address or the answer.
+          status=$(curl --silent --max-time 60 --output /dev/null --write-out '%{http_code}' \
+            --request POST --header "Authorization: Bearer $TOKEN" "$WEBHOOK") || true
+          echo "Coolify answered with status $status"
+          case "$status" in 2??) ;; *) exit 1 ;; esac

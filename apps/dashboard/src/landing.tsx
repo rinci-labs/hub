@@ -1,81 +1,16 @@
-import type React from "react";
+import React, { Suspense, lazy } from "react";
 import { ScrambleText } from "@rinci/brand/react";
 import { branding, isDefaultBrand } from "./branding";
 import { BrandAscii, BrandMark } from "./components/brand";
 import { defaultApiBase } from "./config";
 import { docsPath, signInPath } from "./paths";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { ApiExample, apiExamples } from "./landing-examples";
 
+const API_DOCS_URL = `${defaultApiBase.replace(/\/$/, "")}/openapi`;
 
-const API_ORIGIN = defaultApiBase.replace(/\/$/, "");
-const API_DOCS_URL = `${API_ORIGIN}/openapi`;
-
-/** One real request per API, with the shape of the answer. Values are examples. */
-const apis = [
-  {
-    id: "email",
-    label: "Email",
-    summary: "Queue a transactional email. The hub picks the provider and retries.",
-    request: [
-      `curl ${API_ORIGIN}/api/emails \\`,
-      '  -H "Authorization: Bearer $HUB_API_KEY" \\',
-      '  -H "Content-Type: application/json" \\',
-      "  -d '{",
-      '    "from": "hello@acme.dev",',
-      '    "to": "ada@example.com",',
-      '    "subject": "Welcome",',
-      '    "text": "Your account is ready."',
-      "  }'",
-    ],
-    response: ["{", '  "id": "email_4c7ffca0",', '  "queued": true', "}"],
-  },
-  {
-    id: "ai",
-    label: "AI",
-    summary: "One chat API in front of Anthropic, OpenAI-compatible servers and Gemini.",
-    request: [
-      `curl ${API_ORIGIN}/api/ai/chat \\`,
-      '  -H "Authorization: Bearer $HUB_API_KEY" \\',
-      '  -H "Content-Type: application/json" \\',
-      "  -d '{",
-      '    "model": "anthropic/claude-sonnet-5-5",',
-      '    "fallbackModels": ["openai/gpt-5"],',
-      '    "prompt": "Summarize this ticket in one line."',
-      "  }'",
-    ],
-    response: [
-      "{",
-      '  "text": "Checkout fails for saved cards.",',
-      '  "provider": "anthropic",',
-      '  "usage": { "inputTokens": 412, "outputTokens": 9 },',
-      '  "attempts": []',
-      "}",
-    ],
-  },
-  {
-    id: "workflows",
-    label: "Workflows",
-    summary: "Chain AI, HTTP and email steps. Run on demand or on a schedule.",
-    request: [
-      `curl ${API_ORIGIN}/api/workflows/$WORKFLOW_ID/runs \\`,
-      '  -H "Authorization: Bearer $HUB_API_KEY" \\',
-      '  -H "Content-Type: application/json" \\',
-      "  -d '{",
-      '    "input": { "text": "Database is down" },',
-      '    "waitMs": 20000',
-      "  }'",
-    ],
-    response: [
-      "{",
-      '  "status": "succeeded",',
-      '  "output": {',
-      '    "summary": "Production database outage.",',
-      '    "urgent": true',
-      "  }",
-      "}",
-    ],
-  },
-];
+// The tabs bring the component library with them, about as much code as the
+// rest of this page. The first example is on screen without them.
+const ApiExampleTabs = lazy(() => import("./landing-tabs"));
 
 const steps = [
   {
@@ -118,54 +53,34 @@ function SecondaryLink({ children, href }: { children: string; href: string }) {
   );
 }
 
-function CodeLines({ lines, tone }: { lines: readonly string[]; tone: "request" | "response" }) {
+/** What the tabs look like before they load: same box, same height, first example open. */
+function FirstApiExample() {
+  const [first] = apiExamples;
   return (
-    <pre className="overflow-x-auto px-5 py-5 font-mono text-[12.5px] leading-[1.85] sm:text-[13px]">
-      <code>
-        {lines.map((line, index) => (
+    <>
+      <div className="flex items-center border-b border-line">
+        {apiExamples.map((example) => (
           <span
-            className={
-              tone === "response" ? "text-signal" : index === 0 ? "text-paper" : "text-dim"
-            }
-            key={`${index}-${line}`}
+            className={`border-b-2 px-5 py-3.5 text-[14px] font-medium ${
+              example === first ? "border-signal text-paper" : "border-transparent text-faint"
+            }`}
+            key={example.id}
           >
-            {line}
-            {"\n"}
+            {example.label}
           </span>
         ))}
-      </code>
-    </pre>
+      </div>
+      <div className="mt-3">{first ? <ApiExample example={first} /> : null}</div>
+    </>
   );
 }
 
-/** The three APIs as tabs over one request and its answer (Rinci UI tabs). */
 function ApiExamples() {
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-ink/95 shadow-[0_24px_80px_-32px_rgb(0_0_0/0.9)]">
-      <Tabs defaultValue={apis[0]?.id}>
-        <TabsList aria-label="API examples" className="border-line">
-          {apis.map((api) => (
-            <TabsTrigger
-              className="px-5 py-3.5 text-[14px] font-medium data-[selected]:border-signal"
-              key={api.id}
-              value={api.id}
-            >
-              {api.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        {apis.map((api) => (
-          <TabsContent className="pt-0" key={api.id} value={api.id}>
-            <p className="border-b border-line px-5 py-4 text-[14px] leading-relaxed text-dim">{api.summary}</p>
-            <div className="min-w-0">
-              <CodeLines lines={api.request} tone="request" />
-            </div>
-            <div className="min-w-0 border-t border-line bg-ink-2">
-              <CodeLines lines={api.response} tone="response" />
-            </div>
-          </TabsContent>
-        ))}
-      </Tabs>
+    <div className="overflow-hidden rounded-2xl border border-line bg-ink/95 shadow-[0_24px_80px_-32px_var(--hub-panel-shadow)]">
+      <Suspense fallback={<FirstApiExample />}>
+        <ApiExampleTabs />
+      </Suspense>
     </div>
   );
 }

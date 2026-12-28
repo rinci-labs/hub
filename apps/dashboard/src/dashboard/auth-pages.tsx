@@ -25,7 +25,8 @@ import {
   readCallbackParam,
 } from "../auth-client";
 import { invitePathPrefix, resetPasswordPath, signInPath } from "../paths";
-import { loadSession, rememberTenant, tokenKey } from "../session";
+import { loadSession, rememberTenant } from "../session";
+import { tokenKey } from "../session-probe";
 import { dashboardPagePath } from "./routes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -1106,10 +1107,10 @@ export function SetupPage({
       description={
         config.firstUserBecomesAdmin
           ? "No accounts exist yet. This first account becomes the admin and manages this install."
-          : "No accounts exist yet. This first account manages this install."
+          : "No accounts exist yet. This first account has no admin access until an operator grants it on the server."
       }
       eyebrow="Set up"
-      title="Create the admin account"
+      title={config.firstUserBecomesAdmin ? "Create the admin account" : "Create the first account"}
     >
       <SignUpForm
         afterNotice={

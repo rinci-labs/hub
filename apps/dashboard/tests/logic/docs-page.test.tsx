@@ -19,6 +19,7 @@ const docs = [
   { slug: "self-hosting", label: "Self-hosting", heading: "Self-hosting Rinci Hub" },
   { slug: "configuration", label: "Configuration", heading: "Configuration reference" },
   { slug: "branding", label: "Branding", heading: "Branding" },
+  { slug: "coolify", label: "Pages and Coolify", heading: "Dashboard on Cloudflare Pages, API with Coolify" },
   { slug: "kubernetes", label: "Kubernetes", heading: "Kubernetes deployment" },
   { slug: "architecture", label: "Architecture", heading: "Architecture" },
   { slug: "development", label: "Development", heading: "Development" },
@@ -31,11 +32,10 @@ afterEach(() => {
   document.title = savedTitle;
 });
 
-function renderDocs(hash: string, signedIn = false) {
+/** Each doc is its own module: wait until it is on the page. */
+async function renderDocs(hash: string, signedIn = false) {
   const view = render(<DocsPage hash={hash} signedIn={signedIn} />);
-  const article = view.container.querySelector("article");
-  if (!article) throw new Error("no article");
-  return { ...view, article };
+  return { ...view, article: await within(view.container).findByRole("article") };
 }
 
 function articleLinks(article: Element): Array<{ text: string; href: string }> {
@@ -61,8 +61,8 @@ describe("docSlugFromHash", () => {
 });
 
 describe("DocsPage", () => {
-  it.each(docs.map((doc) => [doc.slug, doc] as const))("renders %s with its heading, nav state and title", (_slug, doc) => {
-    const { article } = renderDocs(`${docsPath}/${doc.slug}`);
+  it.each(docs.map((doc) => [doc.slug, doc] as const))("renders %s with its heading, nav state and title", async (_slug, doc) => {
+    const { article } = await renderDocs(`${docsPath}/${doc.slug}`);
     expect(within(article as HTMLElement).getByRole("heading", { level: 1 }).textContent).toBe(doc.heading);
 
     const nav = screen.getByRole("navigation", { name: "Documentation" });
@@ -73,37 +73,37 @@ describe("DocsPage", () => {
     expect(document.title).toBe(`${doc.label} | ${defaultBranding.name} docs`);
   });
 
-  it("lists every doc in the navigation", () => {
-    renderDocs("#/docs");
+  it("lists every doc in the navigation", async () => {
+    await renderDocs("#/docs");
     const nav = screen.getByRole("navigation", { name: "Documentation" });
     expect(within(nav).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual(
       docs.map((doc) => [doc.label, `#/docs/${doc.slug}`]),
     );
   });
 
-  it.each(["#/docs", "#/docs/unknown", "#/docs/services.md"])("falls back to the first doc for %p", (hash) => {
-    const { article } = renderDocs(hash);
+  it.each(["#/docs", "#/docs/unknown", "#/docs/services.md"])("falls back to the first doc for %p", async (hash) => {
+    const { article } = await renderDocs(hash);
     expect(within(article as HTMLElement).getByRole("heading", { level: 1 }).textContent).toBe(docs[0].heading);
     expect(document.title).toBe(`${docs[0].label} | ${defaultBranding.name} docs`);
   });
 
-  it("uses the install's name in the title", () => {
+  it("uses the install's name in the title", async () => {
     applyBranding(parseBranding({ name: "Acme Hub" }), document.createElement("div"));
-    renderDocs("#/docs/services");
+    await renderDocs("#/docs/services");
     expect(document.title).toBe("Service gateway | Acme Hub docs");
   });
 
-  it("links to sign-in when signed out and to the dashboard when signed in", () => {
-    const { unmount } = renderDocs("#/docs", false);
+  it("links to sign-in when signed out and to the dashboard when signed in", async () => {
+    const { unmount } = await renderDocs("#/docs", false);
     expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(signInPath);
     unmount();
-    renderDocs("#/docs", true);
+    await renderDocs("#/docs", true);
     expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#/overview");
   });
 
   describe("links inside a doc", () => {
-    it("turns links to other docs (x.md, x.md#anchor) into #/docs/<slug>", () => {
-      const { article } = renderDocs("#/docs/self-hosting");
+    it("turns links to other docs (x.md, x.md#anchor) into #/docs/<slug>", async () => {
+      const { article } = await renderDocs("#/docs/self-hosting");
       const hrefs = articleLinks(article).map((link) => link.href);
       // self-hosting.md links to branding.md, configuration.md#logging and deployment-kubernetes.md.
       expect(hrefs).toContain("#/docs/branding");
@@ -112,23 +112,23 @@ describe("DocsPage", () => {
       expect(hrefs.some((href) => /\.md(#|$)/.test(href))).toBe(false);
     });
 
-    it("keeps in-page #anchor links on the current doc's route", () => {
+    it("keeps in-page #anchor links on the current doc's route", async () => {
       // tenants.md links to its own #settings section.
-      const { article } = renderDocs("#/docs/tenants");
+      const { article } = await renderDocs("#/docs/tenants");
       const hrefs = articleLinks(article).map((link) => link.href);
       expect(hrefs).toContain("#/docs/tenants");
       expect(hrefs.some((href) => href.startsWith("#") && !href.startsWith("#/docs/"))).toBe(false);
     });
 
-    it("leaves external links untouched", () => {
-      const { article } = renderDocs("#/docs/authentication");
+    it("leaves external links untouched", async () => {
+      const { article } = await renderDocs("#/docs/authentication");
       expect(articleLinks(article).map((link) => link.href)).toContain("https://www.better-auth.com");
-      const development = renderDocs("#/docs/development").article;
+      const { article: development } = await renderDocs("#/docs/development");
       expect(articleLinks(development).map((link) => link.href)).toContain("https://bun.sh");
     });
 
-    it.each(slugs.map((slug) => [slug]))("every link in %s is a doc route, a known slug, or external", (slug) => {
-      const { article } = renderDocs(`${docsPath}/${slug}`);
+    it.each(slugs.map((slug) => [slug]))("every link in %s is a doc route, a known slug, or external", async (slug) => {
+      const { article } = await renderDocs(`${docsPath}/${slug}`);
       for (const { href } of articleLinks(article)) {
         const docRoute = /^#\/docs\/([a-z-]+)$/.exec(href);
         if (docRoute) expect(slugs).toContain(docRoute[1]!);
@@ -136,9 +136,9 @@ describe("DocsPage", () => {
       }
     });
 
-    it("produces no javascript: or relative file links", () => {
+    it("produces no javascript: or relative file links", async () => {
       for (const slug of slugs) {
-        const { article, unmount } = renderDocs(`${docsPath}/${slug}`);
+        const { article, unmount } = await renderDocs(`${docsPath}/${slug}`);
         for (const { href } of articleLinks(article)) {
           expect(href).not.toMatch(/^javascript:/i);
           expect(href).not.toMatch(/^\.\.?\//);

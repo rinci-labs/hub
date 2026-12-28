@@ -1,12 +1,14 @@
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AuthSession } from "./api";
-import { applyBranding, branding, loadBranding } from "./branding";
+import { ApiUnreachableError } from "./api-error";
+import { applyBranding, branding, cachedBranding, loadBranding, type Branding } from "./branding";
 import { BrandMark } from "./components/brand";
 import { defaultApiBase } from "./config";
 import { dashboardPagePath, dashboardPageIds } from "./paths";
 import { Landing } from "./landing";
 import { docsPath, inviteIdFromHash, resetPasswordPath, signInPath } from "./paths";
+import { hasSession } from "./session-probe";
 import "./styles.css";
 
 // Visitors only download the landing page. The dashboard, the sign-in pages,
@@ -15,23 +17,44 @@ import "./styles.css";
 const sessionModule = () => import("./session");
 const providersModule = () => import("./providers");
 const Providers = lazy(providersModule);
-const Dashboard = lazy(() =>
-  import("./dashboard-app").then((module) => ({ default: module.Dashboard })),
-);
+const dashboardModule = () => import("./dashboard-app");
+const authPagesModule = () => import("./dashboard/auth-pages");
+const Dashboard = lazy(() => dashboardModule().then((module) => ({ default: module.Dashboard })));
 const DocsPage = lazy(() => import("./docs-page"));
 // First-run setup while the install has no account, the sign-in card after.
-const SignedOutPage = lazy(() =>
-  import("./dashboard/auth-pages").then((module) => ({ default: module.SignedOutPage })),
+const SignedOutPage = lazy(() => authPagesModule().then((module) => ({ default: module.SignedOutPage })));
+const ResetPasswordPage = lazy(() => authPagesModule().then((module) => ({ default: module.ResetPasswordPage })));
+const InvitePage = lazy(() => authPagesModule().then((module) => ({ default: module.InvitePage })));
+const ApiUnreachable = lazy(() =>
+  import("./dashboard/api-unreachable").then((module) => ({ default: module.ApiUnreachable })),
 );
-const ResetPasswordPage = lazy(() =>
-  import("./dashboard/auth-pages").then((module) => ({ default: module.ResetPasswordPage })),
-);
-const InvitePage = lazy(() =>
-  import("./dashboard/auth-pages").then((module) => ({ default: module.InvitePage })),
-);
+
+// Starts a download early, next to a request the page has to wait for anyway.
+// A failure is left to the lazy component that needs the module.
+function preload(...modules: Array<() => Promise<unknown>>) {
+  for (const load of modules) load().catch(() => undefined);
+}
+
+// A tab left open over a release asks for files that no longer exist. Reload
+// once to get the new ones; a second failure within a minute is shown.
+const reloadedKey = "rinci-hub-reloaded";
+window.addEventListener("vite:preloadError", (event) => {
+  if (Date.now() - Number(sessionStorage.getItem(reloadedKey)) < 60_000) return;
+  sessionStorage.setItem(reloadedKey, String(Date.now()));
+  event.preventDefault();
+  window.location.reload();
+});
 
 async function clearQueries() {
   (await providersModule()).queryClient.clear();
+}
+
+/** The session to start with, or null. Signed-out visitors stop at the light check. */
+async function restore(): Promise<AuthSession | null> {
+  if (window.location.hash === signInPath) preload(authPagesModule, providersModule);
+  if (!(await hasSession())) return null;
+  preload(dashboardModule, providersModule);
+  return (await sessionModule()).restoreSession();
 }
 
 async function signOutEverywhere() {
@@ -62,7 +85,9 @@ function LoadingScreen({ label }: { label: string }) {
 
 function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [booting, setBooting] = useState(true);
+  const [boot, setBoot] = useState<"loading" | "unreachable" | "ready">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((count) => count + 1), []);
   const [hash, setHash] = useState(() => window.location.hash);
 
   useEffect(() => {
@@ -84,20 +109,21 @@ function App() {
   // A stored API/service key wins; otherwise use the Better Auth session cookie.
   useEffect(() => {
     let cancelled = false;
-    sessionModule()
-      .then((module) => module.restoreSession())
-      .then((restored) => {
-        if (!cancelled && restored) setSession(restored);
-      })
-      // A failed restore (offline, chunk error) means signed out, not stuck.
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setBooting(false);
-      });
+    restore().then(
+      (restored) => {
+        if (cancelled) return;
+        if (restored) setSession(restored);
+        setBoot("ready");
+      },
+      (error: unknown) => {
+        // Any other failure means signed out, not stuck.
+        if (!cancelled) setBoot(error instanceof ApiUnreachableError ? "unreachable" : "ready");
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   async function logout() {
     await signOutEverywhere();
@@ -118,11 +144,10 @@ function App() {
   const publicRoute =
     branding.landing.enabled && !wantsSignIn(hash) && !resetting && !invitationId;
 
-  // The landing page needs no session: show it at once instead of a loader.
-  if (booting) {
-    return publicRoute ? <Landing /> : <LoadingScreen label="Loading your session" />;
-  }
+  // The landing page needs neither a session nor the API: show it at once.
   if (!session && publicRoute) return <Landing />;
+  if (boot === "loading") return <LoadingScreen label="Loading your session" />;
+  if (boot === "unreachable") return <ApiUnreachable onRetry={retry} />;
 
   let page: React.ReactNode;
   if (resetting) {
@@ -168,17 +193,43 @@ function App() {
   return <Providers>{page}</Providers>;
 }
 
-// Branding (name, logo, colours) is read once, before the first paint, so the
-// page never flashes the default look: branding.json and what an admin set in
-// Settings > Branding, fetched together.
-void loadBranding(1500, defaultApiBase)
-  .then(applyBranding)
-  .finally(() => {
-    createRoot(document.getElementById("root")!).render(
-      <React.StrictMode>
-        <Suspense fallback={<LoadingScreen label="Loading" />}>
-          <App />
-        </Suspense>
-      </React.StrictMode>,
-    );
-  });
+const root = createRoot(document.getElementById("root")!);
+
+function renderApp() {
+  root.render(
+    <React.StrictMode>
+      <Suspense fallback={<LoadingScreen label="Loading" />}>
+        <App />
+      </Suspense>
+    </React.StrictMode>,
+  );
+}
+
+/** Longest a first visit waits for the branding before it paints the default look. */
+const firstPaintWaitMs = 600;
+
+// Branding (name, logo, colours) comes from branding.json and what an admin
+// set in Settings > Branding, fetched together. The look of the last visit
+// paints at once; a first visit waits briefly, so it rarely starts with the
+// default look. A different answer that arrives later is applied in place.
+async function start() {
+  const fresh = loadBranding(8000, defaultApiBase);
+  const first = cachedBranding() ?? (await Promise.race([fresh, wait(firstPaintWaitMs)]));
+  if (first) applyBranding(first);
+  renderApp();
+
+  const next: Branding = await fresh;
+  if (JSON.stringify(next) === JSON.stringify(branding)) return;
+  const title = document.title.replace(branding.name, next.name);
+  applyBranding(next);
+  document.title = title;
+  renderApp();
+}
+
+function wait(ms: number): Promise<null> {
+  const { promise, resolve } = Promise.withResolvers<null>();
+  setTimeout(resolve, ms, null);
+  return promise;
+}
+
+void start();

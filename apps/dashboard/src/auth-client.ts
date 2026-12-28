@@ -1,6 +1,22 @@
 import { createAuthClient } from "better-auth/react";
 import { organizationClient, twoFactorClient } from "better-auth/client/plugins";
-import { defaultApiBase } from "./api";
+import { ApiUnreachableError } from "./api-error";
+import { defaultApiBase } from "./config";
+
+/**
+ * Better Auth reports what the server answers as `{ error }` but rejects when
+ * there is no answer, which left forms silent. Report both the same way.
+ */
+async function identityFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  try {
+    const response = await fetch(input, init);
+    // A 5xx without JSON is the error page of a proxy or tunnel, not the API.
+    if (response.status < 500 || response.headers.get("content-type")?.includes("json")) return response;
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+  }
+  return Response.json({ message: new ApiUnreachableError().message }, { status: 503 });
+}
 
 /**
  * Better Auth client for the hub's identity routes (`/api/identity`).
@@ -14,7 +30,7 @@ import { defaultApiBase } from "./api";
 export const authClient = createAuthClient({
   baseURL: defaultApiBase.replace(/\/$/, ""),
   basePath: "/api/identity",
-  fetchOptions: { credentials: "include" },
+  fetchOptions: { credentials: "include", customFetchImpl: identityFetch },
   plugins: [
     organizationClient(),
     // Sign-in answers `twoFactorRedirect` when the account has 2FA on; the

@@ -2,7 +2,8 @@ import { describe, expect, it, mock } from "bun:test";
 import { screen, waitFor, within } from "@testing-library/react";
 
 import type { AuthSession, TenantRole } from "@/api";
-import { TenantPage, TenantSwitcher } from "@/dashboard/tenant-page";
+import { TenantPage } from "@/dashboard/tenant-page";
+import { TenantSwitcher } from "@/dashboard/tenant-switcher";
 import {
   chooseOption,
   chooseRowAction,

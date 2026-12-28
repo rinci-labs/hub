@@ -46,9 +46,9 @@ token to a file on the shared `cloudflared-token` volume. `cloudflared`
 reads the file and connects out to Cloudflare, which sends requests to
 Caddy on `web:8080`. See [Cloudflare setup](self-hosting.md#cloudflare-setup-optional).
 
-In the hosted Kubernetes setup there is no Caddy: Cloudflare Tunnel and
-Traefik route to the API, and the dashboard is on Cloudflare Pages. See
-[Kubernetes deployment](deployment-kubernetes.md).
+In the hosted setup there is no Caddy: a Cloudflare Tunnel and Coolify's
+proxy route to the API, and the dashboard is on Cloudflare Pages. See
+[Cloudflare Pages and Coolify](deployment-coolify.md).
 
 ## Request flow
 
@@ -351,22 +351,29 @@ A static React 19 app built with Vite (`apps/dashboard/`).
 
   Better Auth callbacks add `?token=` or `?error=` before the hash; the
   dashboard reads them from both places.
-- **Code splitting.** The entry bundle contains only the landing page and
-  the branding loader. The session module, the data providers (TanStack
-  Query), the dashboard, the docs pages and the sign-in pages are separate
-  chunks loaded with dynamic `import()` when first needed
-  (`apps/dashboard/src/main.tsx`).
-- **Branding at runtime.** Before the first render the app fetches
-  `/branding/branding.json` and writes it into CSS variables, the title and
-  the favicon. See [branding](branding.md).
+- **Code splitting.** The entry bundle contains only the landing page, the
+  branding loader and a plain `fetch` that asks whether there is a session.
+  The API and auth clients, the data providers (TanStack Query), each
+  dashboard page, each docs page and the sign-in pages are separate chunks
+  loaded with dynamic `import()` when first needed
+  (`apps/dashboard/src/main.tsx`, `dashboard-app.tsx`).
+- **Branding at runtime.** The app writes `/branding/branding.json` and
+  `GET /api/branding` into CSS variables, the title and the favicon. The last
+  result is kept in `localStorage`, so a return visit paints without waiting.
+  See [branding](branding.md).
+- **API outages.** No connection, a timeout, or a 5xx without the API's JSON
+  becomes an `ApiUnreachableError` (`src/api-error.ts`). It never signs anyone
+  out. At start the app shows a page that says so and tries again every 10
+  seconds; in the dashboard a banner does the same and refetches once `/live`
+  answers.
 - **API address.** `VITE_API_BASE_URL`, fixed at build time; `same-origin`
   uses the page's own origin ([configuration](configuration.md#dashboard-build)).
 - **Sessions.** Normally a Better Auth cookie (`credentials: "include"`). A
   user can also sign in with an API key or the service key, which is kept in
   `sessionStorage` and sent as a bearer token. The selected tenant slug is
   kept in `sessionStorage` and sent as `x-tenant-id`.
-- **Docs.** `apps/dashboard/src/docs-page.tsx` imports five Markdown files
-  from `docs/` at build time and renders them with `marked`. Links to other
+- **Docs.** `apps/dashboard/src/docs-page.tsx` bundles Markdown files from
+  `docs/` at build time, one chunk each, and renders them with `marked`. Links to other
   docs in that set stay in the app; links to other repository files go to
   `{footer.sourceUrl}/blob/main/<path>`.
 

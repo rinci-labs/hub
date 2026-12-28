@@ -419,14 +419,6 @@ export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-type HappyDomRequest = { url: string; method: string; text(): Promise<string> };
-type FetchInterceptor = {
-  beforeAsyncRequest?: (context: { request: HappyDomRequest; window: typeof window }) => Promise<unknown>;
-};
-type HappyDomWindow = typeof window & {
-  happyDOM?: { settings: { fetch: { interceptor: FetchInterceptor | null } } };
-};
-
 function parseBody(raw: string | null): unknown {
   if (!raw) return null;
   try {
@@ -439,11 +431,6 @@ function parseBody(raw: string | null): unknown {
 /**
  * Answer every HTTP request of one test from `handler`; unhandled requests get
  * a 404 and nothing reaches the network. Call `restore()` afterwards.
- *
- * Two doors are covered: `globalThis.fetch` (ky builds its client per call and
- * reads it then) and happy-dom's fetch interceptor, because the Better Auth
- * client keeps the `fetch` it saw when src/auth-client.ts was first imported,
- * which is happy-dom's own fetch.
  */
 export function stubFetch(handler: FetchHandler) {
   const original = globalThis.fetch;
@@ -463,29 +450,10 @@ export function stubFetch(handler: FetchHandler) {
     return answer({ method, url, body: parseBody(raw) });
   }) as typeof fetch;
 
-  const settings = (window as HappyDomWindow).happyDOM?.settings.fetch;
-  const previousInterceptor = settings?.interceptor ?? null;
-  if (settings) {
-    settings.interceptor = {
-      async beforeAsyncRequest({ request, window: frame }) {
-        const method = request.method.toUpperCase();
-        const raw = method === "GET" || method === "HEAD" ? null : await request.text();
-        const response = await answer({ method, url: request.url, body: parseBody(raw) });
-        const headers: Record<string, string> = {};
-        response.headers.forEach((value, name) => {
-          headers[name] = value;
-        });
-        // happy-dom only accepts its own Response class from an interceptor.
-        return new frame.Response(await response.text(), { status: response.status, headers });
-      },
-    };
-  }
-
   return {
     calls,
     restore: () => {
       globalThis.fetch = original;
-      if (settings) settings.interceptor = previousInterceptor;
     },
   };
 }

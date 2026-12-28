@@ -25,6 +25,7 @@ Hosted dashboard: https://in.rin.ci. Source: https://github.com/rinci-labs/hub.
 - [Self-hosting](https://github.com/rinci-labs/hub/blob/main/docs/self-hosting.md): Docker Compose install and operations
 - [Configuration](https://github.com/rinci-labs/hub/blob/main/docs/configuration.md): environment variables
 - [Branding](https://github.com/rinci-labs/hub/blob/main/docs/branding.md): runtime name, logo and colours
+- [Cloudflare Pages and Coolify](https://github.com/rinci-labs/hub/blob/main/docs/deployment-coolify.md): dashboard as a static site, API on a server with Coolify
 - [Kubernetes deployment](https://github.com/rinci-labs/hub/blob/main/docs/deployment-kubernetes.md): manifests in infra/
 
 ## Development

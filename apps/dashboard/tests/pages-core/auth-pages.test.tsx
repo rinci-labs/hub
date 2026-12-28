@@ -3,7 +3,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 
 import type { AuthResponse, AuthSession } from "@/api";
 import { InvitePage, ResetPasswordPage, SignInPage } from "@/dashboard/auth-pages";
-import { tenantKey, tokenKey } from "@/session";
+import { tenantKey } from "@/session";
+import { tokenKey } from "@/session-probe";
 import { makeAuthConfig } from "./auth-helpers";
 import { count, json, makeSession, renderPage, stubFetch, type FetchCall, type FetchHandler } from "./helpers";
 
@@ -74,6 +75,22 @@ describe("SignInPage", () => {
     expect(onLogin).not.toHaveBeenCalled();
     const signIn = calls.find((call) => path(call).endsWith("/sign-in/email"));
     expect(signIn?.body).toMatchObject({ email: "ada@acme.dev", password: "wrong-password" });
+  });
+
+  it("says that the API is not answering when sign-in gets no answer", async () => {
+    for (const outage of [
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      () => new Response("<html>error 1033</html>", { status: 530, headers: { "content-type": "text/html" } }),
+    ]) {
+      useFetch(outage);
+      const { user, unmount } = renderSignIn();
+      await user.type(screen.getByLabelText("Email"), "ada@acme.dev");
+      await user.type(screen.getByLabelText("Password"), "right-password");
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      expect(await screen.findByText(/is not answering. Try again in a moment/)).toBeTruthy();
+      unmount();
+      restoreFetch?.();
+    }
   });
 
   it("shows field errors for an invalid email and an empty password", async () => {

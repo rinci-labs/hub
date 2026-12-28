@@ -1,14 +1,10 @@
 import { api, toSession, type AuthSession } from "./api";
+import { ApiUnreachableError } from "./api-error";
 import { authClient } from "./auth-client";
+import { storedToken, tokenKey } from "./session-probe";
 
-/** API key or service key used to sign in (session storage only). */
-export const tokenKey = "rinci-hub-token";
 /** Tenant (slug) the dashboard last acted on. */
 export const tenantKey = "rinci-hub-tenant";
-
-export function storedToken(): string | null {
-  return sessionStorage.getItem(tokenKey);
-}
 
 export function rememberTenant(session: AuthSession): void {
   if (session.tenant) sessionStorage.setItem(tenantKey, session.tenant.slug);
@@ -32,28 +28,33 @@ export async function loadSession(
   try {
     return await load(tenant);
   } catch (error) {
-    if (!tenant) throw error;
+    if (!tenant || error instanceof ApiUnreachableError) throw error;
     sessionStorage.removeItem(tenantKey);
     return load(null);
   }
 }
 
-/** Session for a stored token, else for a Better Auth cookie session, else null. */
+/**
+ * Session for a stored token, else for the Better Auth cookie, else null.
+ * Call it once `hasSession()` says there is something to restore. Throws
+ * ApiUnreachableError when the API does not answer: an outage must not sign
+ * anyone out.
+ */
 export async function restoreSession(): Promise<AuthSession | null> {
   const token = storedToken();
   if (token) {
     try {
       return await loadSession(token);
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiUnreachableError) throw error;
       sessionStorage.removeItem(tokenKey);
       sessionStorage.removeItem(tenantKey);
     }
   }
-  const { data } = await authClient.getSession().catch(() => ({ data: null }));
-  if (!data) return null;
   try {
     return await loadSession(null);
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiUnreachableError) throw error;
     return null;
   }
 }

@@ -33,7 +33,7 @@ cp .env.selfhost.example .env   # set PUBLIC_URL, the four secrets and SMTP
 docker compose up -d            # pulls the images; dashboard and API on http://localhost:8080
 ```
 
-HTTPS, the first admin account, backups and upgrades: [self-hosting](docs/self-hosting.md). Kubernetes: [deployment-kubernetes](docs/deployment-kubernetes.md).
+HTTPS, the first admin account, backups and upgrades: [self-hosting](docs/self-hosting.md). Cloudflare Pages with Coolify: [deployment-coolify](docs/deployment-coolify.md). Kubernetes: [deployment-kubernetes](docs/deployment-kubernetes.md).
 
 ## Examples
 
@@ -80,6 +80,7 @@ All guides are in [`docs/`](docs/README.md).
 | [Branding](docs/branding.md) | Name, logo and colours for a self-hosted dashboard. |
 | [Architecture](docs/architecture.md) | How the API, worker, queue and database fit together. |
 | [Development](docs/development.md) | Local setup, tests and conventions. |
+| [Cloudflare Pages and Coolify](docs/deployment-coolify.md) | Dashboard as a static site, API on a server with Coolify. |
 | [Kubernetes deployment](docs/deployment-kubernetes.md) | The manifests in `infra/`. |
 
 The API also serves an OpenAPI description at `/openapi`.

@@ -1,4 +1,5 @@
-import ky, { HTTPError, type KyInstance } from "ky";
+import ky, { HTTPError, NetworkError, TimeoutError, type KyInstance } from "ky";
+import { ApiUnreachableError } from "./api-error";
 import { defaultApiBase } from "./config";
 
 export { defaultApiBase };
@@ -776,6 +777,8 @@ export class ApiClient {
                   }
                 })()
               : null;
+        // A 5xx without the API's JSON is the error page of a proxy or tunnel.
+        if (!body && error.response.status >= 500) throw new ApiUnreachableError(error);
         const message =
           body?.error?.message ??
           body?.message ??
@@ -783,6 +786,7 @@ export class ApiClient {
         const requestId = body?.requestId ?? error.response.headers.get("x-request-id");
         throw new Error(requestId ? `${message} (request ${requestId})` : message);
       }
+      if (error instanceof NetworkError || error instanceof TimeoutError) throw new ApiUnreachableError(error);
       throw error;
     }
   }

@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Run once to bootstrap the cluster for GitOps CD.
-# Requirements: kubectl, kubeseal, gh CLI, openssl
+# Requirements: kubectl, kubeseal, openssl
 set -euo pipefail
 
 NAMESPACE=hub
-REPO=kita-studio/hub
 
 echo "==> Installing Sealed Secrets controller..."
 kubectl apply -f https://github.com/bitnami-labs/sealed-secrets/releases/latest/download/controller.yaml
@@ -44,12 +43,5 @@ kubectl create secret generic api-secret -n $NAMESPACE \
 echo "==> Applying sealed secret..."
 kubectl apply -f infra/kubernetes/hub/api-sealed-secret.yaml
 
-echo "==> Encoding kubeconfig for GitHub Actions..."
-KUBECONFIG_B64=$(cat ~/.kube/config | base64 -w 0)
-
-echo "==> Setting GitHub Actions secrets..."
-gh secret set KUBECONFIG --body "${KUBECONFIG_B64}" --repo "${REPO}"
-
 echo ""
-echo "Done. Commit infra/kubernetes/hub/api-sealed-secret.yaml and push."
-echo "First deploy: push any change to apps/api/ on main branch."
+echo "Done. Commit infra/kubernetes/hub/api-sealed-secret.yaml and push; Flux applies it."

@@ -7,7 +7,9 @@ The files involved are `compose.yaml`, `compose.tls.yaml`,
 `apps/api` and `apps/dashboard`.
 
 Every setting is listed in the [configuration reference](configuration.md).
-For Kubernetes, see [Kubernetes deployment](deployment-kubernetes.md). Facts
+For the dashboard on Cloudflare Pages and the API with Coolify, see
+[Cloudflare Pages and Coolify](deployment-coolify.md); for Kubernetes, see
+[Kubernetes deployment](deployment-kubernetes.md). Facts
 this page could not confirm from the repository are marked
 `[unverified: ...]`.
 
@@ -360,8 +362,8 @@ A platform admin can act on every tenant and change platform settings
 platform's email and AI providers, sign-in settings).
 
 **In the browser (default).** While the install has no accounts, the site
-shows "Create the admin account" instead of the normal sign-in page
-[unverified: the page text is being built]. The system user behind
+shows "Create the admin account" instead of the normal sign-in page ("Create
+the first account" with `AUTH_FIRST_USER_ADMIN=false`). The system user behind
 `SERVICE_KEY` does not count as an account. With `AUTH_FIRST_USER_ADMIN=true`
 (the default), the first account becomes a platform admin and its email
 counts as verified. It can be created even when sign-up is closed. After that

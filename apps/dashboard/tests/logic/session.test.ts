@@ -6,10 +6,10 @@ import {
   rememberTenant,
   restoreSession,
   signOut,
-  storedToken,
   tenantKey,
-  tokenKey,
 } from "@/session";
+import { ApiUnreachableError } from "@/api-error";
+import { hasSession, storedToken, tokenKey } from "@/session-probe";
 import { json, stubFetch, type Captured, type FetchStub } from "./fetch-stub";
 
 const apiBase = defaultApiBase.replace(/\/$/, "");
@@ -22,57 +22,18 @@ const me = (tenant: string | null): AuthResponse => ({
   platformAdmin: false,
 });
 
-/*
- * Two fetches are in play: the API client (ky) calls globalThis.fetch per
- * request, which stubFetch replaces; the Better Auth client captured happy-dom's
- * fetch when it was created, so its calls are caught with happy-dom's fetch
- * interceptor instead. Both feed the same handler and the same call list, and
- * nothing reaches the network.
- */
-type HappyDomSettings = { fetch: { interceptor: unknown } };
-const happyDomSettings = (window as unknown as { happyDOM: { settings: HappyDomSettings } }).happyDOM.settings;
-const savedInterceptor = happyDomSettings.fetch.interceptor;
-
 let stub: FetchStub | undefined;
 afterEach(() => {
   stub?.restore();
   stub = undefined;
-  happyDomSettings.fetch.interceptor = savedInterceptor;
 });
 
 type Route = (call: Captured) => Response | Promise<Response> | undefined;
 
-type HappyDomRequest = { url: string; method: string; headers: Headers; signal: AbortSignal; text(): Promise<string> };
-type HappyDomWindow = { Response: typeof Response };
-
 /** Answer /auth/me and the Better Auth identity routes; anything else is a 599. */
 function server(route: Route): Captured[] {
-  const answer = async (call: Captured) => (await route(call)) ?? new Response("unexpected", { status: 599 });
-  stub = stubFetch(answer);
-  const calls = stub.calls;
-  happyDomSettings.fetch.interceptor = {
-    async beforeAsyncRequest({ request, window }: { request: HappyDomRequest; window: HappyDomWindow }) {
-      const text = await request.text().catch(() => "");
-      const call: Captured = {
-        url: request.url,
-        method: request.method,
-        headers: new Headers([...(request.headers as unknown as Iterable<[string, string]>)]),
-        body: text === "" ? null : text,
-        init: undefined,
-        signal: request.signal ?? null,
-        cache: undefined,
-        credentials: undefined,
-      };
-      calls.push(call);
-      const response = await answer(call);
-      return new window.Response(await response.text(), {
-        status: response.status,
-        statusText: response.statusText,
-        headers: [...(response.headers as unknown as Iterable<[string, string]>)],
-      });
-    },
-  };
-  return calls;
+  stub = stubFetch(async (call) => (await route(call)) ?? new Response("unexpected", { status: 599 }));
+  return stub.calls;
 }
 
 const isMe = (call: Captured) => call.url === meUrl;
@@ -190,24 +151,16 @@ describe("restoreSession", () => {
     sessionStorage.setItem(tokenKey, "expired");
     sessionStorage.setItem(tenantKey, "acme");
     const calls = server((call) => {
-      if (isMe(call) && call.headers.has("authorization")) return json({ message: "expired" }, { status: 401 });
-      if (isIdentity(call, "get-session")) return json(null);
-      return undefined;
+      return isMe(call) ? json({ message: "expired" }, { status: 401 }) : undefined;
     });
     expect(await restoreSession()).toBeNull();
     expect(sessionStorage.getItem(tokenKey)).toBeNull();
     expect(sessionStorage.getItem(tenantKey)).toBeNull();
-    expect(calls.some((call) => isIdentity(call, "get-session"))).toBe(true);
+    expect(calls.at(-1)!.headers.has("authorization")).toBe(false);
   });
 
-  it("loads /auth/me with the cookie when Better Auth has a session", async () => {
-    const calls = server((call) => {
-      if (isIdentity(call, "get-session")) {
-        return json({ session: { id: "s1", userId: "u1", expiresAt: "2099-01-01T00:00:00.000Z" }, user: { id: "u1", email: "a@example.com" } });
-      }
-      if (isMe(call)) return json(me("acme"));
-      return undefined;
-    });
+  it("loads /auth/me with the cookie when there is no token", async () => {
+    const calls = server((call) => (isMe(call) ? json(me("acme")) : undefined));
     const session = await restoreSession();
     expect(session?.token).toBe("");
     expect(session?.user.id).toBe("u1");
@@ -216,24 +169,58 @@ describe("restoreSession", () => {
     expect(meCall?.credentials).toBe("include");
   });
 
-  it("is null when Better Auth has no session", async () => {
-    const calls = server((call) => (isIdentity(call, "get-session") ? json(null) : undefined));
+  it("is null when /auth/me refuses the cookie", async () => {
+    server((call) => (isMe(call) ? json({ message: "no" }, { status: 401 }) : undefined));
     expect(await restoreSession()).toBeNull();
-    expect(calls.some(isMe)).toBe(false);
   });
 
-  it("is null when Better Auth cannot be reached", async () => {
+  it("keeps the token and the tenant when the API is unreachable", async () => {
+    sessionStorage.setItem(tokenKey, "tok");
+    sessionStorage.setItem(tenantKey, "acme");
+    // What Cloudflare answers for a tunnel without an origin.
+    server(() => new Response("<html>error 1033</html>", { status: 530, headers: { "content-type": "text/html" } }));
+    await expect(restoreSession()).rejects.toBeInstanceOf(ApiUnreachableError);
+    expect(sessionStorage.getItem(tokenKey)).toBe("tok");
+    expect(sessionStorage.getItem(tenantKey)).toBe("acme");
+  });
+});
+
+describe("hasSession", () => {
+  it("is true for a stored token without asking the API", async () => {
+    sessionStorage.setItem(tokenKey, "tok");
+    const calls = server(() => undefined);
+    expect(await hasSession()).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("asks Better Auth about the cookie", async () => {
+    let session: unknown = { session: { id: "s1" }, user: { id: "u1" } };
+    const calls = server((call) => (isIdentity(call, "get-session") ? json(session) : undefined));
+    expect(await hasSession()).toBe(true);
+    expect(calls[0]!.credentials).toBe("include");
+    session = null;
+    expect(await hasSession()).toBe(false);
+  });
+
+  it("is false when the API refuses to say", async () => {
+    server(() => json({ message: "Too many requests" }, { status: 429 }));
+    expect(await hasSession()).toBe(false);
+  });
+
+  it("throws ApiUnreachableError on a network error, a timeout and a 5xx", async () => {
     server(() => Promise.reject(new TypeError("Failed to fetch")));
-    expect(await restoreSession()).toBeNull();
-  });
-
-  it("is null when the cookie session exists but /auth/me fails", async () => {
-    server((call) => {
-      if (isIdentity(call, "get-session")) return json({ session: { id: "s1" }, user: { id: "u1" } });
-      if (isMe(call)) return json({ message: "no" }, { status: 401 });
-      return undefined;
-    });
-    expect(await restoreSession()).toBeNull();
+    await expect(hasSession()).rejects.toBeInstanceOf(ApiUnreachableError);
+    stub?.restore();
+    server(
+      (call) =>
+        new Promise<Response>((_resolve, reject) => {
+          call.signal?.addEventListener("abort", () => reject(call.signal?.reason));
+        }),
+    );
+    await expect(hasSession(20)).rejects.toBeInstanceOf(ApiUnreachableError);
+    stub?.restore();
+    server(() => new Response("bad gateway", { status: 502 }));
+    await expect(hasSession()).rejects.toBeInstanceOf(ApiUnreachableError);
   });
 });
 

@@ -64,7 +64,7 @@ describe("Landing", () => {
   it("switches the API example tabs by click and arrow keys", async () => {
     const user = userEvent.setup({ delay: null });
     render(<Landing />);
-    const tablist = screen.getByRole("tablist", { name: "API examples" });
+    const tablist = await screen.findByRole("tablist", { name: "API examples" });
     const tabs = within(tablist).getAllByRole("tab");
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Email", "AI", "Workflows"]);
     const panel = screen.getByRole("tabpanel");
@@ -91,7 +91,9 @@ describe("Landing", () => {
   it("points curl at the configured API base, not hub.rin.ci", async () => {
     const user = userEvent.setup({ delay: null });
     render(<Landing />);
-    expect(screen.getByRole("tabpanel").textContent).toContain(`curl ${apiOrigin}/api/emails`);
+    // The first example is readable before the tabs have loaded.
+    expect(document.body.textContent).toContain(`curl ${apiOrigin}/api/emails`);
+    expect((await screen.findByRole("tabpanel")).textContent).toContain(`curl ${apiOrigin}/api/emails`);
     for (const tab of within(screen.getByRole("tablist", { name: "API examples" })).getAllByRole("tab")) {
       await user.click(tab);
       expect(screen.getByRole("tabpanel").textContent).toContain(`curl ${apiOrigin}/api/`);

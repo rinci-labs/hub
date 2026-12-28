@@ -12,7 +12,7 @@ import type { ReactElement } from "react";
 import type { AuthResponse } from "@/api";
 import type { AuthConfig } from "@/auth-config";
 import { applyBranding, defaultBranding, landingEnabledByDefault, parseBranding } from "@/branding";
-import { tokenKey } from "@/session";
+import { tokenKey } from "@/session-probe";
 import { makeAuthConfig } from "./auth-helpers";
 import { json, stubFetch, type FetchCall, type FetchHandler } from "./helpers";
 
@@ -185,6 +185,28 @@ describe("main.tsx routing", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
   });
 
+  it("says that the API is not answering instead of asking to sign in, and recovers", async () => {
+    let down = true;
+    const outage = () => new Response("<html>error 1033</html>", { status: 530, headers: { "content-type": "text/html" } });
+    const { user } = renderApp("#/overview", { signedIn: true, extra: () => (down ? outage() : undefined) });
+    // Reads are retried for about three seconds first.
+    expect(await screen.findByRole("heading", { level: 1, name: "The API is not answering" }, { timeout: 8000 })).toBeTruthy();
+    expect(sessionStorage.getItem(tokenKey)).toBe("hub_stored_token_123");
+    expect(screen.queryAllByRole("region", { name: "Sign in" }).length).toBe(0);
+
+    down = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("navigation", { name: "Dashboard" })).toBeTruthy();
+  }, 15_000);
+
+  it("keeps the landing page up while the API is not answering", async () => {
+    const { calls } = renderApp("", { extra: () => new Response("bad gateway", { status: 502 }) });
+    await waitFor(() => expect(calls.some((call) => path(call).endsWith("/get-session"))).toBe(true));
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    window.location.hash = "#/sign-in";
+    expect(await screen.findByRole("heading", { level: 1, name: "The API is not answering" })).toBeTruthy();
+  });
+
   it("signs out to the sign-in page", async () => {
     const { user, calls } = renderApp("#/settings", { signedIn: true });
     await screen.findByRole("navigation", { name: "Dashboard" });
@@ -229,7 +251,7 @@ describe("main.tsx routing", () => {
     first.unmount();
 
     renderApp("#/sign-in", { authConfig: config });
-    expect(await screen.findByRole("heading", { level: 1, name: "Create the admin account" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Create the first account" })).toBeTruthy();
   });
 
   it("opens the dashboard after creating the first account", async () => {
@@ -249,7 +271,7 @@ describe("main.tsx routing", () => {
         return undefined;
       },
     });
-    await screen.findByRole("heading", { level: 1, name: "Create the admin account" });
+    await screen.findByRole("heading", { level: 1, name: "Create the first account" });
     await user.type(screen.getByLabelText("Name"), "Ada");
     await user.type(screen.getByLabelText("Email"), "ada@acme.dev");
     await user.type(screen.getByLabelText("Password"), "a-long-password");

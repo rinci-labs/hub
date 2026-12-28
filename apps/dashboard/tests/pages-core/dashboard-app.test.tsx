@@ -11,6 +11,7 @@ import {
   type ProviderStatus,
   type UsageEvent,
 } from "@/api";
+import { ApiUnreachableError } from "@/api-error";
 import { Dashboard } from "@/dashboard-app";
 import {
   count,
@@ -318,6 +319,48 @@ describe("Dashboard shell", () => {
       },
     });
     expect(await screen.findByText("Logs are unavailable")).toBeTruthy();
+    // An empty list would read as "nothing happened".
+    expect(count(screen.queryByRole("heading", { name: "System logs" }))).toBe(0);
+  });
+
+  it("does not carry a query error over to another page", async () => {
+    renderDashboard({
+      hash: "#/logs",
+      api: {
+        logs: async () => {
+          throw new Error("Logs are unavailable");
+        },
+      },
+    });
+    await screen.findByText("Logs are unavailable");
+    window.location.hash = "#/emails";
+    expect(await screen.findByText("No emails yet")).toBeTruthy();
+    expect(count(screen.queryByText("Logs are unavailable"))).toBe(0);
+  });
+
+  it("says when the API stops answering and clears it once it is back", async () => {
+    let down = true;
+    const { user } = renderDashboard({
+      hash: "#/logs",
+      api: {
+        logs: async () => {
+          if (down) throw new ApiUnreachableError();
+          return { logs: [makeLog()] };
+        },
+      },
+    });
+    expect(await screen.findByText(/This page cannot be shown right now/)).toBeTruthy();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    down = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findAllByText("Worker started")).length).toBeGreaterThan(0);
+    await waitFor(() => expect(count(screen.queryByText(/is not answering/))).toBe(0));
+
+    // With data on screen, a new outage keeps it and says it may be old.
+    down = true;
+    await user.click(screen.getByRole("button", { name: "Refresh dashboard" }));
+    expect(await screen.findByText(/What you see may be out of date/)).toBeTruthy();
+    expect(screen.getAllByText("Worker started").length).toBeGreaterThan(0);
   });
 });
 

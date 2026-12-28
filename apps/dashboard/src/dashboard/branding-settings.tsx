@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ImageUpIcon } from "lucide-react";
 
 import type { ApiClient, BrandingOverrides } from "@/api";
-import { brandingFileSource, mergeBrandingSources, parseBranding, type Branding } from "@/branding";
+import { brandingFileSource, forgetBranding, mergeBrandingSources, parseBranding, type Branding } from "@/branding";
 import { FormField, FormRow, SectionCard, useConfirm } from "@/components/kit";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -242,6 +242,8 @@ export function BrandingSettings({
     mutationFn: (value: BrandingOverrides) => client.updateBrandingSettings(cleanBranding(value)),
     onSuccess: (next) => {
       queryClient.setQueryData(queryKey, next);
+      // The reload must not start with the look from before this change.
+      forgetBranding();
       setSaved(true);
       onApplied();
     },

@@ -1,0 +1,105 @@
+# Rinci Hub API for https://hub.rin.ci, run by Coolify. The dashboard is on
+# Cloudflare Pages (https://in.rin.ci). Setup: docs/deployment-coolify.md
+#
+# Coolify creates one variable for every ${NAME} below and generates the
+# SERVICE_PASSWORD_64_* secrets once. TLS ends at Cloudflare; the tunnel leads
+# to Coolify's proxy, so no port is published on the host.
+x-env: &env
+  NODE_ENV: production
+  DATABASE_URL: postgres://hub:${SERVICE_PASSWORD_64_POSTGRES}@postgres:5432/hub
+  # Valkey speaks the Redis protocol, so the URL scheme and variable name stay.
+  REDIS_URL: redis://valkey:6379
+  # Keep these stable: a new TENANT_SECRET_KEY makes stored provider keys
+  # unreadable, a new BETTER_AUTH_SECRET signs everyone out.
+  SERVICE_KEY: ${SERVICE_PASSWORD_64_HUBKEY}
+  BETTER_AUTH_SECRET: ${SERVICE_PASSWORD_64_AUTH}
+  TENANT_SECRET_KEY: ${SERVICE_PASSWORD_64_TENANT}
+  BETTER_AUTH_URL: https://hub.rin.ci
+  DASHBOARD_URL: https://in.rin.ci
+  AUTH_TRUSTED_ORIGINS: https://in.rin.ci
+  AUTH_COOKIE_DOMAIN: rin.ci
+  # The API is public from its first start: admins are made with promote-admin.
+  AUTH_FIRST_USER_ADMIN: "false"
+  AUTH_DISABLE_SIGNUP: ${AUTH_DISABLE_SIGNUP:-true}
+  APP_NAME: Rinci Hub
+  EMAIL_PROVIDER_ORDER: smtp
+  SMTP_HOST: ${SMTP_HOST:-email-smtp.ap-southeast-1.amazonaws.com}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  # Amazon SES SMTP credentials. While the password is empty, no email is sent.
+  SMTP_DEFAULT_USER: ${SMTP_DEFAULT_USER:-belum-diisi}
+  SMTP_DEFAULT_PASS: ${SMTP_DEFAULT_PASS:-}
+  SMTP_DEFAULT_FROM: ${SMTP_DEFAULT_FROM:-hub@mail.rin.ci}
+  EMAIL_RATE_LIMIT_PER_SECOND: ${EMAIL_RATE_LIMIT_PER_SECOND:-5}
+
+x-hub: &hub
+  image: ghcr.io/rinci-labs/hub-api:${HUB_VERSION:-0.6.1}
+  environment: *env
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hub
+      # Applied only when the volume is first created.
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_POSTGRES}
+      POSTGRES_DB: hub
+    volumes: ["hub-postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    # Queues and schedules survive restarts, and are never evicted.
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "noeviction"]
+    volumes: ["hub-valkey:/data"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Applies database migrations, then exits. Coolify leaves services with
+  # restart "no" out of the health of the stack.
+  migrate:
+    <<: *hub
+    command: ["bun", "run", "src/db/migrate.ts"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    <<: *hub
+    command: ["bun", "run", "src/index.ts"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3000/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 512m
+
+  worker:
+    <<: *hub
+    command: ["bun", "run", "src/infra/worker.ts"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # On SIGTERM the worker finishes its running jobs. Docker's default of 10
+    # seconds would kill it mid-job, and the job would run a second time.
+    stop_grace_period: 60s
+    mem_limit: 512m
+
+volumes:
+  hub-postgres:
+  hub-valkey:

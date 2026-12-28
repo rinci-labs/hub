@@ -68,33 +68,17 @@ export function fakeTurnstile() {
   };
 }
 
-type HappyDomRequest = { url: string; headers: Headers };
-type Interceptor = { beforeAsyncRequest?: (context: { request: HappyDomRequest }) => Promise<unknown> };
-type HappyDomWindow = typeof window & { happyDOM?: { settings: { fetch: { interceptor: Interceptor | null } } } };
-
-/**
- * `stubFetch` from ./helpers, plus the headers of every request in
- * `headersFor(pathSuffix)`. Better Auth calls go through happy-dom's fetch
- * interceptor, so that is where the headers are read.
- */
+/** `stubFetch` from ./helpers, plus the headers of every request in `headersFor(pathSuffix)`. */
 export function stubFetchWithHeaders(handler: FetchHandler) {
   const stub = stubFetch(handler);
   const seen: Array<{ url: string; headers: Record<string, string> }> = [];
-  const settings = (window as HappyDomWindow).happyDOM?.settings.fetch;
-  const inner = settings?.interceptor;
-  if (settings && inner?.beforeAsyncRequest) {
-    const next = inner.beforeAsyncRequest;
-    settings.interceptor = {
-      beforeAsyncRequest: async (context) => {
-        const headers: Record<string, string> = {};
-        context.request.headers.forEach((value, name) => {
-          headers[name.toLowerCase()] = value;
-        });
-        seen.push({ url: context.request.url, headers });
-        return next(context);
-      },
-    };
-  }
+  const answer = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : null;
+    const headers = new Headers(init?.headers ?? request?.headers);
+    seen.push({ url: request ? request.url : String(input), headers: Object.fromEntries(headers.entries()) });
+    return answer(input, init);
+  }) as typeof fetch;
   return {
     calls: stub.calls,
     restore: stub.restore,

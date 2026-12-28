@@ -7,7 +7,9 @@ Every setting Rinci Hub reads, in one place. The source of truth is
 code disagree, the code wins.
 
 Related pages: [self-hosting](self-hosting.md), [branding](branding.md),
-[architecture](architecture.md), [Kubernetes deployment](deployment-kubernetes.md).
+[architecture](architecture.md),
+[Cloudflare Pages and Coolify](deployment-coolify.md),
+[Kubernetes deployment](deployment-kubernetes.md).
 
 ## How settings are read
 
@@ -75,7 +77,7 @@ a Postgres advisory lock, so parallel runs wait for each other.
 | `REDIS_URL` | No (but needed for queues) | `redis://localhost:6379` | `redis://` or `rediss://` (TLS) URL, with optional `:password@` | Queues (BullMQ), job schedulers, rate-limit counters and the runtime email routing. `rediss://` enables TLS with the host name as SNI and forces IPv4. | api, worker, migrate |
 
 Any server that speaks the Redis protocol works. Compose uses Valkey 8; the
-hosted Kubernetes setup uses Dragonfly. Queue names are wrapped in braces
+Kubernetes manifests use Dragonfly. Queue names are wrapped in braces
 (`{email}`, `{task}`, `{workflow}`) so each queue stays in one Redis Cluster
 hash slot.
 
