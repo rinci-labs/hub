@@ -4,6 +4,8 @@ import * as brandingModule from "@/branding";
 import {
   applyBranding,
   brandingFileSource,
+  cachedBranding,
+  forgetBranding,
   defaultBranding,
   isDefaultBrand,
   loadBranding,
@@ -333,8 +335,10 @@ describe("applyBranding", () => {
     return link;
   }
 
-  it("writes each brand colour to its CSS variable and leaves missing ones alone", () => {
+  it("writes each brand colour to its CSS variable and removes missing ones", () => {
+    applyBranding(parseBranding({ colors: { paper: "#ffffff" }, corners: "sharp" }), root);
     applyBranding(parseBranding({ colors: { ink: "#010101", ink2: "#020202", signal: "rgb(1, 2, 3)" } }), root);
+    expect(root.style.getPropertyValue("--rinci-radius-lg")).toBe("");
     expect(root.style.getPropertyValue("--rinci-ink")).toBe("#010101");
     expect(root.style.getPropertyValue("--rinci-ink-2")).toBe("#020202");
     expect(root.style.getPropertyValue("--rinci-signal")).toBe("rgb(1, 2, 3)");
@@ -560,8 +564,25 @@ describe("loadBranding with the API", () => {
     );
     expect((await loadBranding(1500, "https://hub.example.com")).name).toBe("Mulfu");
     stub.restore();
+    forgetBranding();
     stub = stubFetch(() => new Response("down", { status: 503, headers: { "content-type": "text/plain" } }));
     expect(await loadBranding(1500, "https://hub.example.com")).toBe(defaultBranding);
+    expect(cachedBranding()).toBeNull();
+  });
+
+  it("keeps the look of the last visit while the API is down, and follows it once it answers", async () => {
+    let answer = () => json({ branding: { name: "Mulfu" } });
+    stub = stubFetch((call) => (call.url.endsWith("/api/branding") ? answer() : new Response("nope", { status: 404 })));
+    expect(cachedBranding()).toBeNull();
+    await loadBranding(1500, "https://hub.example.com");
+    expect(cachedBranding()?.name).toBe("Mulfu");
+
+    answer = () => new Response("down", { status: 530, headers: { "content-type": "text/html" } });
+    expect((await loadBranding(1500, "https://hub.example.com")).name).toBe("Mulfu");
+
+    answer = () => json({ branding: {} });
+    expect(await loadBranding(1500, "https://hub.example.com")).toBe(defaultBranding);
+    expect(cachedBranding()).toBe(defaultBranding);
   });
 
   it("merges nested groups and only accepts image data URLs", () => {

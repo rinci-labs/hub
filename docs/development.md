@@ -389,9 +389,9 @@ request template in `.github/pull_request_template.md`. In short:
 - Never commit secrets, real `.env` files or your `branding/` files.
 - You must be able to explain every line you submit.
 
-Merging to `main` matters beyond CI: changes under `apps/api/`,
-`packages/api-client/`, `bun.lock` or `infra/` start the hosted deploy
-([Kubernetes deployment](deployment-kubernetes.md#the-deploy-workflow)).
+Merging to `main` matters beyond CI: it publishes the `:main` images and, when
+the deploy webhook is set up, asks the hosted server to pull its images again
+([Deploy from GitHub Actions](deployment-coolify.md#deploy-from-github-actions-optional)).
 
 The project is licensed AGPL-3.0-only; contributions are accepted under the
 same licence.

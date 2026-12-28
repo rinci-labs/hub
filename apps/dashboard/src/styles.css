@@ -20,6 +20,7 @@
      ones, light themes included. */
   --hub-surface: color-mix(in oklab, var(--rinci-ink) 93%, var(--rinci-paper));
   --hub-input: color-mix(in oklab, var(--rinci-ink) 82%, var(--rinci-paper));
+  --hub-panel-shadow: rgb(0 0 0 / 0.9);
   /* Readability: the brand's faint grey is 3.4:1 on ink, too low for the
      small labels a dashboard is full of. This one is 5:1 (WCAG AA). Both
      overrides can go once the brand release with rinci-labs/brand#1 is in. */
@@ -266,8 +267,13 @@ textarea:-webkit-autofill {
   transition: background-color 0s 600000s;
 }
 
-/* Light branding scheme: the same eight hues stepped for a light surface. */
+/* Light branding scheme. */
 :root[data-scheme="light"] {
+  /* The dark steps are about 2.5:1 on white; these are above 5:1 (WCAG AA). */
+  --destructive: #b42318;
+  --warning: #8a5a00;
+  --hub-panel-shadow: rgb(0 0 0 / 0.3);
+  /* The same eight hues stepped for a light surface. */
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;

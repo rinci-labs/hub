@@ -77,7 +77,7 @@ export const defaultBranding: Branding = {
   },
 };
 
-/** The active branding. Replaced once by loadBranding() before the first render. */
+/** The active branding. Replaced by applyBranding(). */
 export let branding: Branding = defaultBranding;
 
 /** True while the install uses the stock RINCI identity (pixel logo, wordmark). */
@@ -184,12 +184,16 @@ export function parseBranding(raw: unknown): Branding {
 /** Write the branding into CSS variables, the tab title and the favicon. */
 export function applyBranding(next: Branding, root: HTMLElement = document.documentElement): void {
   branding = next;
+  // Unset values are removed: a refresh may replace the look of the last visit.
   for (const [key, variable] of Object.entries(COLOR_VARS) as Array<[BrandColor, string]>) {
     const color = next.colors[key];
     if (color) root.style.setProperty(variable, color);
+    else root.style.removeProperty(variable);
   }
-  for (const [size, value] of Object.entries(CORNERS[next.corners])) {
-    root.style.setProperty(`--rinci-radius-${size}`, value);
+  for (const size of Object.keys(CORNERS.round)) {
+    const value = CORNERS[next.corners][size];
+    if (value) root.style.setProperty(`--rinci-radius-${size}`, value);
+    else root.style.removeProperty(`--rinci-radius-${size}`);
   }
   root.style.colorScheme = next.scheme;
   // Chart series colours have a light and a dark set (styles.css).
@@ -238,20 +242,66 @@ async function fetchJsonObject(url: string, timeoutMs: number): Promise<Record<s
   }
 }
 
+/** The two sources as last loaded, kept so the next visit paints without waiting for them. */
+const cacheKey = "rinci-hub-branding";
+
+type BrandingSources = { file: Record<string, unknown>; stored: Record<string, unknown> };
+
+function readCache(): BrandingSources | null {
+  try {
+    const raw = localStorage.getItem(cacheKey);
+    if (!raw) return null;
+    const cached = asObject(JSON.parse(raw));
+    return { file: asObject(cached.file), stored: asObject(cached.stored) };
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(sources: BrandingSources): void {
+  try {
+    localStorage.setItem(cacheKey, JSON.stringify(sources));
+  } catch {
+    // Storage is off or full (uploaded images are data URLs): load it each visit.
+    forgetBranding();
+  }
+}
+
+/** Make the next visit wait for the current branding, after it was changed. */
+export function forgetBranding(): void {
+  try {
+    localStorage.removeItem(cacheKey);
+  } catch {
+    // Storage is off, so nothing was kept.
+  }
+}
+
+function fromSources({ file, stored }: BrandingSources): Branding {
+  fileSource = file;
+  if (Object.keys(file).length === 0 && Object.keys(stored).length === 0) return defaultBranding;
+  return parseBranding(mergeBrandingSources(file, stored));
+}
+
+/** The branding of the last visit in this browser, or null on a first visit. */
+export function cachedBranding(): Branding | null {
+  const cached = readCache();
+  return cached && fromSources(cached);
+}
+
 /**
  * Load the branding: /branding/branding.json from the dashboard's own origin
  * and, when `apiBase` is given, what an admin set in Settings > Branding
  * (GET /api/branding), which wins field by field. Both are fetched at once.
  * A missing file, an HTML fallback page, bad JSON or a slow answer all mean
- * "use the defaults": branding must never stop the app from starting.
+ * "use the defaults": branding must never stop the app from starting. While
+ * the API does not answer, what it said on the last visit still counts.
  */
 export async function loadBranding(timeoutMs = 1500, apiBase: string | null = null): Promise<Branding> {
   const [file, api] = await Promise.all([
     fetchJsonObject("/branding/branding.json", timeoutMs),
     apiBase ? fetchJsonObject(`${apiBase.replace(/\/+$/, "")}/api/branding`, timeoutMs) : Promise.resolve(undefined),
   ]);
-  fileSource = file ?? {};
-  const stored = asObject(api?.branding);
-  if (!file && Object.keys(stored).length === 0) return defaultBranding;
-  return parseBranding(mergeBrandingSources(fileSource, stored));
+  const sources = { file: file ?? {}, stored: asObject(api ? api.branding : readCache()?.stored) };
+  if (api) writeCache(sources);
+  return fromSources(sources);
 }

@@ -52,11 +52,12 @@ Rinci Hub is a self-hostable, multi-tenant API (email, AI gateway, service gatew
 | `packages/api-client/` | `createRinciApiClient` (Eden treaty over the API's `App` type) and helpers. |
 | `docs/` | User and operator guides; index in `docs/README.md`. `docs/superpowers/` holds older design notes. |
 | `deploy/Caddyfile` | Reverse proxy in the self-hosted `web` image: dashboard at `/`, API paths proxied, `/branding/*` served from disk. |
+| `deploy/coolify.compose.yaml` | The hosted API stack in Coolify (`docs/deployment-coolify.md`). |
 | `branding/` | `branding.example.json`; real `branding.json` and logos are gitignored. |
 | `compose.yaml`, `compose.tls.yaml`, `.env.selfhost.example` | Self-hosted stack. |
 | `infra/` | Kubernetes manifests (`kubernetes/hub`, `mail`, `gateway`, `cloudflare`), Flux (`flux/`), `scripts/bootstrap.sh`. |
 | `.github/workflows/release.yml` | Builds `ghcr.io/rinci-labs/hub-api` and `hub-web` (amd64 + arm64, SBOM, provenance, attestation). Pull requests build only; `main` pushes `:main` and `:sha-<commit>`; tags `v1.2.3` push `:1.2.3`, `:1.2` and `:latest`. |
-| `.github/workflows/deploy-api.yaml` | Rolls the hosted cluster onto the image a successful release run on `main` built (after verifying its attestation), or a tag chosen by hand. Builds nothing. |
+| `.github/workflows/deploy-api.yaml` | Calls Coolify's deploy webhook after a successful release run, or by hand; does nothing without the `COOLIFY_DEPLOY_WEBHOOK` secret. Builds nothing. |
 | `.github/workflows/ci.yml` | Typecheck, lint, tests and the dashboard build for the API and the dashboard, on every pull request and push to `main`. |
 | `.agents/skills/`, `skills-lock.json` | Agent skills installed for this repo (see below). |
 
@@ -126,7 +127,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)":/repo -w /repo \
 - Create and edit forms go in `FormModal` with `FormField`/`FormRow`. Destructive actions go through `useConfirm()`. Lists use `ResourceTable` with `RowAction`s. All from `@/components/kit`.
 - A list's search and filters go in `TableFilters` (kit), above its `ResourceTable`: search, one dashed filter button per filter (single choice, first option means unfiltered), Reset. It follows the Rinci UI data table toolbar (ui.rin.ci, Table). Headline numbers use `StatTile`/`StatGrid`; charts use `components/kit/charts.tsx`, imported only from lazily loaded modules so recharts stays out of the main bundle.
 - Tables and dense layouts respond to their container, not the viewport: use Tailwind container queries (`@container/rt` with `@2xl/rt:` variants in `resource-table.tsx`) rather than `md:`/`lg:` breakpoints, because the content width depends on the sidebar.
-- Routing is hash based. Add page ids to `dashboardPageIds` in `src/paths.ts`, describe the page in `src/dashboard/routes.ts`, and render it from `renderPage()` in `src/dashboard-app.tsx`. Other routes (`#/sign-in`, `#/docs`, `#/invite/<id>`) are constants in `paths.ts`.
+- Routing is hash based. Add page ids to `dashboardPageIds` in `src/paths.ts`, describe the page in `src/dashboard/routes.ts`, and render it from `renderPage()` in `src/dashboard-app.tsx`, loaded with `lazy()` so that opening one page does not download the others. Other routes (`#/sign-in`, `#/docs`, `#/invite/<id>`) are constants in `paths.ts`.
 - Never hard-code the product name, logo or colours: read them from `branding` (`src/branding.ts`) so self-hosted branding works without a rebuild.
 - Server state goes through TanStack Query with keys that include the session `cacheKey`.
 

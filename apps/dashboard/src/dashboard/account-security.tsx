@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, CopyIcon, DownloadIcon, KeyRoundIcon } from "lucide-react";
-import QRCode from "qrcode";
 
 import type { ApiClient, AuthSession } from "@/api";
 import { authClient, authErrorMessage } from "@/auth-client";
@@ -164,6 +163,8 @@ function AccountSecurityCard({
       if (purpose === "enable") {
         const { data, error: failure } = await authClient.twoFactor.enable({ password, method: "totp" });
         if (failure || !data || !("totpURI" in data)) throw new Error(authErrorMessage(failure, "Could not start two-factor setup."));
+        // Only people who turn two-factor on download the QR encoder.
+        const { default: QRCode } = await import("qrcode");
         const qr = await QRCode.toDataURL(data.totpURI, { margin: 1, width: 224 });
         setSetup({ totpURI: data.totpURI, qr, secret: totpSecret(data.totpURI), backupCodes: data.backupCodes });
         setCode("");

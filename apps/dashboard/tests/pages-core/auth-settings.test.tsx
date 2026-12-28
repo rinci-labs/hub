@@ -9,7 +9,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import type { AuthResponse, AuthSession } from "@/api";
 import { fallbackAuthConfig, fetchAuthConfig, parseAuthConfig, type AuthConfig } from "@/auth-config";
 import { InvitePage, SignedOutPage, SignInPage } from "@/dashboard/auth-pages";
-import { tokenKey } from "@/session";
+import { tokenKey } from "@/session-probe";
 import { makeAuthConfig, path } from "./auth-helpers";
 import { count, json, renderPage, stubFetch, type FetchHandler } from "./helpers";
 
@@ -270,10 +270,11 @@ describe("first-run setup", () => {
     });
   });
 
-  it("does not mention admin when the first account is not promoted", async () => {
+  it("does not promise admin access when the first account is not promoted", async () => {
     renderSignedOut(makeAuthConfig({ needsSetup: true, firstUserBecomesAdmin: false }));
-    expect(await screen.findByText("No accounts exist yet. This first account manages this install.")).toBeTruthy();
-    expect(count(screen.queryByText(/admin and manages/))).toBe(0);
+    expect(await screen.findByRole("heading", { level: 1, name: "Create the first account" })).toBeTruthy();
+    expect(screen.getByText(/no admin access until an operator grants it on the server/)).toBeTruthy();
+    expect(count(screen.queryByText(/becomes the admin/))).toBe(0);
   });
 
   it("asks to check the email when verification is on, then moves to sign-in", async () => {
@@ -288,7 +289,7 @@ describe("first-run setup", () => {
     });
     const onLogin = mock((_session: AuthSession) => {});
     const { user } = renderPage(<SignedOutPage onLogin={onLogin} />);
-    await screen.findByRole("heading", { level: 1, name: "Create the admin account" });
+    await screen.findByRole("heading", { level: 1, name: "Create the first account" });
     await user.type(screen.getByLabelText("Name"), "Ada");
     await user.type(screen.getByLabelText("Email"), "ada@acme.dev");
     await user.type(screen.getByLabelText("Password"), "a-long-password");
@@ -304,13 +305,13 @@ describe("first-run setup", () => {
     const { user } = renderSignedOut(makeAuthConfig({ needsSetup: true }), (call) =>
       path(call).endsWith("/sign-up/email") ? json({ message: "Password too short" }, 400) : undefined,
     );
-    await screen.findByRole("heading", { level: 1, name: "Create the admin account" });
+    await screen.findByRole("heading", { level: 1, name: "Create the first account" });
     await user.type(screen.getByLabelText("Name"), "Ada");
     await user.type(screen.getByLabelText("Email"), "ada@acme.dev");
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText("Password too short")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1, name: "Create the admin account" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Create the first account" })).toBeTruthy();
   });
 });
 

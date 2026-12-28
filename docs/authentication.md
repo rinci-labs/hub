@@ -256,7 +256,8 @@ Security Policy].
 A fresh install has no accounts. The system user behind `SERVICE_KEY` does
 not count. Until the first account exists, `GET /api/auth/config` answers
 `needsSetup: true`, and the site shows "Create the admin account" instead of
-the normal sign-in page [unverified: the page text is being built].
+the normal sign-in page. With `AUTH_FIRST_USER_ADMIN=false` it says "Create the
+first account", and that an operator grants admin access on the server.
 
 - The first account can always be created, even when sign-up is closed or
   email and password sign-in is off. The allowed email domains still apply.

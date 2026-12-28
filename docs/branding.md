@@ -38,10 +38,12 @@ How it works:
    `branding`. `PUT /api/settings/branding` replaces it as a whole.
 2. `GET /api/branding` serves it to everyone, without sign-in, because the
    sign-in page needs it. It holds nothing secret.
-3. Before the first render, the dashboard fetches `/branding/branding.json`
-   and `GET /api/branding` at the same time, each with a 1.5 second timeout,
-   and lays the API value over the file. If the API does not answer, the
-   file and the defaults are used.
+3. When it opens, the dashboard fetches `/branding/branding.json` and
+   `GET /api/branding` at the same time and lays the API value over the file.
+   The result is kept in the browser: the next visit shows it at once and
+   applies a change as soon as the fetch brings one. A first visit waits up to
+   0.6 seconds for it. If the API does not answer, the look of the last visit
+   is used, or the file and the defaults on a first visit.
 
 The API accepts the fields of `branding.json` except `footer`; Settings shows
 the ones in the table above, and keeps the others that were set through the
@@ -71,8 +73,8 @@ How it gets to the browser:
 2. Caddy serves that folder at `/branding/` with `Cache-Control: no-cache`,
    so edits show up on the next reload. A missing file is a `404`, not the
    app's HTML (`deploy/Caddyfile`).
-3. Before the first render, the dashboard fetches
-   `/branding/branding.json` from its own origin, with a 1.5 second timeout.
+3. When it opens, the dashboard fetches `/branding/branding.json` from its own
+   origin.
 4. It merges the file over the defaults and applies it: CSS colour and
    radius variables, `color-scheme`, the tab title and the favicon.
 

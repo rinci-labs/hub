@@ -1,46 +1,32 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { Marked } from "marked";
-import aiGateway from "../../../docs/ai-gateway.md?raw";
-import apiReference from "../../../docs/api-reference.md?raw";
-import architecture from "../../../docs/architecture.md?raw";
-import authentication from "../../../docs/authentication.md?raw";
-import brandingDoc from "../../../docs/branding.md?raw";
-import configuration from "../../../docs/configuration.md?raw";
-import deploymentKubernetes from "../../../docs/deployment-kubernetes.md?raw";
-import development from "../../../docs/development.md?raw";
-import email from "../../../docs/email.md?raw";
-import emailTemplates from "../../../docs/email-templates.md?raw";
-import gettingStarted from "../../../docs/getting-started.md?raw";
-import selfHosting from "../../../docs/self-hosting.md?raw";
-import services from "../../../docs/services.md?raw";
-import tenants from "../../../docs/tenants.md?raw";
-import usageAndLimits from "../../../docs/usage-and-limits.md?raw";
-import workflows from "../../../docs/workflows.md?raw";
 import { branding, isDefaultBrand } from "./branding";
 import { BrandMark } from "./components/brand";
 import { docsPath, signInPath } from "./paths";
 
 /**
  * The documentation, rendered from the repository's own docs/ folder at build
- * time, so the site and the repository can never say different things.
+ * time, so the site and the repository can never say different things. Each
+ * page is its own file: readers download the one they open.
  */
 const docs = [
-  { group: "Start", slug: "getting-started", label: "Getting started", file: "getting-started.md", source: gettingStarted },
-  { group: "Start", slug: "authentication", label: "Sign-in and API keys", file: "authentication.md", source: authentication },
-  { group: "Start", slug: "tenants", label: "Tenants and members", file: "tenants.md", source: tenants },
-  { group: "Use the API", slug: "email", label: "Email", file: "email.md", source: email },
-  { group: "Use the API", slug: "email-templates", label: "Email templates", file: "email-templates.md", source: emailTemplates },
-  { group: "Use the API", slug: "ai-gateway", label: "AI gateway", file: "ai-gateway.md", source: aiGateway },
-  { group: "Use the API", slug: "services", label: "Service gateway", file: "services.md", source: services },
-  { group: "Use the API", slug: "workflows", label: "Workflows", file: "workflows.md", source: workflows },
-  { group: "Use the API", slug: "usage-and-limits", label: "Usage and limits", file: "usage-and-limits.md", source: usageAndLimits },
-  { group: "Use the API", slug: "api-reference", label: "API reference", file: "api-reference.md", source: apiReference },
-  { group: "Run it yourself", slug: "self-hosting", label: "Self-hosting", file: "self-hosting.md", source: selfHosting },
-  { group: "Run it yourself", slug: "configuration", label: "Configuration", file: "configuration.md", source: configuration },
-  { group: "Run it yourself", slug: "branding", label: "Branding", file: "branding.md", source: brandingDoc },
-  { group: "Run it yourself", slug: "kubernetes", label: "Kubernetes", file: "deployment-kubernetes.md", source: deploymentKubernetes },
-  { group: "Build on it", slug: "architecture", label: "Architecture", file: "architecture.md", source: architecture },
-  { group: "Build on it", slug: "development", label: "Development", file: "development.md", source: development },
+  { group: "Start", slug: "getting-started", label: "Getting started", file: "getting-started.md", load: () => import("../../../docs/getting-started.md?raw") },
+  { group: "Start", slug: "authentication", label: "Sign-in and API keys", file: "authentication.md", load: () => import("../../../docs/authentication.md?raw") },
+  { group: "Start", slug: "tenants", label: "Tenants and members", file: "tenants.md", load: () => import("../../../docs/tenants.md?raw") },
+  { group: "Use the API", slug: "email", label: "Email", file: "email.md", load: () => import("../../../docs/email.md?raw") },
+  { group: "Use the API", slug: "email-templates", label: "Email templates", file: "email-templates.md", load: () => import("../../../docs/email-templates.md?raw") },
+  { group: "Use the API", slug: "ai-gateway", label: "AI gateway", file: "ai-gateway.md", load: () => import("../../../docs/ai-gateway.md?raw") },
+  { group: "Use the API", slug: "services", label: "Service gateway", file: "services.md", load: () => import("../../../docs/services.md?raw") },
+  { group: "Use the API", slug: "workflows", label: "Workflows", file: "workflows.md", load: () => import("../../../docs/workflows.md?raw") },
+  { group: "Use the API", slug: "usage-and-limits", label: "Usage and limits", file: "usage-and-limits.md", load: () => import("../../../docs/usage-and-limits.md?raw") },
+  { group: "Use the API", slug: "api-reference", label: "API reference", file: "api-reference.md", load: () => import("../../../docs/api-reference.md?raw") },
+  { group: "Run it yourself", slug: "self-hosting", label: "Self-hosting", file: "self-hosting.md", load: () => import("../../../docs/self-hosting.md?raw") },
+  { group: "Run it yourself", slug: "configuration", label: "Configuration", file: "configuration.md", load: () => import("../../../docs/configuration.md?raw") },
+  { group: "Run it yourself", slug: "branding", label: "Branding", file: "branding.md", load: () => import("../../../docs/branding.md?raw") },
+  { group: "Run it yourself", slug: "coolify", label: "Pages and Coolify", file: "deployment-coolify.md", load: () => import("../../../docs/deployment-coolify.md?raw") },
+  { group: "Run it yourself", slug: "kubernetes", label: "Kubernetes", file: "deployment-kubernetes.md", load: () => import("../../../docs/deployment-kubernetes.md?raw") },
+  { group: "Build on it", slug: "architecture", label: "Architecture", file: "architecture.md", load: () => import("../../../docs/architecture.md?raw") },
+  { group: "Build on it", slug: "development", label: "Development", file: "development.md", load: () => import("../../../docs/development.md?raw") },
 ] as const;
 
 const docGroups = [...new Set(docs.map((doc) => doc.group))];
@@ -81,7 +67,22 @@ export function docSlugFromHash(hash: string): string {
 export default function DocsPage({ hash, signedIn }: { hash: string; signedIn: boolean }) {
   const slug = docSlugFromHash(hash);
   const doc = docs.find((item) => item.slug === slug) ?? docs[0];
-  const html = useMemo(() => renderDoc(doc.source, doc.slug), [doc]);
+  const [page, setPage] = useState<{ slug: string; html: string | null } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    doc.load().then(
+      (module) => {
+        if (!cancelled) setPage({ slug: doc.slug, html: renderDoc(module.default, doc.slug) });
+      },
+      () => {
+        if (!cancelled) setPage({ slug: doc.slug, html: null });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [doc]);
 
   useEffect(() => {
     document.title = `${doc.label} | ${branding.name} docs`;
@@ -105,7 +106,7 @@ export default function DocsPage({ hash, signedIn }: { hash: string; signedIn: b
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-6xl gap-8 px-5 py-8 sm:px-8 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:py-12">
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-5 py-8 sm:px-8 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:py-12">
         <nav aria-label="Documentation" className="lg:sticky lg:top-24 lg:self-start">
           {/* Phones: one scrolling row of links. Wide screens: a grouped list. */}
           <div className="flex gap-1 overflow-x-auto pb-1 lg:grid lg:gap-5 lg:overflow-visible lg:pb-0">
@@ -137,7 +138,17 @@ export default function DocsPage({ hash, signedIn }: { hash: string; signedIn: b
           </div>
         </nav>
         <main className="min-w-0">
-          <article className="docs-prose" dangerouslySetInnerHTML={{ __html: html }} />
+          {page?.slug !== doc.slug ? (
+            <p className="text-[15px] text-dim" role="status">
+              Loading {doc.label}
+            </p>
+          ) : page.html === null ? (
+            <p className="text-[15px] text-dim" role="alert">
+              This page could not be loaded. Check your connection and reload.
+            </p>
+          ) : (
+            <article className="docs-prose" dangerouslySetInnerHTML={{ __html: page.html }} />
+          )}
         </main>
       </div>
     </div>

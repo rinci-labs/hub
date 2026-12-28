@@ -23,6 +23,7 @@ Guides for using, running and extending Rinci Hub. The project overview is in th
 - [Self-hosting](self-hosting.md): Docker Compose install, HTTPS, first admin, backups, upgrades, troubleshooting.
 - [Configuration](configuration.md): every environment variable and its default.
 - [Branding](branding.md): name, logo, colours and landing page of a self-hosted dashboard, without a rebuild.
+- [Cloudflare Pages and Coolify](deployment-coolify.md): the dashboard as a static site, the API on a server with Coolify, email through Amazon SES. How the hosted hub runs.
 - [Kubernetes deployment](deployment-kubernetes.md): the manifests and Flux setup in `infra/`.
 
 ## Build on it
