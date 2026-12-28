@@ -12,7 +12,8 @@ flowchart LR
   browser -->|hub.rin.ci, HTTPS| cf[Cloudflare edge]
   cf -->|Tunnel| cfd[cloudflared on the server]
   cfd -->|http, 127.0.0.1:80| proxy[Coolify's proxy]
-  proxy -->|port 3000| api[api]
+  proxy -->|port 8080| web[web: public pages]
+  web -->|/api| api[api]
   api --> pg[(postgres)]
   api --> vk[(valkey)]
   worker[worker] --> pg
@@ -20,7 +21,11 @@ flowchart LR
   worker -->|SMTP| ses[Amazon SES]
 ```
 
-The stack has five services: `postgres`, `valkey`, `migrate` (runs once per
+`https://hub.rin.ci` itself shows only the public pages: the landing page and
+the docs. Sign-in is at `https://in.rin.ci`. The `web` service serves them and
+passes `/api` on to the API ([public pages only](branding.md#public-pages-only)).
+
+The stack has six services: `web`, `postgres`, `valkey`, `migrate` (runs once per
 deploy, then exits), `api` and `worker`. No port is published on the host.
 
 ## Set up the API
@@ -29,8 +34,8 @@ deploy, then exits), `api` and `worker`. No port is published on the host.
    `deploy/coolify.compose.yaml`. For another domain, first change
    `BETTER_AUTH_URL`, `DASHBOARD_URL`, `AUTH_TRUSTED_ORIGINS` and
    `AUTH_COOKIE_DOMAIN` in the file.
-2. Set the domain of the `api` service to `http://hub.rin.ci:3000`. `http`
-   is on purpose: TLS ends at Cloudflare. `:3000` is the port inside the
+2. Set the domain of the `web` service to `http://hub.rin.ci:8080`. `http`
+   is on purpose: TLS ends at Cloudflare. `:8080` is the port inside the
    container, not a public port. With `https` here, Coolify's redirect from
    HTTP to HTTPS makes an endless loop behind the tunnel, unless you
    [turn it off](https://coolify.io/docs/integrations/networking/cloudflare/tunnels/all-resource).
@@ -51,12 +56,13 @@ Coolify lists these under **Environment Variables**:
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `HUB_VERSION` | `0.6.1` | Image tag to run. See [upgrades](#upgrades). |
+| `HUB_WEB_VERSION` | `main` | Tag of the `hub-web` image with the public pages. |
 | `AUTH_DISABLE_SIGNUP` | `true` | Only invited people can create an account. The first account is an exception, see [first admin](#first-admin). |
-| `SMTP_HOST` | `email-smtp.ap-southeast-1.amazonaws.com` | SMTP server. |
+| `SMTP_HOST` | `email-smtp.ap-southeast-2.amazonaws.com` | SMTP server. |
 | `SMTP_PORT` | `587` | `587` uses STARTTLS. |
 | `SMTP_DEFAULT_USER` | a placeholder | SMTP user name. |
 | `SMTP_DEFAULT_PASS` | empty | SMTP password. No email is sent while it is empty. |
-| `SMTP_DEFAULT_FROM` | `hub@mail.rin.ci` | Sender address. |
+| `SMTP_DEFAULT_FROM` | `no-reply@rin.ci` | Sender address. |
 | `EMAIL_RATE_LIMIT_PER_SECOND` | `5` | Emails the worker sends per second. |
 
 Any other setting from the [configuration reference](configuration.md), such

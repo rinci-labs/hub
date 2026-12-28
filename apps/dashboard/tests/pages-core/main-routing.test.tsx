@@ -119,6 +119,39 @@ describe("main.tsx routing", () => {
     expect(app).toBeTruthy();
   });
 
+  describe("with the dashboard on another address", () => {
+    const publicSite = () => applyBranding(parseBranding({ dashboardUrl: "https://in.example.com/" }));
+
+    it("shows the landing page to someone who is signed in, without asking for the session", async () => {
+      publicSite();
+      const { calls } = renderApp("", { signedIn: true });
+      const nav = screen.getByRole("navigation", { name: "Main" });
+      expect(within(nav).getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
+        "https://in.example.com/#/sign-in",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+      expect(calls.filter((call) => /session|\/auth\/me/.test(path(call)))).toEqual([]);
+    });
+
+    it("sends sign-in, dashboard, invitation and reset links there, and shows no form", () => {
+      const { replace } = window.location;
+      const opened: string[] = [];
+      window.location.replace = (url) => void opened.push(String(url));
+      try {
+        for (const hash of ["#/sign-in", "#/emails", "#/invite/inv-1", "#/reset-password?token=t"]) {
+          publicSite();
+          renderApp(hash);
+          expect(opened.at(-1)).toBe(`https://in.example.com/${hash}`);
+          expect(document.querySelector("form")).toBeNull();
+          cleanup();
+        }
+      } finally {
+        window.location.replace = replace;
+      }
+    });
+  });
+
   it("shows the public landing page at the root without waiting for the session", async () => {
     renderApp("");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(defaultBranding.landing.headline);

@@ -25,6 +25,11 @@ export interface Branding {
   corners: "sharp" | "soft" | "round";
   /** The animated ASCII mark behind the hero and sign-in page. */
   asciiArt: boolean;
+  /**
+   * Set when the dashboard is on another address: this one then shows only the
+   * public pages (landing and docs), and sign-in links lead to the dashboard.
+   */
+  dashboardUrl: string | null;
   landing: {
     /**
      * false sends signed-out visitors straight to the sign-in page. Defaults to
@@ -63,6 +68,7 @@ export const defaultBranding: Branding = {
   colors: {},
   corners: "soft",
   asciiArt: true,
+  dashboardUrl: null,
   landing: {
     enabled: landingEnabledByDefault(),
     headline: "One API for email, AI and",
@@ -79,6 +85,11 @@ export const defaultBranding: Branding = {
 
 /** The active branding. Replaced by applyBranding(). */
 export let branding: Branding = defaultBranding;
+
+/** A link to a dashboard or sign-in route, on whichever address the dashboard is. */
+export function dashboardHref(hash: string): string {
+  return branding.dashboardUrl ? `${branding.dashboardUrl}/${hash}` : hash;
+}
 
 /** True while the install uses the stock RINCI identity (pixel logo, wordmark). */
 export function isDefaultBrand(): boolean {
@@ -129,6 +140,17 @@ function asImageUrl(value: unknown): string | null | undefined {
   return asUrl(value);
 }
 
+/** The origin of an http(s) address, without the trailing slash. */
+function asOrigin(value: unknown): string | null {
+  const url = asUrl(value);
+  if (!url || url.startsWith("/")) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 function asText(value: unknown, max: number): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
 }
@@ -162,6 +184,7 @@ export function parseBranding(raw: unknown): Branding {
     colors,
     corners: input.corners === "sharp" || input.corners === "round" ? input.corners : "soft",
     asciiArt: typeof input.asciiArt === "boolean" ? input.asciiArt : defaultBranding.asciiArt,
+    dashboardUrl: asOrigin(input.dashboardUrl),
     landing: {
       enabled: typeof landing.enabled === "boolean" ? landing.enabled : defaultBranding.landing.enabled,
       headline: asText(landing.headline, 80) ?? defaultBranding.landing.headline,
