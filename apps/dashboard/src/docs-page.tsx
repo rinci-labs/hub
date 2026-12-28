@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Marked } from "marked";
-import { branding, isDefaultBrand } from "./branding";
+import { branding, dashboardHref, isDefaultBrand } from "./branding";
 import { BrandMark } from "./components/brand";
 import { docsPath, signInPath } from "./paths";
 
@@ -100,7 +100,7 @@ export default function DocsPage({ hash, signedIn }: { hash: string; signedIn: b
               <span className="ml-2 text-dim">Docs</span>
             </span>
           </a>
-          <a className="text-[13px] text-paper transition-colors hover:text-signal" href={signedIn ? "#/overview" : signInPath}>
+          <a className="text-[13px] text-paper transition-colors hover:text-signal" href={signedIn ? "#/overview" : dashboardHref(signInPath)}>
             {signedIn ? "Dashboard" : "Sign in"}
           </a>
         </div>

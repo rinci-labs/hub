@@ -23,12 +23,12 @@ x-env: &env
   AUTH_DISABLE_SIGNUP: ${AUTH_DISABLE_SIGNUP:-true}
   APP_NAME: Rinci Hub
   EMAIL_PROVIDER_ORDER: smtp
-  SMTP_HOST: ${SMTP_HOST:-email-smtp.ap-southeast-1.amazonaws.com}
+  SMTP_HOST: ${SMTP_HOST:-email-smtp.ap-southeast-2.amazonaws.com}
   SMTP_PORT: ${SMTP_PORT:-587}
   # Amazon SES SMTP credentials. While the password is empty, no email is sent.
   SMTP_DEFAULT_USER: ${SMTP_DEFAULT_USER:-belum-diisi}
   SMTP_DEFAULT_PASS: ${SMTP_DEFAULT_PASS:-}
-  SMTP_DEFAULT_FROM: ${SMTP_DEFAULT_FROM:-hub@mail.rin.ci}
+  SMTP_DEFAULT_FROM: ${SMTP_DEFAULT_FROM:-no-reply@rin.ci}
   EMAIL_RATE_LIMIT_PER_SECOND: ${EMAIL_RATE_LIMIT_PER_SECOND:-5}
 
 x-hub: &hub
@@ -89,6 +89,31 @@ services:
       timeout: 5s
       retries: 6
     mem_limit: 512m
+
+  # What visitors of https://hub.rin.ci see: the landing page and the docs. It
+  # passes /api, /health, /live and /openapi on to the API (deploy/Caddyfile).
+  web:
+    image: ghcr.io/rinci-labs/hub-web:${HUB_WEB_VERSION:-main}
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /srv/branding &&
+        echo '{"dashboardUrl":"https://in.rin.ci"}' > /srv/branding/branding.json &&
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # The caddy program does not start without it.
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 128m
+    restart: unless-stopped
 
   worker:
     <<: *hub

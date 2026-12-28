@@ -117,6 +117,7 @@ example), so `git pull` never overwrites them.
 | `colors` | object | see [Colours](#colours) | | The seven brand colours. |
 | `corners` | `"sharp"`, `"soft"` or `"round"` | `"soft"` | | Corner radius scale. `sharp` sets every radius to 0; `round` uses 6 px to 26 px and fully round pills. |
 | `asciiArt` | boolean | `true` | | `false` hides the animated ASCII mark behind the landing hero and the sign-in page. |
+| `dashboardUrl` | `http(s)` address or `null` | `null` | URL rules, no path | Set it when the dashboard is on another address. This one then shows only the landing page and the docs, and links to sign-in, invitations and dashboard pages lead there. See [Public pages only](#public-pages-only). |
 | `landing.enabled` | boolean | `true` (`false` in the self-hosted `hub-web` image, see [Landing page default](#landing-page-default)) | | `false` removes the landing page: signed-out visitors go straight to sign-in. `true` shows it. |
 | `landing.headline` | string | `One API for email, AI and` | 80 characters | First part of the hero headline. |
 | `landing.headlineAccent` | string | `workflows.` | 40 characters | Last words of the headline, drawn in the `signal` colour. If you set `headline` but not `headlineAccent`, the accent is empty. Set it to `""` to have no accent. |
@@ -225,6 +226,19 @@ want it.
 [unverified: the `VITE_LANDING` build argument was being added to
 `apps/dashboard/Dockerfile` and the dashboard code when this was written;
 check both before relying on it.]
+
+### Public pages only
+
+To give the public pages an address of their own, serve the `hub-web` image
+there with:
+
+```json
+{ "dashboardUrl": "https://in.example.com" }
+```
+
+That address shows the landing page and the docs, even to someone who is
+signed in. `landing.enabled` has no effect there. The image still passes
+`/api` on to the API, so a dashboard elsewhere can keep using that address.
 
 ### No landing page
 

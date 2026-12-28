@@ -48,6 +48,7 @@ describe("parseBranding", () => {
       },
       corners: "round",
       asciiArt: false,
+      dashboardUrl: "https://in.acme.example",
       landing: {
         enabled: false,
         headline: "Ship mail",
@@ -73,6 +74,7 @@ describe("parseBranding", () => {
       },
       corners: "round",
       asciiArt: false,
+      dashboardUrl: "https://in.acme.example",
       landing: { enabled: false, headline: "Ship mail", headlineAccent: "fast.", subtext: "All of it." },
       footer: { label: "ACME", url: "https://acme.example", sourceUrl: "https://git.acme.example/hub" },
     });
@@ -583,6 +585,13 @@ describe("loadBranding with the API", () => {
     answer = () => json({ branding: {} });
     expect(await loadBranding(1500, "https://hub.example.com")).toBe(defaultBranding);
     expect(cachedBranding()).toBe(defaultBranding);
+  });
+
+  it("takes only the origin of an http(s) dashboard address", () => {
+    const urlOf = (dashboardUrl: unknown) => parseBranding({ dashboardUrl }).dashboardUrl;
+    expect(urlOf("https://in.example.com/")).toBe("https://in.example.com");
+    expect(urlOf("https://in.example.com/app?x=1")).toBe("https://in.example.com");
+    for (const bad of ["/dashboard", "javascript:alert(1)", "in.example.com", 5, null, undefined]) expect(urlOf(bad)).toBeNull();
   });
 
   it("merges nested groups and only accepts image data URLs", () => {

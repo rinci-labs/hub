@@ -1,6 +1,6 @@
 import React, { Suspense, lazy } from "react";
 import { ScrambleText } from "@rinci/brand/react";
-import { branding, isDefaultBrand } from "./branding";
+import { branding, dashboardHref, isDefaultBrand } from "./branding";
 import { BrandAscii, BrandMark } from "./components/brand";
 import { defaultApiBase } from "./config";
 import { docsPath, signInPath } from "./paths";
@@ -35,7 +35,7 @@ function PrimaryLink({ children }: { children: string }) {
   return (
     <a
       className="pixel-type inline-flex items-center justify-center rounded-lg bg-paper px-6 py-3.5 text-[12px] whitespace-nowrap text-ink transition-colors duration-150 hover:bg-signal active:translate-y-px"
-      href={signInPath}
+      href={dashboardHref(signInPath)}
     >
       <ScrambleText text={children} />
     </a>
@@ -113,7 +113,7 @@ export function Landing() {
                 </a>
               </li>
               <li>
-                <a className="text-paper transition-colors hover:text-signal" href={signInPath}>
+                <a className="text-paper transition-colors hover:text-signal" href={dashboardHref(signInPath)}>
                   Sign in
                 </a>
               </li>
@@ -257,7 +257,7 @@ export function Landing() {
           )}
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
             <li>
-              <a className="transition-colors hover:text-paper" href={signInPath}>
+              <a className="transition-colors hover:text-paper" href={dashboardHref(signInPath)}>
                 Dashboard
               </a>
             </li>

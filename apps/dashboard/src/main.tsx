@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AuthSession } from "./api";
 import { ApiUnreachableError } from "./api-error";
-import { applyBranding, branding, cachedBranding, loadBranding, type Branding } from "./branding";
+import { applyBranding, branding, cachedBranding, dashboardHref, loadBranding, type Branding } from "./branding";
 import { BrandMark } from "./components/brand";
 import { defaultApiBase } from "./config";
 import { dashboardPagePath, dashboardPageIds } from "./paths";
@@ -83,6 +83,14 @@ function LoadingScreen({ label }: { label: string }) {
   );
 }
 
+/** A dashboard link opened on the public site: go to the same page of the dashboard. */
+function DashboardElsewhere({ hash }: { hash: string }) {
+  useEffect(() => {
+    window.location.replace(dashboardHref(hash));
+  }, [hash]);
+  return <LoadingScreen label="Opening the dashboard" />;
+}
+
 function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [boot, setBoot] = useState<"loading" | "unreachable" | "ready">("loading");
@@ -107,7 +115,9 @@ function App() {
   }, [session, onDocs]);
 
   // A stored API/service key wins; otherwise use the Better Auth session cookie.
+  const { dashboardUrl } = branding;
   useEffect(() => {
+    if (dashboardUrl) return;
     let cancelled = false;
     restore().then(
       (restored) => {
@@ -123,7 +133,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [attempt]);
+  }, [attempt, dashboardUrl]);
 
   async function logout() {
     await signOutEverywhere();
@@ -134,11 +144,14 @@ function App() {
 
   // The docs are public and the same for everyone, signed in or not.
   if (onDocs) {
-    return <DocsPage hash={hash} signedIn={Boolean(session)} />;
+    return <DocsPage hash={hash} signedIn={!dashboardUrl && Boolean(session)} />;
   }
 
   const invitationId = inviteIdFromHash(hash);
   const resetting = hash.startsWith(resetPasswordPath);
+  if (dashboardUrl) {
+    return wantsSignIn(hash) || resetting || invitationId ? <DashboardElsewhere hash={hash} /> : <Landing />;
+  }
   // An install can turn the landing page off (the self-hosted image does by
   // default); visitors then land on sign-in, or on setup on a fresh install.
   const publicRoute =
