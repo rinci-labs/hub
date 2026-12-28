@@ -738,6 +738,7 @@ describe("Better Auth instance", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.subject).toBe("You're invited to Acme on Acme Mail");
     expect(sent[0]!.body).toContain("boss@acme.test invited you to Acme.");
+    expect(sent[0]!.html).toContain("https://dash.acme.test/#/invite/inv-1");
     expect(sent[0]!.body).toContain("https://dash.acme.test/#/invite/inv-1");
   });
 

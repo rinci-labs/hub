@@ -1,4 +1,4 @@
-﻿import type { EmailModel, EmailSendJob } from "./schema";
+import type { EmailModel, EmailSendJob } from "./schema";
 import { logger } from "../../libs/logger";
 import { ErrorResponses } from "../../libs/errors";
 import { getEmailProviderConfig } from "../../config/email-providers";
@@ -104,11 +104,13 @@ function normalizeRecipient(value: EmailModel["resendSendBody"]["to"]): string {
 
 export function normalizeResendPayload(
   data: EmailModel["resendSendBody"],
-): EmailModel["sendBody"] {
+): RenderedSendBody {
   return {
     to: normalizeRecipient(data.to),
     subject: data.subject ?? "",
-    body: data.html ?? data.text ?? "",
+    body: data.text ?? data.html ?? "",
+    // The sender's own text is better than one made by removing tags.
+    ...(data.text !== undefined && data.html !== undefined ? { html: data.html } : {}),
     from: data.from ?? data.by,
   };
 }
