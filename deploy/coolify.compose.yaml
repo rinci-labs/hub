@@ -21,6 +21,9 @@ x-env: &env
   # The API is public from its first start: admins are made with promote-admin.
   AUTH_FIRST_USER_ADMIN: "false"
   AUTH_DISABLE_SIGNUP: ${AUTH_DISABLE_SIGNUP:-true}
+  # Sign-in with GitHub is on once both are set.
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
   APP_NAME: Rinci Hub
   EMAIL_PROVIDER_ORDER: smtp
   SMTP_HOST: ${SMTP_HOST:-email-smtp.ap-southeast-2.amazonaws.com}

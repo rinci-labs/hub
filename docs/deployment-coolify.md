@@ -58,6 +58,7 @@ Coolify lists these under **Environment Variables**:
 | `HUB_VERSION` | `0.6.1` | Image tag to run. See [upgrades](#upgrades). |
 | `HUB_WEB_VERSION` | `main` | Tag of the `hub-web` image with the public pages. |
 | `AUTH_DISABLE_SIGNUP` | `true` | Only invited people can create an account. The first account is an exception, see [first admin](#first-admin). |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | empty | Sign-in with GitHub, off while empty. Callback URL of the OAuth app: `https://hub.rin.ci/api/identity/callback/github`. |
 | `SMTP_HOST` | `email-smtp.ap-southeast-2.amazonaws.com` | SMTP server. |
 | `SMTP_PORT` | `587` | `587` uses STARTTLS. |
 | `SMTP_DEFAULT_USER` | a placeholder | SMTP user name. |
