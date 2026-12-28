@@ -84,8 +84,8 @@ curl -X POST "$HUB_URL/api/emails" \
 | `by` | same as `from` | no | | Used only when `from` is missing. |
 | `to` | string or array of 1 to 50 strings | yes | | Each entry is `user@example.com` or `Name <user@example.com>`. |
 | `subject` | string, 1 to 998 chars | yes, unless `template` | | Subject line. |
-| `text` | string, up to 500000 chars | one of `text`/`html`, unless `template` | | Plain-text body. Used only when `html` is absent. |
-| `html` | string, up to 500000 chars | one of `text`/`html`, unless `template` | | HTML body. When present it is the body, and the plain-text part is derived from it (`text` is then not sent). |
+| `text` | string, up to 500000 chars | one of `text`/`html`, unless `template` | | Plain-text body. With `html` too, both are sent as given. |
+| `html` | string, up to 500000 chars | one of `text`/`html`, unless `template` | | HTML body. Without `text`, the plain-text part is derived from it. |
 | `reply_to` | string or array | no | | Accepted and validated, but not used: the email is sent without a Reply-To. |
 | `tags` | array of up to 10 `{name, value}` | no | | Stored with the email event (`metadata.tags`). Not sent to the provider. `name` 1 to 64 chars, `value` 1 to 256 chars. |
 | `template` | `{id, variables?}` | no | | A stored [email template](email-templates.md) (id or slug) and its values, instead of `subject`, `text` and `html`. The rendered HTML and text are both sent. |
@@ -139,7 +139,7 @@ it contains `<!doctype html`, `<html`, `<body`, or a closing `</table>`,
 then derived by removing tags, scripts and styles. Otherwise `body` is sent
 as plain text.
 
-On `POST /api/emails`, the `html` value goes through the same test. An
+On `POST /api/emails` without `text`, the `html` value goes through the same test. An
 `html` value without any of those tags (for example `<b>Hi</b>`) is sent as
 plain text, tags included.
 

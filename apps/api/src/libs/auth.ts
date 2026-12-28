@@ -15,6 +15,7 @@ import {
 } from "../modules/settings/auth-settings";
 import { AuthSettingsStore } from "../modules/settings/store";
 import { resolveTurnstileKeys, turnstileKeysFingerprint } from "../modules/settings/turnstile-keys";
+import { type AuthEmail, renderAuthEmail } from "./auth-emails";
 import { logger } from "./logger";
 
 /**
@@ -31,12 +32,12 @@ import { logger } from "./logger";
  */
 export const AUTH_BASE_PATH = "/api/identity";
 
-async function sendAuthEmail(to: string, subject: string, text: string): Promise<void> {
+async function sendAuthEmail(to: string, email: AuthEmail): Promise<void> {
   try {
     const { EmailService } = await import("../modules/email/service");
-    await EmailService.send({ to, subject, body: text });
+    await EmailService.send({ to, ...renderAuthEmail(env.APP_NAME, email) });
   } catch (error) {
-    logger.error({ err: error, subject }, "Failed to queue auth email");
+    logger.error({ err: error, subject: email.subject }, "Failed to queue auth email");
   }
 }
 
@@ -276,7 +277,14 @@ function createAuth(settings: EffectiveAuthSettings) {
       minPasswordLength: 10,
       // Not awaited, as Better Auth recommends: response timing must not reveal whether a user exists.
       sendResetPassword: async ({ user, url }) => {
-        void sendAuthEmail(user.email, `Reset your ${env.APP_NAME} password`, `Reset your password: ${url}\n\nIf you didn't ask for this, ignore this email.`);
+        void sendAuthEmail(user.email, {
+          subject: `Reset your ${env.APP_NAME} password`,
+          preview: "The link works once, for an hour.",
+          heading: "Choose a new password",
+          paragraphs: [`Someone asked to reset the password of your ${env.APP_NAME} account. If that was you, choose a new one.`],
+          action: { label: "Choose a new password", url },
+          note: "The link works once, for an hour. Not you? Ignore this email, and your password stays the same.",
+        });
       },
     },
     emailVerification: {
@@ -285,7 +293,14 @@ function createAuth(settings: EffectiveAuthSettings) {
       sendVerificationEmail: async ({ user, url }) => {
         // The first account is verified when it is promoted to admin.
         if (await isEmailVerified(user.id)) return;
-        void sendAuthEmail(user.email, `Verify your ${env.APP_NAME} email`, `Confirm your email address: ${url}`);
+        void sendAuthEmail(user.email, {
+          subject: `Verify your ${env.APP_NAME} email`,
+          preview: "One step left to finish your account.",
+          heading: "Confirm your email",
+          paragraphs: [`Confirm that ${user.email} is yours to finish your ${env.APP_NAME} account.`],
+          action: { label: "Confirm email", url },
+          note: "The link works for an hour. Didn't create an account? Ignore this email.",
+        });
       },
     },
     socialProviders: socialProviders(settings),
@@ -322,11 +337,19 @@ function createAuth(settings: EffectiveAuthSettings) {
         creatorRole: "owner",
         invitationExpiresIn: 7 * 24 * 3600,
         sendInvitationEmail: async ({ id, email, organization: tenant, inviter }) => {
-          void sendAuthEmail(
-            email,
-            `You're invited to ${tenant.name} on ${env.APP_NAME}`,
-            `${inviter.user.name || inviter.user.email} invited you to ${tenant.name}.\n\nAccept: ${dashboardUrl(`#/invite/${id}`)}`,
-          );
+          const from = inviter.user.name || inviter.user.email;
+          void sendAuthEmail(email, {
+            subject: `You're invited to ${tenant.name} on ${env.APP_NAME}`,
+            preview: `${from} invited you.`,
+            heading: `Join ${tenant.name}`,
+            paragraphs: [`${from} invited you to ${tenant.name}. Sign in or create an account with ${email}.`],
+            details: [
+              { label: "Invited by", value: inviter.user.name ? `${inviter.user.name} (${inviter.user.email})` : inviter.user.email },
+              { label: "Valid for", value: "7 days" },
+            ],
+            action: { label: "Open invitation", url: dashboardUrl(`#/invite/${id}`) },
+            note: "Don't know this person? Ignore this email.",
+          });
         },
         schema: {
           session: { fields: { activeOrganizationId: "activeOrganizationId" } },

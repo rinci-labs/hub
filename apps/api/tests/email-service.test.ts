@@ -64,6 +64,11 @@ describe("normalizeEmailPayload", () => {
     });
   });
 
+  it("sends the text and the HTML of the caller as given", () => {
+    const parsed = EmailModel.resendSendBody.parse({ to: "team@example.com", subject: "Hi", html: "<b>Hi</b>", text: "Hi\n\nthere" });
+    expect(normalizeEmailPayload(normalizeResendPayload(parsed))).toMatchObject({ html: "<b>Hi</b>", body: "Hi\n\nthere" });
+  });
+
   it("uses by as a display name alias when from is absent", () => {
     const parsed = EmailModel.resendSendBody.parse({
       by: "Forum GenRe Kabupaten Bogor",

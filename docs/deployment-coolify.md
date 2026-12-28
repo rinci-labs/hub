@@ -51,7 +51,8 @@ only the hub. It took about 30 seconds on the hosted server.
 
 ## Variables
 
-Coolify lists these under **Environment Variables**:
+Coolify lists these under **Environment Variables**, except `HUB_VERSION` and
+`HUB_WEB_VERSION`: add those two there yourself to run another version.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
