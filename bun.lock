@@ -43,7 +43,7 @@
         "@better-auth/api-key": "1.7.30",
         "@elysia/eden": "1.4.10",
         "@rinci/api-client": "workspace:*",
-        "@rinci/brand": "^0.1.0",
+        "@rinci/brand": "^0.2.0",
         "@rinci/ui": "^1.0.0",
         "@rinci/utils": "^1.0.0",
         "@tailwindcss/vite": "^4.3.5",
@@ -462,7 +462,7 @@
 
     "@rinci/api-client": ["@rinci/api-client@workspace:packages/api-client"],
 
-    "@rinci/brand": ["@rinci/brand@0.1.0", "", { "peerDependencies": { "astro": ">=5", "react": ">=18", "tailwindcss": ">=4" }, "optionalPeers": ["astro", "react", "tailwindcss"] }, "sha512-umjt8mR30QfFnOeY5VyDZvLvh5IZYZuRB7B83ulhQ9KzMlhezHjW7fcanv76g9scRYzBJefvgQBaOhupPs7A6g=="],
+    "@rinci/brand": ["@rinci/brand@0.2.0", "", { "peerDependencies": { "astro": ">=5", "react": ">=18", "tailwindcss": ">=4" }, "optionalPeers": ["astro", "react", "tailwindcss"] }, "sha512-xQxvNxcH0VToAM5QBX+9Mu3SESHsLnMoxwcoNwKCg17joToMdEDgkaiBRDEUmv9X0tkIoc1DVs2ITeaWuKjIDA=="],
 
     "@rinci/hub-api": ["@rinci/hub-api@workspace:apps/api"],
 
